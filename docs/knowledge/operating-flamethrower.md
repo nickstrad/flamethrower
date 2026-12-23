@@ -35,7 +35,12 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
   projection; repeating it changes nothing. Run it before `serve`.
 - Crash points: flamed `submit.after_intent`, `submit.after_spec`, `decide.after_intent`,
   `decide.after_result`, `complete.after_charge`, `loss.before_charge`; agent
-  `agent.before_upload`, `agent.before_outcome`, `agent.before_complete`.
+  `agent.before_upload`, `agent.before_outcome`, `agent.before_complete`,
+  `agent.after_register` (flamed accepted the new session; the state directory still
+  names the previous one, so a restart is answered `node_busy` until that session's TTL
+  runs out) and `agent.after_session_file` (the file names the new session; a restart
+  supersedes it at once). The last two are reached at every registration, including the
+  one after an `expired` fence. `internal/agentprop` drives all five in process.
 
 ## flame-agent
 Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_STATE_DIR`,
@@ -76,5 +81,9 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - `flame job submit` prints `job_id` to stderr before sending and resends the same request
   on infrastructure errors and on 429 overload, up to 30 times with growing pauses
   (idempotent by job ID, I11).
-- `flame debug audit [--expect FILE] [--blobs]` and `flame debug bucket-ls` read Postgres
-  and the bucket directly with flamed's environment: the harness oracle.
+- `flame debug audit [--expect FILE] [--blobs]`, `flame debug bucket-ls [PREFIX]` and
+  `flame debug bucket-cat KEY` read Postgres and the bucket directly with flamed's
+  environment: the harness oracle. The audit compares each row's spec columns with
+  `spec.json` and, for a terminal row, state, reason, winner, exit code, `decided_at` and
+  the decision bytes with `result.json`. What each demo checks against the plan:
+  [demo-oracles.md](demo-oracles.md).

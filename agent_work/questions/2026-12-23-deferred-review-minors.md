@@ -42,8 +42,9 @@ handoff.
 13. `internal/agent/node.go` has tests for drain and self-fence only; there is no fuzz
     target for HTTP bodies, no model-store/Postgres contract suite, and the gate's `-race`
     step omits dependents.
-14. `demo-s4` checks grants from `attempts`, not `job_events`; its "kill during upload" is
-    a crash point, not a SIGKILL.
+14. `demo-s4`'s "kill during upload" is a crash point, not a SIGKILL
+    (`agent_work/questions/2026-12-23-demo-s4-upload-kill.md`). The other half, grants
+    read from `job_events`, was done in the 2026-12-23 strengthening pass.
 15. CLI downloads still buffer the whole output in memory (bounded by the output cap).
 
 ## Part B: needs a plan change first (planner)
@@ -60,3 +61,14 @@ handoff.
 
 **What would settle it.** Part A: each line closed by a commit, then struck from this file.
 Part B: a PLAN.md edit, or a line here saying the current behaviour stands.
+
+## Progress notes
+
+- 2026-12-23, Opus 5.5 (strengthening step 3): the agent now reads time only through an
+  injected `Clock` (the Complete retry of item 2 sleeps on it instead of `time.Sleep`;
+  its bound and background context are unchanged). `internal/agentprop` is a stateful
+  property of the real agent against the real control plane (part of item 13). It holds
+  item 2 and item 8 at today's bounds (drain may run one Complete backoff past its
+  deadline; registration after a crash at the new crash point `agent.after_register`
+  recovers within the session TTL) and names this file where it does, so tightening
+  either is a one-line change to its bound.

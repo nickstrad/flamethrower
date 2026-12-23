@@ -37,6 +37,7 @@ type BlobCache struct {
 	entries map[string]*cacheEntry
 	sf      singleflight.Group
 	changed chan struct{} // closed and replaced whenever space may have been freed
+	clk     Clock
 }
 
 type cacheEntry struct {
@@ -51,7 +52,7 @@ func NewBlobCache(dir string, capBytes int64, tr Transfer) (*BlobCache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	c := &BlobCache{dir: dir, cap: capBytes, tr: tr, entries: map[string]*cacheEntry{}, changed: make(chan struct{})}
+	c := &BlobCache{dir: dir, cap: capBytes, tr: tr, entries: map[string]*cacheEntry{}, changed: make(chan struct{}), clk: RealClock}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -71,6 +72,10 @@ func NewBlobCache(dir string, capBytes int64, tr Transfer) (*BlobCache, error) {
 	c.evict(0) // the cap may be smaller than it was
 	return c, nil
 }
+
+// UseClock makes the cache read the time (least-recently-used order, the wait for
+// space) from clk. Call it before the cache is shared.
+func (c *BlobCache) UseClock(clk Clock) { c.clk = clockOr(clk) }
 
 // Path is where a ready blob lives.
 func (c *BlobCache) Path(d domain.Digest) string { return filepath.Join(c.dir, d.Hex()) }
@@ -94,7 +99,7 @@ func (c *BlobCache) Acquire(ctx context.Context, ref BlobRef) error {
 		c.mu.Lock()
 		if e, ok := c.entries[h]; ok && e.ready {
 			e.pins++
-			e.lastUsed = time.Now()
+			e.lastUsed = c.clk.Now()
 			c.mu.Unlock()
 			return nil
 		}
@@ -174,12 +179,15 @@ func (c *BlobCache) reserve(ctx context.Context, h string, size int64) error {
 		}
 		wait := c.changed
 		c.mu.Unlock()
+		poll, stop := c.clk.NewTimer(time.Second)
 		select {
 		case <-ctx.Done():
+			stop()
 			return fmt.Errorf("cache full: %w", ctx.Err())
 		case <-wait:
-		case <-time.After(time.Second):
+		case <-poll:
 		}
+		stop()
 	}
 }
 
@@ -260,7 +268,7 @@ func (c *BlobCache) fetch(ctx context.Context, ref BlobRef) error {
 	}
 	c.mu.Lock()
 	c.entries[h].ready = true
-	c.entries[h].lastUsed = time.Now()
+	c.entries[h].lastUsed = c.clk.Now()
 	c.mu.Unlock()
 	ok = true
 	return nil

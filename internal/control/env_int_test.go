@@ -221,6 +221,7 @@ type env struct {
 	fault *objstore.Faulty
 	clock *fakeClock
 	cfg   control.Config
+	crash *crasher // the Service's crash points (see crasher)
 
 	m1, m2 domain.Manifest // the image tag's first and second manifests
 	d1     domain.Digest   // digest of m1's encoding, the tag's value after setup
@@ -253,13 +254,14 @@ func newEnvWith(t pgstoretest.T, pgURL string, b backend, tweak func(*control.Co
 	if tweak != nil {
 		tweak(&cfg)
 	}
-	svc := control.New(pg, objstore.ForControl{S: fault}, clock, cfg, quietLog(), nil)
+	crash := &crasher{}
+	svc := control.New(pg, objstore.ForControl{S: fault}, clock, cfg, quietLog(), crash.hit)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := svc.Start(ctx); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	e := &env{svc: svc, pg: pg, raw: raw, fault: fault, clock: clock, cfg: cfg}
+	e := &env{svc: svc, pg: pg, raw: raw, fault: fault, clock: clock, cfg: cfg, crash: crash}
 	e.m1 = e.manifest(t, ctx, "1")
 	e.m2 = e.manifest(t, ctx, "2")
 	d1, err := svc.PutTag(ctx, e.m1, nil)
@@ -276,11 +278,45 @@ func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, n
 // object store and clock, and starts it (PLAN.md section 2: flamed holds no state).
 func (e *env) restart(t pgstoretest.T, ctx context.Context) {
 	t.Helper()
-	svc := control.New(e.pg, objstore.ForControl{S: e.fault}, e.clock, e.cfg, quietLog(), nil)
-	if err := svc.Start(ctx); err != nil {
+	if err := e.tryRestart(ctx); err != nil {
 		t.Fatalf("restart: Start: %v", err)
 	}
-	e.svc = svc
+}
+
+// tryRestart is restart that reports Start's error instead of failing the test (a start
+// under an injected fault may fail; the process would exit and be started again). The new
+// Service replaces the old one either way.
+func (e *env) tryRestart(ctx context.Context) error {
+	e.svc = control.New(e.pg, objstore.ForControl{S: e.fault}, e.clock, e.cfg, quietLog(), e.crash.hit)
+	return e.svc.Start(ctx)
+}
+
+// crasher stands in for internal/crashpoint inside the test process: when the point
+// passed to hit is armed, hit disarms it and panics with crashed. The test recovers the
+// panic and replaces the Service (restart), which is what flamed's supervisor does after
+// os.Exit(86). Crash points sit between transactions, so the unwinding runs no deferred
+// commit; a deferred rollback is what the lost connection would do.
+type crasher struct {
+	mu    sync.Mutex
+	armed string
+}
+
+type crashed struct{ point string }
+
+func (c *crasher) arm(point string) { c.mu.Lock(); c.armed = point; c.mu.Unlock() }
+
+func (c *crasher) disarm() { c.arm("") }
+
+func (c *crasher) hit(point string) {
+	c.mu.Lock()
+	fire := c.armed != "" && c.armed == point
+	if fire {
+		c.armed = ""
+	}
+	c.mu.Unlock()
+	if fire {
+		panic(crashed{point})
+	}
 }
 
 // manifest uploads a kernel and rootfs blob (distinct per gen) and returns the manifest.

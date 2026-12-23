@@ -23,36 +23,60 @@ tree_empty() { :; }
 tree_partial() { echo partial > "$W/expect/x.txt"; }
 tree_children() { echo done > "$W/expect/d.txt"; }
 
+# judge JSON WANT_STATE/REASON WANT_EXIT WANT_PAYLOAD_SHA WANT_TRUNC(true|false): sets
+# GOT, GOT_EXIT, GOT_SHA, GOT_TRUNC; succeeds only if all four match the fixture.
+judge() {
+  local out=$1
+  GOT=$(echo "$out" | sed -n 's/.*"state": "\(.*\)".*/\1/p')/$(echo "$out" | sed -n 's/.*"reason": "\(.*\)".*/\1/p')
+  GOT_EXIT=$(echo "$out" | sed -n 's/.*"exit_code": \(.*\),/\1/p')
+  GOT_SHA=$(echo "$out" | sed -n 's/.*"output_sha256": "\(.*\)".*/\1/p')
+  GOT_TRUNC=$(echo "$out" | sed -n 's/.*"log_truncated": \(.*\),/\1/p')
+  [ "$GOT" = "$2" ] && [ "$GOT_EXIT" = "$3" ] && [ "$GOT_SHA" = "$4" ] && [ "${GOT_TRUNC:-false}" = "$5" ]
+}
 # name | expected state/reason | expected exit | expected payload sha ("" = none) | run-local args
 run_case() {
   local name=$1 want=$2 wantexit=$3 wantsha=$4; shift 4
   local out; out=$($FLAME run-local --json --input data.bin="$W/data.bin" "$@" 2>"$W/$name.err")
-  local got exit sha trunc
-  got=$(echo "$out" | sed -n 's/.*"state": "\(.*\)".*/\1/p')/$(echo "$out" | sed -n 's/.*"reason": "\(.*\)".*/\1/p')
-  exit=$(echo "$out" | sed -n 's/.*"exit_code": \(.*\),/\1/p')
-  sha=$(echo "$out" | sed -n 's/.*"output_sha256": "\(.*\)".*/\1/p')
-  trunc=$(echo "$out" | sed -n 's/.*"log_truncated": \(.*\),/\1/p')
   local ok=PASS
-  [ "$got" = "$want" ] || ok=FAIL
-  [ "$exit" = "$wantexit" ] || ok=FAIL
-  [ "$sha" = "$wantsha" ] || ok=FAIL
-  [ -n "${WANT_TRUNC:-}" ] && { [ "$trunc" = true ] || ok=FAIL; }
-  printf '  %-4s %-18s %-26s exit=%-5s payload=%s%s\n' "$ok" "$name" "$got" "$exit" "${sha:0:19}" "${WANT_TRUNC:+ log_truncated=$trunc}"
-  [ $ok = PASS ] || { FAIL=1; echo "        want $want exit=$wantexit payload=$wantsha"; tail -3 "$W/$name.err"; }
+  judge "$out" "$want" "$wantexit" "$wantsha" "${WANT_TRUNC:-false}" || ok=FAIL
+  printf '  %-4s %-18s %-26s exit=%-5s payload=%s log_truncated=%s\n' "$ok" "$name" "$GOT" "$GOT_EXIT" "${GOT_SHA:0:19}" "${GOT_TRUNC:-false}"
+  [ $ok = PASS ] || { FAIL=1; echo "        want $want exit=$wantexit payload=$wantsha log_truncated=${WANT_TRUNC:-false}"; tail -3 "$W/$name.err"; }
 }
 
 echo "== demo-s1: one job, one microVM, one machine ($(uname -m))"
 SUM=$(expect_payload tree_sum); EMPTY=$(expect_payload tree_empty)
 PARTIAL=$(expect_payload tree_partial); CHILD=$(expect_payload tree_children)
-run_case success          SUCCEEDED/ok              0    "$SUM"     -- /bin/sh -c 'sha256sum /work/in/data.bin > /work/out/sum.txt'
+# The judge must reject output that differs from the fixture in any one field.
+CANNED='{
+  "state": "SUCCEEDED",
+  "reason": "ok",
+  "exit_code": 0,
+  "output_sha256": "sha256:aaaa",
+  "log_truncated": false,
+}'
+judge "$CANNED" SUCCEEDED/ok 0 sha256:aaaa false || { echo "  FAIL the case judge rejects a matching output"; FAIL=1; }
+for bad in "FAILED/ok 0 sha256:aaaa false" "SUCCEEDED/ok 3 sha256:aaaa false" "SUCCEEDED/ok 0 sha256:bbbb false" "SUCCEEDED/ok 0 sha256:aaaa true"; do
+  # shellcheck disable=SC2086
+  if judge "$CANNED" $bad; then echo "  FAIL negative leg: the case judge accepted ($bad)"; FAIL=1; else echo "  PASS negative leg: the case judge rejects ($bad)"; fi
+done
+
+run_case success          SUCCEEDED/ok              0    "$SUM"     --out "$W/out-success" -- /bin/sh -c 'sha256sum /work/in/data.bin > /work/out/sum.txt'
 run_case empty_output     SUCCEEDED/ok              0    "$EMPTY"   -- /bin/true
 run_case exit_nonzero     FAILED/exit_nonzero       3    "$PARTIAL" -- /bin/sh -c 'echo partial > /work/out/x.txt; exit 3'
-run_case run_timeout      TIMED_OUT/run_timeout     null ""         --timeout 3s -- /bin/sleep 600
+run_case run_timeout      TIMED_OUT/run_timeout     null ""         --timeout 3s --out "$W/out-timeout" -- /bin/sh -c 'echo x > /work/out/x; sleep 600'
 run_case output_too_large FAILED/output_too_large   0    ""         --output-mib 1 -- /bin/sh -c 'head -c 3000000 /dev/zero > /work/out/big'
 run_case guest_crash      FAILED/guest_crashed      null ""         -- /bin/sh -c 'echo c > /proc/sysrq-trigger; sleep 30'
 run_case guest_oom        FAILED/guest_crashed      null ""         --mem-mib 128 --scratch-mib 16 -- /bin/sh -c 'a=xxxxxxxx; while true; do a="$a$a"; done'
-WANT_TRUNC=1 run_case chatty_log_cap SUCCEEDED/ok   0    "$EMPTY"   --log-mib 1 --timeout 120s -- /bin/sh -c 'yes chatty-guest-line-0123456789 | head -c 1200000'
+WANT_TRUNC=true run_case chatty_log_cap SUCCEEDED/ok   0    "$EMPTY"   --log-mib 1 --timeout 120s -- /bin/sh -c 'yes chatty-guest-line-0123456789 | head -c 1200000'
 run_case children_left    SUCCEEDED/ok              0    "$CHILD"   -- /bin/sh -c 'sleep 1000 & sleep 1000 & echo done > /work/out/d.txt'
+
+# "leaves the verified output in a directory", and a run that did not commit leaves none.
+if cmp -s "$W/out-success/sum.txt" <(echo "$(sha256sum < "$W/data.bin" | cut -d' ' -f1)  /work/in/data.bin"); then
+  echo "  PASS --out holds the verified output of the success case"
+else echo "  FAIL --out does not hold the expected output: $(ls "$W/out-success" 2>&1)"; FAIL=1; fi
+n=$(find "$W/out-timeout" -type f 2>/dev/null | wc -l)
+[ "$n" = 0 ] && echo "  PASS negative leg: --out is left empty by the run killed at its timeout (it had written a file)" \
+  || { echo "  FAIL negative leg: $n files published for a timed-out run"; FAIL=1; }
 
 # Kill the launching process mid-run: no VMM may survive (parent-death signal; cgroup).
 $FLAME run-local --json -- /bin/sleep 600 > /dev/null 2>"$W/kill.err" &

@@ -66,3 +66,88 @@ demo_cleanup() {
 verdict() { # FAIL-count
   if [ "$1" = 0 ]; then echo "VERDICT: PASS"; else echo "VERDICT: FAIL"; fi
 }
+
+# ---- negative legs ----
+# A check that cannot fail proves nothing. These helpers run a case that must be refused,
+# or plant the thing a check says is absent, and require the check to see it. Every line
+# they print says "negative leg". They set FAIL=1 when the check did not fail as it should.
+neg_ok() { echo "  PASS negative leg: $*"; }
+neg_bad() { echo "  FAIL negative leg: $*"; FAIL=1; }
+
+# expect_fail DESC PATTERN CMD...: CMD must exit non-zero AND its output must match the
+# extended regex PATTERN, so a failure for some unrelated reason does not pass.
+expect_fail() {
+  local desc=$1 pat=$2 out rc; shift 2
+  out=$("$@" 2>&1); rc=$?
+  if [ $rc != 0 ] && grep -qE -- "$pat" <<<"$out"; then neg_ok "$desc ($(grep -E -m1 -o -- "$pat" <<<"$out"))"
+  else neg_bad "$desc: exit $rc, output: $(tail -3 <<<"$out" | tr '\n' ' ')"; fi
+}
+
+# tamper_audit DESC JOB_ID COLUMN SQL_VALUE PATTERN: sets one column of the job's row,
+# requires `flame debug audit` to fail naming PATTERN, and puts the old value back. It
+# touches only this run's schema.
+tamper_audit() {
+  local desc=$1 job=$2 col=$3 val=$4 pat=$5 old
+  old=$(psql "$FLAME_PG_URL" -qAt -c "select quote_nullable($col) from \"$RUNID\".jobs where job_id='$job'")
+  psql "$FLAME_PG_URL" -qc "update \"$RUNID\".jobs set $col = $val where job_id='$job'" \
+    || { neg_bad "$desc: could not tamper $col"; return; }
+  expect_fail "$desc" "$pat" "$FLAME" debug audit --require-terminal=false
+  psql "$FLAME_PG_URL" -qc "update \"$RUNID\".jobs set $col = $old where job_id='$job'" \
+    || { neg_bad "$desc: could not restore $col"; FAIL=1; }
+}
+
+# cg_procs GLOB: processes in the attempt cgroups under the agent cgroup roots GLOB names.
+cg_procs() { cat $1/attempt-*/cgroup.procs 2>/dev/null | wc -l; }
+
+# cg_canary AGENT_CGROUP GLOB: puts one recorded process in an attempt cgroup under
+# AGENT_CGROUP and requires `cg_procs GLOB` (the expression the real check uses) to count
+# it. Without this, a wrong path would make "no process left" pass on an empty glob.
+cg_canary() {
+  local root=$1 glob=$2 d=$1/attempt-canary pid n
+  mkdir -p "$d" || { neg_bad "cannot create canary cgroup $d"; return; }
+  ( cd "$REPO" && exec sleep 60 ) & pid=$!
+  echo "$pid" > "$d/cgroup.procs" 2>/dev/null
+  n=$(cg_procs "$glob")
+  [ "$(readlink "/proc/$pid/cwd")" = "$REPO" ] && kill -KILL "$pid"
+  wait "$pid" 2>/dev/null
+  for _ in $(seq 1 50); do rmdir "$d" 2>/dev/null && break; sleep 0.1; done
+  if [ "$n" -ge 1 ]; then neg_ok "a process planted in ${d#/sys/fs/cgroup/} is counted as left over ($n)"
+  else neg_bad "the leftover-process check did not see a process planted in $d"; fi
+}
+
+# vmm_under DIR: PIDs of firecracker processes whose working directory or arguments are
+# under DIR. Looks at the host's processes (/proc), not at cgroups or SQL.
+vmm_under() {
+  local dir=$1 p exe
+  for p in /proc/[0-9]*; do
+    exe=$(readlink "$p/exe" 2>/dev/null) || continue
+    case "${exe% (deleted)}" in */firecracker) ;; *) continue ;; esac
+    if [[ "$(readlink "$p/cwd" 2>/dev/null)" == "$dir"/* ]] || tr '\0' '\n' < "$p/cmdline" 2>/dev/null | grep -qF -- "$dir/"; then
+      echo "${p#/proc/}"
+    fi
+  done
+}
+
+# vmm_canary DIR: runs a stand-in named firecracker inside DIR and requires vmm_under to
+# see it.
+vmm_canary() {
+  local dir=$1 pid seen
+  mkdir -p "$dir/canary" && cp "$(command -v sleep)" "$dir/canary/firecracker" || { neg_bad "cannot plant a canary VMM"; return; }
+  ( cd "$dir/canary" && exec ./firecracker 60 ) & pid=$!
+  sleep 0.2
+  seen=$(vmm_under "$dir")
+  [ "$(readlink "/proc/$pid/cwd")" = "$dir/canary" ] && kill -KILL "$pid"
+  wait "$pid" 2>/dev/null
+  rm -rf "$dir/canary"
+  if grep -qx "$pid" <<<"$seen"; then neg_ok "a firecracker process planted under the run directory is found on the host"
+  else neg_bad "the host scan did not see a planted firecracker process"; fi
+}
+
+# tree_sha PATH CONTENT...: payload digest of an output tree holding the named files, each
+# with its content and a newline (what `echo CONTENT > out/PATH` in a guest produces).
+tree_sha() {
+  local d; d=$(mktemp -d "$W/tree.XXXXXX")
+  while [ $# -ge 2 ]; do mkdir -p "$d/$(dirname "$1")"; printf '%s\n' "$2" > "$d/$1"; shift 2; done
+  "$FLAME" debug pack-sha "$d" | cut -d' ' -f1
+  rm -rf "$d"
+}

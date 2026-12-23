@@ -32,8 +32,9 @@ func auditCmd(env *Env) *cobra.Command {
 	var requireTerminal, blobs bool
 	c := &cobra.Command{Use: "audit", Args: cobra.NoArgs,
 		Short: "Check every job's row against the bucket (harness oracle); prints PASS/FAIL per job",
-		Long: `For each job row: the spec exists; no row is ADMITTING or FINALIZING; a terminal row has
-result.json whose bytes equal the recorded decision and whose state matches; a
+		Long: `For each job row: the spec exists and the row's spec columns equal spec.json; no row is
+ADMITTING or FINALIZING; a terminal row has result.json whose bytes equal the recorded
+decision and whose state, reason, winner, exit code and decided_at match the row's; a
 non-terminal row has no result.json; a winner was granted by flamed, its outcome.json
 exists, says SUCCEEDED and matches the result; output.tar hashes to the digest; charged
 attempts never exceed max_attempts. Bucket-wide: one spec object per row, and no
@@ -235,6 +236,8 @@ func (a *auditor) checkJob(ctx context.Context, row control.JobRow, hasSpec, has
 	var p []string
 	if !hasSpec {
 		p = append(p, "no spec.json")
+	} else {
+		p = append(p, a.checkSpecColumns(ctx, row)...)
 	}
 	switch row.State {
 	case domain.JobAdmitting, domain.JobFinalizing:
@@ -266,6 +269,7 @@ func (a *auditor) checkJob(ctx context.Context, row control.JobRow, hasSpec, has
 	if r.State != row.State || r.JobID != row.JobID {
 		p = append(p, fmt.Sprintf("result says %s for %s", r.State, r.JobID))
 	}
+	p = append(p, rowResultDiffs(row, r)...)
 	if r.WinningAttempt == nil {
 		if r.State == domain.JobSucceeded {
 			p = append(p, "succeeded without a winner")
@@ -316,6 +320,82 @@ func (a *auditor) checkJob(ctx context.Context, row control.JobRow, hasSpec, has
 		p = append(p, "output.tar hashes to "+got+", not the outcome digest")
 	}
 	return p
+}
+
+// rowResultDiffs compares the row's terminal columns with result.json: PLAN.md section 3.2
+// says rebuild copies state, reason, winner, exit code and decided_at, and slice 2 says the
+// row agrees with the bucket. The decision bytes alone do not show that the columns do.
+func rowResultDiffs(row control.JobRow, r domain.Result) []string {
+	var p []string
+	if row.Reason != r.Reason {
+		p = append(p, fmt.Sprintf("row reason %q, result %q", row.Reason, r.Reason))
+	}
+	winner := ""
+	if r.WinningAttempt != nil {
+		winner = r.WinningAttempt.String()
+	}
+	if row.Winner != winner {
+		p = append(p, fmt.Sprintf("row winner %q, result %q", row.Winner, winner))
+	}
+	if (row.ExitCode == nil) != (r.ExitCode == nil) || (row.ExitCode != nil && *row.ExitCode != *r.ExitCode) {
+		p = append(p, "row exit_code differs from result.json")
+	}
+	if row.DecidedAt == nil || !row.DecidedAt.Truncate(time.Microsecond).Equal(r.DecidedAt.Truncate(time.Microsecond)) {
+		p = append(p, "row decided_at differs from result.json")
+	}
+	return p
+}
+
+// checkSpecColumns compares the row's spec-derived columns with spec.json (PLAN.md 3.2:
+// job ID, request hash, accepted_at and the spec-derived columns).
+func (a *auditor) checkSpecColumns(ctx context.Context, row control.JobRow) []string {
+	b, _, err := a.obj.Get(ctx, domain.SpecKey(row.JobID).String(), domain.MaxSpecBytes)
+	if err != nil {
+		return []string{"spec.json unreadable: " + err.Error()}
+	}
+	sp, err := domain.DecodeSpec(b)
+	if err != nil {
+		return []string{"spec.json invalid: " + err.Error()}
+	}
+	var p []string
+	diff := func(name string, ok bool) {
+		if !ok {
+			p = append(p, "row "+name+" differs from spec.json")
+		}
+	}
+	diff("spec", bytes.Equal(b, row.Spec))
+	diff("job_id", sp.JobID == row.JobID)
+	diff("request_sha256", sp.RequestSHA256 == row.RequestSHA256)
+	diff("accepted_at", sp.AcceptedAt.Truncate(time.Microsecond).Equal(row.AcceptedAt.Truncate(time.Microsecond)))
+	diff("vcpus", sp.Resources.VCPUs == row.VCPUs)
+	diff("mem_mib", sp.Resources.MemMiB == row.MemMiB)
+	diff("disk_mib", sp.Resources.DiskMiB() == row.DiskMiB)
+	diff("timeout_s", sp.TimeoutS == row.TimeoutS)
+	diff("max_attempts", sp.MaxAttempts == row.MaxAttempts)
+	diff("archs", fmt.Sprint(sp.Archs) == fmt.Sprint(row.Archs))
+	diff("requires", fmt.Sprint(sp.Requires) == fmt.Sprint(row.Requires))
+	return p
+}
+
+// bucketCatCmd writes one object's bytes to stdout (harness view): demo-s6 concatenates
+// the uploaded log segments itself rather than trusting `flame job logs` to do it.
+func bucketCatCmd(env *Env) *cobra.Command {
+	return &cobra.Command{Use: "bucket-cat KEY", Args: cobra.ExactArgs(1),
+		Short: "Print the object at KEY (relative to FLAME_S3_PREFIX)",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			a, err := openAudit(cmd.Context())
+			if err != nil {
+				return err
+			}
+			defer a.st.Close()
+			rc, _, err := a.obj.GetStream(cmd.Context(), args[0])
+			if err != nil {
+				return err
+			}
+			defer rc.Close()
+			_, err = io.Copy(env.Out, rc)
+			return err
+		}}
 }
 
 // bucketLsCmd prints the object keys under a prefix with their sizes (harness view).

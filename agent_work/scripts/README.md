@@ -22,7 +22,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   hello image; aarch64 path not yet run on any device). Added by Fable 5.2, plan, 2026-12-23.
 - `check-agent-work.sh <base-ref>|--all` — fails unless the change adds a work-log file
   with all four sections filled, every path it names exists, every script here has an
-  index line, and every pain point has a `Reporter:` line. Run from anywhere in the repo.
+  index line, and every pain point has a `Reporter:` line; a change to the model files
+  (`MODEL_FILES`: the two model properties, the control coverage list, the drift guard and
+  the agent property's coverage list) needs a `## Model changes` section citing PLAN.md
+  section 2.2-2.4. Run from anywhere in the repo.
   Last run: 2026-12-23, `--all` on the first commit: OK; also failed as intended on a work
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
@@ -30,8 +33,17 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
   host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Since the repair
   round it also fails on integration tests that skip outside `gate-skip-allowlist.txt`
-  and runs `make test-seeds` and `make test-s3-restart`. Last run: see the repair-round
-  work log. Added by Opus 5.5, build, 2026-12-23.
+  and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
+  (`MODEL COVERAGE <test>: N/N`) from `TestModelControlPlane`,
+  `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
+  `TestAgentAgainstControlPlane`. Last run: see the strengthening repair-round work log.
+  Added by Opus 5.5, build, 2026-12-23.
+- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`,
+  including `demo-s1-arm64`) one after another from an emptied demo bucket, one log per
+  target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
+  line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
+  it boots VMs, so not beside a gate or another demo. Last run: see the strengthening
+  repair-round report. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
   under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
   no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
@@ -42,8 +54,26 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
-  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
-  run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
+  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Also
+  fails on a direct `time.Now`/`Since`/`Until`/`Sleep`/`After`/`AfterFunc`/`Tick`/
+  `NewTimer`/`NewTicker` call in `internal/agent` non-test code outside `clock.go` (the
+  agent reads time only through its injected `Clock`), and on any `context.WithTimeout`,
+  `WithDeadline` or their `Cause` forms in `internal/agent` non-test code other than a
+  `WithTimeout` whose duration is `cfg.CallTimeout` or `cfg.ClaimTimeout` (protocol
+  budgets go through `budgetContext`). Last run: 2026-12-23, OK; with the stage budget put
+  back on `context.WithTimeout(ctx, g.StageBudget)` it failed (exit 1) naming
+  `node.go:550`. Added by Opus 5.5, build, 2026-12-23; clock rule by Opus 5.5,
+  strengthening step 3; budget rule by Opus 5.5, strengthening repair round.
+- `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
+  tests ran, pinned seed, SeaweedFS restart); `gate.sh` sources it, it is not run by itself.
+  Change a check here and add its negative case to `gate-selftest.sh`. Last run: 2026-12-23,
+  through `gate-selftest.sh`. Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
+- `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
+  `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
+  reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
+  run: vm-1, 2026-12-23, `VERDICT: PASS` (22 cases; the coverage-list case added in the
+  strengthening repair round). Added by Sonnet 5.6, strengthen step 5,
+  2026-12-23.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.
@@ -53,3 +83,24 @@ drivers live in `scripts/demo-sN.sh`, not here.
   vacuums; `--prefix` deletes one run's prefix; refuses a full clean while a demo's
   recorded PID is alive. Last run: vm-1, 2026-12-23, full clean: volumes 100/100 →
   35/100, ~4.3 GB deleted. Added by Opus 5.5, repair round, 2026-12-23.
+- `model-mutations.sh [--tree DIR] [--run REGEX] [--checks N] [--repeat K] NAME... | --list` —
+  plants one named mutation (product or test code), runs the property that should catch
+  it (K times in a row with `--repeat`, caught only if every run failed), restores the
+  file and any rapid failure file it left, and prints each run's first failure line, then
+  `CAUGHT <name> (k/K runs)` or `SURVIVED <name>`; exit 0 only if every mutation was
+  caught. `MUTATION_LOGS=DIR` keeps each run's log. `--tree` runs it in another checkout (a worktree of `main` shows what the old
+  property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
+  `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
+  `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
+  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`). Needs the
+  compose Postgres. Run it in a scratch worktree, not in a
+  tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
+  worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
+  `orphan-sweep` all `CAUGHT` on the first run. Repair round, 2026-12-23, in the main
+  checkout with nothing else running: the five agent mutations `CAUGHT (3/3 runs)` each
+  (`--repeat 3`; runs 2 and 3 of each replayed run 1's fail file, see below). Confirm
+  review, 2026-12-23, Fable, in a scratch worktree: the script now passes
+  `-rapid.nofailfile` so every repeat draws its own cases; `a2-selffence` `CAUGHT (4/4
+  runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
+  `collect-wallclock` caught on their independent first runs. Added by Opus 5.5, strengthen,
+  2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.

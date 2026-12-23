@@ -64,6 +64,9 @@ type AttemptPlan struct {
 	LogCapBytes int64
 	// Console, if set, also receives every console byte (run-local echoes it).
 	Console io.Writer
+	// Clock drives the log flush ticker (nil: RealClock). The run deadline is the
+	// runner's own.
+	Clock Clock
 }
 
 // AttemptReport is what happened, ready to become outcome.json.
@@ -182,7 +185,7 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 		spool.OnSeal(func(seq int) { plan.OnSegment(seq, spool.SegmentPath(seq)) })
 	}
 	if plan.LogFlush > 0 {
-		t := time.NewTicker(plan.LogFlush)
+		tick, stopTick := clockOr(plan.Clock).NewTicker(plan.LogFlush)
 		done := make(chan struct{})
 		stopped := make(chan struct{})
 		go func() {
@@ -191,12 +194,12 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 				select {
 				case <-done:
 					return
-				case <-t.C:
+				case <-tick:
 					spool.Flush()
 				}
 			}
 		}()
-		stopFlush = func() { t.Stop(); close(done); <-stopped }
+		stopFlush = func() { stopTick(); close(done); <-stopped }
 	}
 	var console io.Writer = spool
 	if plan.Console != nil {

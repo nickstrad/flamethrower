@@ -365,13 +365,16 @@ func TestServeLockLossIsDetected_I14(t *testing.T) {
 		t.Fatalf("serve lock: %v", err)
 	}
 	defer serve.Release()
+	// A Lock's connection is not safe for concurrent use, and flamed never calls Check
+	// while Watch runs, so neither does this test: Check, then Watch alone, then Check
+	// once Watch has returned.
+	if err := serve.Check(ctx); err != nil {
+		t.Fatalf("Check before the loss: %v", err)
+	}
 	watched := make(chan error, 1)
 	wctx, stopWatch := context.WithCancel(ctx)
 	defer stopWatch()
 	go func() { watched <- serve.Watch(wctx, 50*time.Millisecond) }()
-	if err := serve.Check(ctx); err != nil {
-		t.Fatalf("Check before the loss: %v", err)
-	}
 	admin, err := pgx.Connect(ctx, url)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
@@ -381,9 +384,6 @@ func TestServeLockLossIsDetected_I14(t *testing.T) {
 	if err := admin.QueryRow(ctx, "SELECT pg_terminate_backend($1)", serve.PID()).Scan(&ok); err != nil || !ok {
 		t.Fatalf("pg_terminate_backend(%d): %v, %v", serve.PID(), ok, err)
 	}
-	if err := serve.Check(ctx); err == nil {
-		t.Fatal("Check passed after the lock's backend was terminated")
-	}
 	select {
 	case err := <-watched:
 		if err == nil {
@@ -391,6 +391,9 @@ func TestServeLockLossIsDetected_I14(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("Watch did not report the lost lock within 10 s")
+	}
+	if err := serve.Check(ctx); err == nil {
+		t.Fatal("Check passed after the lock's backend was terminated")
 	}
 	// The danger the check exists for: with the lock gone, gc --delete gets it.
 	gc, err := pg.HoldMaintenanceLock(ctx)

@@ -14,7 +14,7 @@ import (
 // debugCmd holds hidden helpers for harnesses.
 func debugCmd(env *Env) *cobra.Command {
 	c := &cobra.Command{Use: "debug", Hidden: true, Short: "Harness helpers"}
-	c.AddCommand(auditCmd(env), bucketLsCmd(env))
+	c.AddCommand(auditCmd(env), bucketLsCmd(env), bucketCatCmd(env))
 	c.AddCommand(&cobra.Command{Use: "pack-sha DIR", Args: cobra.ExactArgs(1),
 		Short: "Print the sha256 of the output payload flame-init would commit for DIR",
 		RunE: func(cmd *cobra.Command, args []string) error {

@@ -19,4 +19,8 @@ win.
   uid drop, inherited fds closed, cgroup flags to avoid, socket path length, SDK validation.
 - [control-model-properties.md](control-model-properties.md) — the stateful model property
   and the membership families: what they read, the second-Service trick for distinct
-  clocks, caseBudget, and where SKIP LOCKED changes what "some order explains" means.
+  clocks, caseBudget, and where SKIP LOCKED changes what "some order explains" means;
+  the disrupt action (faults and crashes), coverage as a verdict and the drift guard.
+- [agent-property.md](agent-property.md) — the agent's stateful property against the real
+  control plane: the manual clock and its scopes, settling in real time, how an in-process
+  crash frees the state-directory flock, why seeds reproduce draws but not interleavings.

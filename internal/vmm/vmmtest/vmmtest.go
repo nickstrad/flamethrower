@@ -40,15 +40,47 @@ type Behaviour struct {
 // Script decides a behaviour from the job and its unpacked inputs (name → bytes).
 type Script func(job GuestJob, inputs map[string][]byte) Behaviour
 
+// Clock is the time source a Runner may use instead of the wall clock: a subset of
+// agent.Clock (internal/agent/agenttest.Clock satisfies it), declared here so this
+// package does not import the agent.
+type Clock interface {
+	Now() time.Time
+	NewTimer(d time.Duration) (<-chan time.Time, func() bool)
+}
+
+type wallClock struct{}
+
+func (wallClock) Now() time.Time { return time.Now() }
+
+func (wallClock) NewTimer(d time.Duration) (<-chan time.Time, func() bool) {
+	t := time.NewTimer(d)
+	return t.C, t.Stop
+}
+
 // Runner plays back Script. Started counts VM starts (the "command executions" a test
 // can count).
 type Runner struct {
 	Script  Script
 	Started atomic.Int64
+	// Clock, if set, times the run (Behaviour.Run, RunTimeout) and the Started/Ended
+	// stamps; nil means the wall clock.
+	Clock Clock
+	// Waiting, if set, is called with true just before the guest starts waiting for its
+	// run time, its deadline or its kill, and with false when the wait ends. A test that
+	// waits for quiescence counts a waiting guest as idle.
+	Waiting func(attemptID string, waiting bool)
+}
+
+func (r *Runner) clock() Clock {
+	if r.Clock == nil {
+		return wallClock{}
+	}
+	return r.Clock
 }
 
 func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
-	res := vmm.Result{VMMExit: -1, Started: time.Now()}
+	clk := r.clock()
+	res := vmm.Result{VMMExit: -1, Started: clk.Now()}
 	r.Started.Add(1)
 	inF, err := os.Open(spec.InputDrive)
 	if err != nil {
@@ -96,28 +128,41 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 	}
 	var deadline <-chan time.Time
 	if spec.RunTimeout > 0 {
-		t := time.NewTimer(spec.RunTimeout)
-		defer t.Stop()
-		deadline = t.C
+		c, stop := clk.NewTimer(spec.RunTimeout)
+		defer stop()
+		deadline = c
 	}
 	var done <-chan time.Time
 	if !b.Hang {
-		t := time.NewTimer(b.Run)
-		defer t.Stop()
-		done = t.C
+		c, stop := clk.NewTimer(b.Run)
+		defer stop()
+		done = c
 	}
+	if r.Waiting != nil {
+		r.Waiting(spec.AttemptID, true)
+	}
+	var end string
 	select {
 	case <-ctx.Done():
-		res.Killed = vmm.CauseOf(context.Cause(ctx))
-		res.Ended = time.Now()
-		return res, nil
+		end = "killed"
 	case <-deadline:
-		res.Killed = vmm.KilledRunDeadline
-		res.Ended = time.Now()
-		return res, nil
+		end = "deadline"
 	case <-done:
 	}
-	res.Ended = time.Now()
+	if r.Waiting != nil {
+		r.Waiting(spec.AttemptID, false)
+	}
+	switch end {
+	case "killed":
+		res.Killed = vmm.CauseOf(context.Cause(ctx))
+		res.Ended = clk.Now()
+		return res, nil
+	case "deadline":
+		res.Killed = vmm.KilledRunDeadline
+		res.Ended = clk.Now()
+		return res, nil
+	}
+	res.Ended = clk.Now()
 	res.VMMExit = 0
 	if b.Crash {
 		return res, nil
