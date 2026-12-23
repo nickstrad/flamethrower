@@ -1,0 +1,12 @@
+# agent_work/kb — working knowledge about this codebase
+
+Notes for the next agent: how the parts fit, gotchas, tool quirks, why something is the way
+it is. One topic per file; index it below with a one-line hook. Every claim cites evidence
+(path, symbol, command and output, or commit). Durable contracts and verified environment
+facts go in `docs/knowledge/` instead; if the two disagree, `docs/knowledge/` and the code
+win.
+
+## Index
+
+- [vm1-firecracker-facts.md](vm1-firecracker-facts.md) — what is installed on vm-1, what
+  was verified to boot, and what is too old to build on.
