@@ -1,0 +1,96 @@
+# Flamethrower — build, test budgets, demos. CODING-APPROACH.md sections 8 and 9.
+SHELL := /bin/bash
+GO ?= go
+BIN ?= bin
+SQLC_VERSION := v1.30.0
+FLAME_PG_PORT ?= 25432
+FLAME_S3_PORT ?= 28333
+export FLAME_TEST_PG_URL ?= postgres://flame:flame-dev@127.0.0.1:$(FLAME_PG_PORT)/flame?sslmode=disable
+export FLAME_TEST_S3_ENDPOINT ?= http://127.0.0.1:$(FLAME_S3_PORT)
+export FLAME_TEST_S3_ACCESS_KEY ?= flamed
+export FLAME_TEST_S3_SECRET_KEY ?= flamed-dev-secret
+export FLAME_TEST_S3_BUCKET ?= flamethrower-test
+
+LDFLAGS := -s -w
+CMDS := flame flamed flame-agent flame-init
+
+.PHONY: all build cross test test-prop test-int test-vm deps-up deps-down vet fmt sqlc \
+        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 gate clean
+
+all: build
+
+build:
+	@mkdir -p $(BIN)
+	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
+
+# One static artifact per architecture (slice 0): flame-linux-amd64, flame-linux-arm64, …
+cross:
+	@mkdir -p dist
+	for arch in amd64 arm64; do \
+	  for c in $(CMDS); do \
+	    CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -trimpath -ldflags '$(LDFLAGS)' \
+	      -o dist/$$c-linux-$$arch ./cmd/$$c || exit 1; \
+	  done; \
+	done
+	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o dist/flame-darwin-arm64 ./cmd/flame
+
+vet:
+	$(GO) vet ./...
+
+fmt:
+	gofmt -l -w $$(git ls-files '*.go')
+
+# Fast budget: no services, rapid's default checks.
+test:
+	$(GO) test ./...
+
+# Property budget: 2,000 rapid checks for pure and model properties.
+test-prop:
+	$(GO) test ./internal/... -run 'Prop|RoundTrip|Rapid|Property|Model|Arbitrary|Family' -rapid.checks=2000 -timeout 60m
+
+# Integration budget: Postgres and SeaweedFS from compose.yaml (make deps-up first).
+test-int:
+	FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m ./...
+
+# VM budget: boots real microVMs through the host-wide slot locks.
+test-vm: images
+	FLAME_TEST_KVM=1 $(GO) test -count=1 -p 1 -timeout 30m ./internal/vmm/... ./internal/agent/...
+
+deps-up:
+	docker compose up -d --wait
+
+deps-down:
+	docker compose stop
+
+sqlc:
+	$(GO) run github.com/sqlc-dev/sqlc/cmd/sqlc@$(SQLC_VERSION) generate -f internal/pgstore/sqlc.yaml
+
+images:
+	images/build-images.sh
+
+preflight: build
+	$(BIN)/flame preflight
+
+demo-s0: build
+	scripts/demo-s0.sh
+
+demo-s1: build images
+	scripts/demo-s1.sh
+
+demo-s1-arm64: build
+	scripts/demo-s1-arm64.sh
+
+demo-s2: build images
+	scripts/demo-s2.sh
+
+demo-s3: build images
+	scripts/demo-s3.sh
+
+demo-s4: build images
+	scripts/demo-s4.sh
+
+gate:
+	agent_work/scripts/gate.sh $${BASE:-main}
+
+clean:
+	rm -rf $(BIN) dist

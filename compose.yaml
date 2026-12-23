@@ -1,0 +1,39 @@
+# Flamethrower's local services. Ports are this project's own: 5432, 8333 and 18333
+# belong to other projects on vm-1 (AGENTS.md section 4).
+name: flamethrower
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: flame
+      POSTGRES_PASSWORD: flame-dev
+      POSTGRES_DB: flame
+    ports:
+      - "127.0.0.1:${FLAME_PG_PORT:-25432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flame"]
+      interval: 2s
+      retries: 30
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    command:
+      - server
+      - -dir=/data
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=64
+      - -volume.max=100
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      - "${FLAME_S3_HOST:-127.0.0.1}:${FLAME_S3_PORT:-28333}:8333"
+    volumes:
+      - seaweedfs-data:/data
+      - ./deploy/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+
+volumes:
+  pg-data:
+  seaweedfs-data:
