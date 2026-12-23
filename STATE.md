@@ -73,6 +73,15 @@ and not built. The repository has no CI; the gate run is the verification.
   `arm-removal-review-report.md` under `/root/runs/flamethrower-2026-12-22/`; work log
   `agent_work/worklog/2026-12-23-arm-removal-review-fable.md`.
 
+- UX guide for people submitting work, [docs/ux-work-guide.md](docs/ux-work-guide.md), branch
+  `docs/ux-work-guide` (3aaeb99, 0bf80e1), written by Opus 5.5, merged. Fable's review
+  passed: every command, flag and spec field checked against the CLI on `main`, the worked
+  example followed verbatim on a cluster started as README says, and the flows rerun on
+  real VMs; the review fixed four wording nits and added three rough edges (25 now).
+  Reports: `ux-doc-report.md` and `ux-doc-review-report.md` under
+  `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-ux-work-guide-review-fable.md`.
+
 ## In progress
 
 - Nothing. The next unit starts from `main`.

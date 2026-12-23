@@ -11,6 +11,7 @@ where things stand.
 
 | Document | What it is |
 |---|---|
+| [docs/ux-work-guide.md](docs/ux-work-guide.md) | For people submitting work: preparing, submitting, watching and collecting jobs, cancelling, and the current rough edges |
 | [PLAN.md](PLAN.md) | Guarantee, architecture, commit rule, storage split, VM lifecycle, invariants, slices, risks, open questions |
 | [CODING-APPROACH.md](CODING-APPROACH.md) | How Go code is written and tested here |
 | [AGENTS.md](AGENTS.md) | Rules for agents working in this repository |
