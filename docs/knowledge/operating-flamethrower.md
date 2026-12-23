@@ -31,6 +31,8 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
 Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_STATE_DIR`,
 `FLAME_NODE_NAME`, `FLAME_VCPUS`, `FLAME_MEM_MIB`, `FLAME_DISK_MIB`, `FLAME_CACHE_MIB`,
 `FLAME_DISK_RESERVE_MIB`, `FLAME_FIRECRACKER`, `FLAME_LAUNCHER` (sdk|config-file),
+`FLAME_JAILER` (jailer path; empty = off), `FLAME_JAIL_UID`, `FLAME_JAIL_GID` (0 = 64000;
+[jailer.md](jailer.md)),
 `FLAME_CGROUP_ROOT` (`self` under systemd `Delegate=yes`), `FLAME_ALLOW_NO_VM=1`,
 `FLAME_JOIN_TOKEN` (secret).
 - Refuses to start without usable KVM and Firecracker unless `--allow-no-vm` (then it has

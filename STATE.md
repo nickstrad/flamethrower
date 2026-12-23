@@ -28,6 +28,9 @@ merged to `main`.
 
 ## In progress
 
+- Helper branch `helper/jailer`: slice 8's jailer, opt-in (`--jailer` / `FLAME_JAILER`),
+  both launchers pass the runner contract jailed; awaiting merge into `opus/build` and
+  review. Contract: [docs/knowledge/jailer.md](docs/knowledge/jailer.md).
 - Helper branch `helper/model-props`: stateful model properties for slices 3–5; merged
   into `opus/build` only if its checks pass.
 

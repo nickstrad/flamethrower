@@ -28,6 +28,7 @@ where things stand.
 | Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node | `make demo-s4` |
 | Slice 5: mixed architectures | Cross-build and aarch64 image (PASS), emulated and native ARM legs `PENDING`; arch-aware placement and refusal on vm-1; the agent as a `Delegate=yes` systemd unit | `make demo-s5` |
 | Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s); `flame top`; `/metrics` | `make demo-s6` |
+| Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
 
 Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They
@@ -53,7 +54,9 @@ Run a command in a microVM yourself (as root, after `make build images`):
 bin/flame run-local --input data.bin=./data.bin --out /tmp/out -- sh -c 'sha256sum in/data.bin > out/sum.txt'
 ```
 
-Flags: `--launcher sdk|config-file`, `--timeout`, `--vcpus`, `--mem-mib`, `--scratch-mib`, `--output-mib`, `--log-mib`,
+Flags: `--launcher sdk|config-file`, `--jailer PATH` (run Firecracker under the jailer:
+chroot, uid `--jail-uid`/`--jail-gid`, default 64000, Firecracker's seccomp filter; also
+`FLAME_JAILER`; empty = off; see [docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `--timeout`, `--vcpus`, `--mem-mib`, `--scratch-mib`, `--output-mib`, `--log-mib`,
 `--json`. Tests: `make test` (offline), `make test-prop`, `make test-int` (needs
 `make deps-up`), `make test-vm` (boots VMs). Gate: `agent_work/scripts/gate.sh <base>`.
 
