@@ -71,3 +71,39 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
   require the audit to fail, and restore it (`tamper_audit`). Stop flamed first if the
   tampered state is one the reaper sweeps (`ADMITTING`, `FINALIZING`).
 - `demo-sN.sh` can be run from a fresh worktree after `make build images` (about a minute).
+- In a Go test, `t.Context()` is already cancelled when `t.Cleanup` functions run: a
+  cleanup that kills a cgroup with it returns at once and leaves the cgroup behind
+  (found writing `internal/vmm/cgroup/guard_linux_test.go`; use a fresh
+  `context.WithTimeout(context.Background(), …)`).
+- awk's `print` of epoch seconds gives `1.76e+09`; use `printf "%.6f"` (`probe-s8.sh`).
+- The `claims` table gets a row for every claim, including ones that grant nothing:
+  counting a session's rows shows a "nothing granted" window was not vacuous.
+- On tmpfs, `fallocate`/`truncate` set free space to the byte, and the agent advertises
+  `(statvfs free − reserve) >> 20` MiB, floored at 0 (`probe-s8.sh`).
+- `demo-s4` no longer excuses the left-down a1: each attempt's guard removes its
+  directory and cgroup when the agent dies (PLAN.md 2.4), and the check runs while a1 is
+  still down.
+- An empty `cgroup.procs` does not mean the cgroup can be removed. After `cgroup.kill`, a
+  dying process disappears from `cgroup.procs` while its exit is still in progress; until
+  it is done `cgroup.events` says `populated 1`, `cgroup.threads` may still list a thread,
+  and `rmdir` fails with `Device or resource busy`. A real Firecracker VMM takes long
+  enough to exit that a shell which removes the cgroup straight after reading an empty
+  `cgroup.procs` usually loses (the attempt guard did, 10 of 15 runs of Sol's
+  `s4-left-down`; probe output in
+  `/root/runs/flamethrower-2026-12-22/followupsreview-evidence/guard-probe2.log`); a
+  stand-in such as `sleep` exits at once and hides it. Wait for `populated 0` in
+  `cgroup.events`, or retry the `rmdir`. Added by Fable 5.2, follow-up batch review,
+  2026-12-23; `agent_work/scripts/sol-left-down.sh` reproduces it.
+  Fixed in the F1 repair (Opus 5.5, 2026-12-23): the guard retries `rmdir` until the
+  cgroup is gone; Go's `WaitEmpty` waits for `populated 0` and `Group.Remove`/`Sweep`
+  retry `EBUSY`. To reproduce it in a test without a VM, the stand-in must be slow to die
+  *and* already dying when the cleanup starts: a Go process holding 256–512 MiB over
+  several threads, started with `Pdeathsig` (see `hog` in
+  `internal/vmm/cgroup/guard_linux_test.go` and `internal/clustertest/leftdown_int_test.go`).
+  Without `Pdeathsig` the guard's own `cgroup.kill` comes first, the first `cgroup.procs`
+  read still lists it, the loop sleeps 50 ms and the race is missed.
+  The gate case is a strong catcher, not a certain one: with the old cleanup restored,
+  `TestLeftDownNodeKeepsNoAttemptState` failed 4 of 5 single runs in Fable's confirm
+  review (5 of 5 in the repair's own witness). When using it as a witness, run it several
+  times; `TestGuardRemovesCgroupOfASlowDyingVMM` (5 trials a run) failed 3 of 3. Added by
+  Fable 5.2, follow-up batch confirm review, 2026-12-23.

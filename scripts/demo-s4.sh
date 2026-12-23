@@ -14,8 +14,8 @@
 # job_events, one per attempt) went to a node that was ACTIVE when it was granted: a
 # current session and not yet drained; each cancelled job's result is CANCELLED or the success that
 # beat it, and the CLI printed the same; no VMM process left in any agent's cgroup, and no
-# attempt directory on any live node (the node left down keeps its directories until its
-# next start sweeps them; its VMMs must be gone); the no-VM node was granted nothing; the
+# attempt directory or attempt cgroup on any node, including a1, left down (each attempt's
+# guard removes them when its agent dies: SOL-1); the no-VM node was granted nothing; the
 # copied-identity agent exited (node_busy) and did not loop; the agent reusing a4's node
 # name exited 3 on the cgroup-root lock without sweeping a4's VMs (a4 still running);
 # the drained a3 finished its
@@ -29,9 +29,8 @@
 # Negative legs: a planted process, attempt dir and cgroup, and VMM are each seen by the
 # checks that claim their absence; planted grants to a drained, a lost and a no-VM node are
 # each counted; cancelling a job that already succeeded leaves it SUCCEEDED.
-# Weaker than PLAN.md (docs/knowledge/demo-oracles.md): the left-down node keeps its
-# attempt directory and cgroup (SOL-1, pending planner), and the upload "kill" is a crash
-# point rather than a SIGKILL. Prints VERDICT: PASS / FAIL.
+# Weaker than PLAN.md (docs/knowledge/demo-oracles.md): the upload "kill" is a crash point
+# rather than a SIGKILL. Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -244,13 +243,16 @@ h=$(vmm_under "$W" | tr '\n' ' ')
 vmm_canary "$W"
 # leftovers AGENT: its attempt directories and attempt cgroups, as two counts.
 leftovers() { echo "$(ls "$W/state/$1/attempts" 2>/dev/null | wc -l) $(ls -d "$AGCG-$1"/attempt-* 2>/dev/null | wc -l)"; }
+# a1 is still down (never restarted, so no startup sweep ran): its attempts' guards are
+# what removed its state. a1 must have had an attempt, or the check proves nothing.
+[ -d "$W/state/a1/attempts" ] && [ "$(sql "select count(*) from attempts where node_id='$N1'")" -gt 0 ] \
+  || { echo "  FAIL a1 has no attempts dir or no attempts: the left-down check would prove nothing"; FAIL=1; }
 DIRS_OK=1
-for a in a2 a3 a4 a5 a6 a7; do
+for a in a1 a2 a3 a4 a5 a6 a7; do
   read -r d c <<<"$(leftovers "$a")"
   [ "$d$c" = 00 ] || { echo "  FAIL $a left $d attempt dirs, $c cgroups"; FAIL=1; DIRS_OK=0; }
 done
-[ $DIRS_OK = 1 ] && echo "  PASS no attempt dirs or cgroups on the nodes that stopped cleanly; a1 (left down) holds $(ls "$W/state/a1/attempts" 2>/dev/null | wc -l) dirs for its next start to sweep"
-echo "  NOTE weaker than the slice 4 oracle (SOL-1, pending planner): a1's attempt dirs and cgroups are not required to be gone"
+[ $DIRS_OK = 1 ] && echo "  PASS no attempt dirs or cgroups on any node, a1 (left down, never restarted) included"
 had=0; [ -d "$AGCG-a2" ] && had=1
 mkdir -p "$W/state/a2/attempts/canary" "$AGCG-a2/attempt-canary"
 [ "$(leftovers a2)" = "1 1" ] && neg_ok "a planted attempt dir and cgroup on a2 are counted as left over" || neg_bad "planted leftovers on a2 counted as $(leftovers a2)"

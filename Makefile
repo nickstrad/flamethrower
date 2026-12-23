@@ -14,7 +14,7 @@ LDFLAGS := -s -w
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
-        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 gate clean
+        images preflight demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
 
 all: build
 
@@ -22,16 +22,14 @@ build:
 	@mkdir -p $(BIN)
 	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
 
-# One static artifact per architecture (slice 0): flame-linux-amd64, flame-linux-arm64, …
+# One static linux/amd64 artifact per command (slice 0): flame-linux-amd64, …
+# The platform is x86_64 only (PLAN.md D26).
 cross:
 	@mkdir -p dist
-	for arch in amd64 arm64; do \
-	  for c in $(CMDS); do \
-	    CGO_ENABLED=0 GOOS=linux GOARCH=$$arch $(GO) build -trimpath -ldflags '$(LDFLAGS)' \
-	      -o dist/$$c-linux-$$arch ./cmd/$$c || exit 1; \
-	  done; \
+	for c in $(CMDS); do \
+	  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags '$(LDFLAGS)' \
+	    -o dist/$$c-linux-amd64 ./cmd/$$c || exit 1; \
 	done
-	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o dist/flame-darwin-arm64 ./cmd/flame
 
 vet:
 	$(GO) vet ./...
@@ -90,9 +88,6 @@ demo-s0: build
 demo-s1: build images
 	scripts/demo-s1.sh
 
-demo-s1-arm64: build
-	scripts/demo-s1-arm64.sh
-
 demo-s2: build images
 	scripts/demo-s2.sh
 
@@ -119,3 +114,8 @@ clean:
 
 demo-s8: build images
 	scripts/demo-s8.sh
+
+# Slice 8 boundary probes (x86_64; boots VMs, not part of the gate): the admission
+# bucket's refill to the token, and the disk reserve to the 4 KiB block.
+probe-s8: build images
+	scripts/probe-s8.sh

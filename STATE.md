@@ -5,12 +5,12 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, after the strengthening confirm review).** Slices 0–8 and Fable's
-strengthening plan, steps 2–6, are on `main`: `opus/build` and then `opus/strengthen` were
-merged after passing reviews (`git log --merges -2 main`). The full gate passes, with
-three coverage verdicts, and every demo prints `VERDICT: PASS` except slice 5 and the
-slice 1 ARM leg (`PENDING`: ARM legs). Slice 9 is planned and not built. The repository
-has no CI; the gate run is the verification.
+**Status (2026-12-23, ARM removal merged).** Slices 0–8, Fable's strengthening plan
+(steps 2–6), the follow-up batch and the ARM removal are on `main`: `opus/build`,
+`opus/strengthen`, `opus/followups` and `opus/arm-removal` were merged after passing
+reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
+gate passes and every demo, slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned
+and not built. The repository has no CI; the gate run is the verification.
 
 ## Done
 
@@ -20,7 +20,8 @@ has no CI; the gate run is the verification.
 - Slice 2 (6723a49, 13ea891, d04abe7): `flamed`, `flame-agent`, `flame debug audit`,
   `demo-s2`; I4/I11/I12 concurrent families; blob-cache properties.
 - Slices 3–4 (10b17fb and the CLI-resend commit): crash points, `demo-s3`, `demo-s4`.
-- Slice 5 (d24dec8): aarch64 image, env config, systemd unit, `demo-s5`.
+- Slice 5 (d24dec8; rewritten for x86_64 only by the ARM removal, 508288a): env config, systemd
+  unit, arch-aware claim, `demo-s5`.
 - Slice 6 (9dd9dbc, 444dbb4): live logs, `flame job logs -f`, `/v1/status`, `flame top`,
   `/metrics`, `demo-s6`.
 - Slice 7 (f5930e6, 5568068): `flamed rebuild`, `flamed gc`, maintenance lock, I10/I14
@@ -31,8 +32,7 @@ has no CI; the gate run is the verification.
 - Model properties for slices 3–5 (merge 11a29b0): `TestModelControlPlane`, six
   concurrent families, I5 liveness; three control/pgstore bugs fixed.
 - Rulings pass (Fable, 2026-12-23): PLAN.md section 11 questions 4, 5 and 10 settled; D24
-  (no simulation for power loss), D25 (qemu installed), I15 and slice 9 added; the emulated
-  ARM profile corrected and booted ([docs/knowledge/arm64-legs.md](docs/knowledge/arm64-legs.md)).
+  (no simulation for power loss), I15 and slice 9 added.
   Report: `/root/runs/flamethrower-2026-12-22/fable-rulings-report.md`.
 - Build review (Fable, FAIL) and its repair round (Opus): findings 1–7 fixed with
   catching tests, minors fixed or deferred with reasons. Commits 2d1f6e6 … a98492c;
@@ -53,55 +53,85 @@ has no CI; the gate run is the verification.
   `agent_work/worklog/2026-12-23-strengthen-confirm-fable.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
+- Follow-up batch on Nick's rulings of 2026-12-23, branch `opus/followups`, built by Opus
+  5.5, merged: SOL-1 fix (a guard per attempt removes its directory and cgroup when the
+  agent dies, PLAN.md 2.4), the slice 4 cancel leg (`internal/clustertest`),
+  `gc --delete` re-checks its lock, Sol's cases promoted (`make probe-s8` added), the
+  rebuild ruling recorded. Fable's review found F1 (the guard left the cgroup when the
+  VMM was running); Opus repaired it (ffbc097, dbfe019, e1e3f8d); Fable's confirm review
+  passed at e1e3f8d: Sol's `s4-left-down` 12 of 12, red again with the fix reverted, gate
+  `PASS` on its first run. Reports: `followups-report.md`, `followups-review-report.md`,
+  `followups-repair-report.md` and `followups-confirm-report.md` under
+  `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-followups-confirm-fable.md`.
+- ARM removal on Nick's ruling of 2026-12-23 (PLAN.md D26), branch `opus/arm-removal`
+  (9ec2184 … d000ed7), built by Opus 5.5, merged: arm64 builds, guest image and pins, the
+  emulated and native demo legs, the emulator probe and the ARM-only arch branching are
+  gone; non-x86 hosts are refused by explicit guards. Fable's review passed at d000ed7:
+  gate `PASS` on its first run (31/31, 15/15, 15/15), `demo-s0` … `demo-s8` and
+  `probe-s8` all `PASS` from an emptied store. Reports: `arm-removal-report.md` and
+  `arm-removal-review-report.md` under `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-arm-removal-review-fable.md`.
 
 ## In progress
 
-Nothing is running.
+- Nothing. The next unit starts from `main`.
 
 ## Next, in order
 
+0. The gate's flake, its own unit of work on `main`: `TestAgentAgainstControlPlane`
+   intermittently ends at coverage 14/15 (`stopped:collect_timeout` never reached);
+   `agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`. Until it is fixed, a
+   gate that fails only with that signature is rerun once.
 1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
-   from `agent_work/questions/2026-12-23-deferred-review-minors.md`. First: the slice 4
-   cancel leg with `flamed` killed on both sides of the result write (plan-named, still
-   owed), then the Complete retry that can hold a drain past its deadline. Known and
-   unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
-   slice 9).
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done in
+   the follow-up batch). The Complete retry that can hold a drain past its deadline (A2)
+   waits for Nick's ruling; do not start it. Known and unbuilt: the blob cache trusts any
+   file named by a digest after a restart (PLAN.md slice 9).
    Small, from the confirm review: make the agent property's `prepVM` always start its
    own hang job, so the self-fence region is reached in every case and not only in every
    run (`agent_work/kb/agent-property.md`).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
-3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
-   in PLAN.md section 9, check the output and commit record). Small; it turns the emulated
-   ARM leg of slices 1 and 5 from `PENDING` into a result.
-4. Slice 9 (power loss without pulling power; I15).
-5. The native ARM leg, only if Nick provides arm64 hardware with a GIC.
+3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15).
 
 ## Open decisions and blockers
 
 - Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
   reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
 - Planner (from the strengthening work): `agent_work/questions/2026-12-23-drain-of-lost-node.md`,
-  `2026-12-23-slice4-left-down-cleanup.md` (SOL-1), `2026-12-23-demo-s4-upload-kill.md`,
-  `2026-12-23-preflight-info-rows.md`.
+  `2026-12-23-demo-s4-upload-kill.md`, `2026-12-23-preflight-info-rows.md`.
+- Planner / Nick (from the follow-up batch): `agent_work/questions/2026-12-23-followups-open-points.md`
+  (Complete's `recorded` flag, `flame job cancel` not resending, the Redpanda reference).
+- Decided by Nick, 2026-12-23: rebuild stays best effort on unreadable spec/result
+  documents (lead L237-1; durability is delegated to the object store); recorded in
+  `docs/knowledge/operating-flamethrower.md`. SOL-1's stronger cleanup oracle stands and
+  is built (answered question in `agent_work/questions/answered/`).
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
 - Nick: the questions still open in PLAN.md section 11 (4, 5 and 10 are settled). The ones
   that could change the design are 1 (is "work" batch jobs?) and 2 (do guests need
   network?).
-- Nick: the Pi cluster is four Pi 3 Model B boards, which cannot run Firecracker, and is
-  powered off. The native ARM result stays `PENDING` until he provides arm64 hardware with
-  a GIC (PLAN.md section 9). No Pi is power-pulled.
+- Decided by Nick, 2026-12-23: **ARM support removed** (PLAN.md D26). The platform is
+  x86_64 only. No suitable ARM hardware is expected: the Pi 3 cluster lacks the interrupt
+  controller (GIC) Firecracker requires, a replacement cluster is uncertain and possibly
+  never, and Apple Silicon cannot run these KVM guests. The arm64 builds, guest image and
+  pins, the emulated and native demo legs and the hardware runbook are gone; git history
+  keeps them.
+- Nick, optional, from the ARM removal's review (nothing waits on either): the
+  darwin/arm64 build of the `flame` client went with the rest, and restoring a Mac client
+  would be a plan change under D26; the emulator package D25 installed on vm-1
+  (`qemu-system-arm`, 79 MB) is still installed and nothing uses it.
 - lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
   Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
-  its README is wrong about the Pis. Neither affects the binaries Flamethrower uses at
+  its README has factual errors. Neither affects the binaries Flamethrower uses at
   `/opt/lab-firecracker`, so nothing here waits on the repair (PLAN.md section 6.1).
 
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- `opus/build` and `opus/strengthen` are merged; start new work from `main`. The build run was
+- `opus/build`, `opus/strengthen`, `opus/followups` and `opus/arm-removal` are merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.

@@ -61,7 +61,7 @@ func console(msg string) {
 
 func poweroff() {
 	for {
-		// reboot=k on x86 and PSCI on arm64: Firecracker exits when the guest reboots.
+		// With reboot=k on the kernel command line, Firecracker exits when the guest reboots.
 		_ = unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)
 	}
 }

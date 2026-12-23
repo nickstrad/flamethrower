@@ -333,12 +333,10 @@ func gc(ctx context.Context, st *pgstore.Store, s3 *objstore.S3, svc *control.Se
 		}
 		return nil
 	}
-	// The exclusive lock must still be held when deletion starts: if its session ended
-	// during the wait, a flamed may be serving now.
-	if err := lock.Check(ctx); err != nil {
-		return fmt.Errorf("gc: %w; nothing deleted", err)
-	}
-	n, err := control.RunGC(ctx, s3, p)
+	// The exclusive lock must still be held when deletion starts and all through it: if
+	// its session ended, a flamed may be serving now. RunGC checks it before the first
+	// delete and between batches, and stops on a loss.
+	n, err := control.RunGC(ctx, s3, p, lock.Check)
 	fmt.Printf("flamed gc: deleted %d objects\n", n)
 	return err
 }

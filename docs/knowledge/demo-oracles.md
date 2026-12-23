@@ -5,15 +5,21 @@ covers the rows marked `holds` and nothing else. When a demo or a slice oracle c
 change its rows in the same commit; a check weaker than the plan's sentence is a filed
 question, never a silent choice.
 
-`before` is the state at 2b8d091; `now` is after the strengthening pass of 2026-12-23. Line
-numbers are of that change. Quotes are shortened.
+`before` is the state at 2b8d091; `now` is after the strengthening pass of 2026-12-23,
+updated by the follow-up batch of the same day (`opus/followups`: slice 4's left-down
+cleanup and its cancel leg). Line numbers are of the strengthening change. Quotes are
+shortened.
 
 | Verdict | before | now |
 |---|---|---|
-| holds | 28 | 57 |
-| weaker | 26 | 3 |
-| missing | 7 | 1 |
-| pending (ARM) | 4 | 4 |
+| holds | 26 | 58 |
+| weaker | 26 | 2 |
+| missing | 7 | 0 |
+
+The platform became x86_64 only on 2026-12-23 (PLAN.md D26). Every row that was pending
+on, or existed only for, another architecture was removed, and slice 5's rows were
+rewritten for its x86-only demo; the counts above are over the rows that remain (the new
+slice 5 drain row has no "before").
 
 ## Negative legs
 
@@ -32,11 +38,10 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | PLAN.md | Check | before | now | Note |
 |---|---|---|---|---|
 | "each row is pass, fail or `PENDING` with its evidence" | `demo-s0.sh:77` | missing | weaker | Status and evidence are now checked. Two `INFO` rows (`host`, `firecracker version`) are a product deviation: [question](../../agent_work/questions/2026-12-23-preflight-info-rows.md). |
-| "the verdict is `PASS` only if every x86 row passed" | `demo-s0.sh:56`, `demo-s0.sh:91` | holds | holds | Negative: a wrong Firecracker, kernel or rootfs digest makes the row and the verdict FAIL. |
+| "the verdict is `PASS` only if every row passed" | `demo-s0.sh:56`, `demo-s0.sh:91` | holds | holds | Negative: a wrong Firecracker, kernel or rootfs digest makes the row and the verdict FAIL. |
 | "KVM usable, the pinned Firecracker pair and kernel ... cgroup v2 ... launcher qualification table ... Postgres ... SeaweedFS ... with conditional writes" | `demo-s0.sh:72` | missing | holds | A report that omitted a row used to pass. |
-| "one static artifact per architecture ... run with explicit kernel and rootfs paths and digests" | `demo-s0.sh:24`, `demo-s0.sh:52` | holds | holds | Negative: `/bin/ls` fails the static check. |
-| "`--remote` adds the checks of section 4.2" | `demo-s0.sh:100`, `demo-s0.sh:104` | missing | holds | Run on vm-1 against this run's flamed; a remote node is the Pi leg. |
-| "The arm64 artifact is what runs on each Pi" | - | pending (ARM) | pending (ARM) |  |
+| "one static linux/amd64 artifact ... run with explicit kernel and rootfs paths and digests" | `demo-s0.sh:24`, `demo-s0.sh:52` | holds | holds | Negative: `/bin/ls` fails the static check. |
+| "`--remote` adds the checks of section 4.2" | `demo-s0.sh:100`, `demo-s0.sh:104` | missing | holds | Run on vm-1 against this run's flamed; no second host is exercised. |
 
 ## Slice 1
 
@@ -47,7 +52,6 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "one case per row of the classification table ... plus a guest that leaves children running" | `demo-s1.sh:63`, `demo-s1.sh:71` | holds | holds |  |
 | "killing the launching process mid-run and showing no VMM survives" | `demo-s1.sh:93` | holds | holds | The VMM must be seen before the kill. |
 | "leaves the verified output in a directory" | `demo-s1.sh:75`, `demo-s1.sh:78` | missing | holds |  |
-| "`make demo-s1-arm64`: the emulated-guest leg" | - | pending (ARM) | pending (ARM) | `demo-s1-arm64.sh` prints `PENDING`: the driver is not written (STATE.md). |
 
 ## Slice 2
 
@@ -83,7 +87,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "every grant went to a node that was `ACTIVE` when it was granted (from `job_events`)" | `demo-s4.sh:198`, `demo-s4.sh:204` | weaker | holds | Read `attempts` before (review t5). Negative: planted grants. |
 | "each cancelled job's result is `CANCELLED` or the success that beat it, and the CLI printed the same" | `demo-s4.sh:231`, `demo-s4.sh:31` | holds | holds | The race against a finishing job is timed, not forced. |
 | "no VMM process ... is left on any node, including the one left down (checked on the host, not in SQL)" | `demo-s4.sh:239`, `demo-s4.sh:242` | holds | holds | New: a host-wide process scan, and planted processes. |
-| "no attempt directory or cgroup is left on any node, including the one left down" | `demo-s4.sh:248`, `demo-s4.sh:253` | weaker | weaker | SOL-1, pending planner; behaviour unchanged. [question](../../agent_work/questions/2026-12-23-slice4-left-down-cleanup.md) |
+| "no attempt directory or cgroup is left on any node, including the one left down" | `demo-s4.sh` (`leftovers`, a1 included) | weaker | holds | SOL-1 fixed 2026-12-23 (opus/followups): each attempt's guard removes its state when the agent dies; a1 is checked while still down. The guard retries the cgroup's removal until it is gone (F1 repair: a VMM that is still exiting keeps it busy); demo-s4 often kills a1 before its VMM starts, so the running-VMM case is held by `TestLeftDownNodeKeepsNoAttemptState` (slow-dying stand-in) and `agent_work/scripts/sol-left-down.sh`. [answered question](../../agent_work/questions/answered/2026-12-23-slice4-left-down-cleanup.md) |
 | "the node without the capability was granted nothing" | `demo-s4.sh:221` | weaker | holds | Vacuous before: a5 joined after every job had been granted. |
 | "the copied-identity agent exited and did not loop" | `demo-s4.sh:133` | holds | holds |  |
 | "kill one agent with SIGKILL by its recorded PID during launch" | `demo-s4.sh:73` | weaker | holds | The attempt's state at the kill was not checked. |
@@ -92,19 +96,16 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "cancel three jobs, one of them just as it finishes" | `demo-s4.sh:232` | holds | holds |  |
 | (demonstrable) "a killed node's work is rerun elsewhere; a restarted agent takes its node over; a frozen one is fenced and rejoins" | `demo-s4.sh:263`, `demo-s4.sh:265`, `demo-s4.sh:267` | missing | holds |  |
 | (demonstrable) "A drained node hands work back" | `demo-s4.sh:183`, `demo-s4.sh:187` | weaker | holds | Every job finished inside the drain deadline before, so nothing was ever handed back. |
-| (property) "cancel against late success ... with `flamed` killed on both sides of the result write" | - | missing | missing | Not built: STATE.md next item 1 ([deferred minors](../../agent_work/questions/2026-12-23-deferred-review-minors.md), A1). |
+| (property) "cancel against late success ... with `flamed` killed on both sides of the result write" | `internal/clustertest/cancel_crash_int_test.go` (`TestCancelCrashAtResultWrite`, in `make test-int`) | missing | holds | Real `flamed` killed by `FLAME_CRASH_AT` at `decide.after_intent` and `decide.after_result`; each crashed run must settle as the uncrashed baseline. A test, not a demo step. |
 
 ## Slice 5
 
 | PLAN.md | Check | before | now | Note |
 |---|---|---|---|---|
-| "every attempt ran on a node whose architecture is in the job's effective set" | `demo-s5.sh:98`, `demo-s5.sh:109` | holds | holds | Only an amd64 node runs. |
-| "a job pinned to an architecture with no node stays `PENDING` with `no_eligible_node`" | `demo-s5.sh:90`, `demo-s5.sh:97` | holds | holds |  |
-| "a job pinned to an architecture the image lacks was refused at submit" | `demo-s5.sh:78`, `demo-s5.sh:94` | weaker | holds | Any failure counted as a refusal, and nothing checked that it wrote nothing. |
-| "prints three ARM results separately: cross-build ..." | `demo-s5.sh:30`, `demo-s5.sh:33` | holds | holds |  |
-| "... emulated guest, native Firecracker" | `demo-s5.sh:42`, `demo-s5.sh:54` | pending (ARM) | pending (ARM) | A `FAIL` from the emulated script now fails the demo. |
-| "Until a Pi passes, the native leg prints `VERDICT: PENDING (native arm64)`" | `demo-s5.sh:118` | holds | holds |  |
-| "with vm-1 plus the Pis"; "`arch: any` runs on either" | - | pending (ARM) | pending (ARM) |  |
+| "every attempt ran on a node whose architecture is in the job's effective set" | `demo-s5.sh:67`, `demo-s5.sh:76` | holds | holds | Only an amd64 node runs. Negative: a planted empty arch set is counted. |
+| "a job no node can hold stays `PENDING` with `no_eligible_node` and is never dispatched" | `demo-s5.sh:57`, `demo-s5.sh:64` | holds | holds | Was an arch pin with no node; now a 4-vCPU job on a 2-vCPU node. |
+| "a job pinned to an architecture the platform does not support is refused at submit and writes nothing" | `demo-s5.sh:45`, `demo-s5.sh:61` | weaker | holds | Negative: the same listing shows an accepted job. |
+| "stopping the service drains and deregisters the node" | `demo-s5.sh:82` | - | holds |  |
 
 ## Slice 6
 

@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,8 +26,10 @@ import (
 	"github.com/nickstrad/flamethrower/internal/vmm/slots"
 )
 
+// hostArch names the image directory and pin suffix for this host. The platform is
+// x86_64 only (PLAN.md D26); preflight fails on any other host.
 func hostArch() string {
-	return map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+	return "x86_64"
 }
 
 func preflightCmd(env *Env) *cobra.Command {

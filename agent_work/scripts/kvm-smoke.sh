@@ -25,7 +25,6 @@ echo "firecracker: $(firecracker --version 2>/dev/null | head -1)"
 
 case "$(uname -m)" in
   x86_64)  ARGS="console=ttyS0 reboot=k panic=1 pci=off" ;;
-  aarch64) ARGS="keep_bootcon console=ttyS0 reboot=k panic=1" ;;
   *) fail "unsupported architecture $(uname -m)" ;;
 esac
 

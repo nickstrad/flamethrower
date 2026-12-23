@@ -22,12 +22,10 @@ Checked on vm-1 on 2026-12-23 unless marked otherwise.
 | vm-1 has usable KVM. | `/dev/kvm` is readable and writable by root; CPU flags include `vmx`; `kvm_intel` nested = `Y`. Two independent boots: Firecracker v1.17.0 to a login prompt (`agent_work/scripts/kvm-smoke.sh`), and Firecracker v1.19.0 with guest kernel 6.1.155 reaching PID 1 and shutting down cleanly with exit code 0, also with no network device (lab-tools smoke test, `/root/runs/flamethrower-2026-12-22/labtools-report.md`). |
 | Two Firecracker installs exist. | `/usr/local/bin/firecracker` v1.17.0 with a 4.14 guest kernel (too old: Firecracker validates 5.10, 6.1 and 6.18 only). `/opt/lab-firecracker/bin/{firecracker,jailer}` v1.19.0 with `images/x86_64/vmlinux-6.1.155`, installed by lab-tools branch `feat/firecracker-host-setup` (commits 33d9482, a5734db; reviewed by Fable 2026-12-23 and not yet merged, see section 6.1). **This plan builds on the v1.19.0 pair** (section 6.1). |
 | vm-1 is small. | 4 shared vCPUs, 7 GiB RAM, 27 GiB free disk (84% used). x86_64, host kernel 6.8, cgroup v2 with `cgroup.kill`. |
-| Firecracker validates 4K-page hosts only. | Its `docs/kernel-policy.md`, fetched 2026-12-23. Matters for the Pis (section 9). |
+| Firecracker validates 4K-page hosts only. | Its `docs/kernel-policy.md`, fetched 2026-12-23. `flame preflight` checks the page size. |
 | The Firecracker Go SDK's last release is old, but the repository is alive. | Latest tag v1.0.0, 2022-08-31. `go list -m …@main` gives `v1.0.1-0.20261110195418-ef254567cf5d` (2026-11-10). The one recorded SDK-driven boot on this machine cannot be reread (its code is gone). Treated as a risk (section 6.1). |
 | SeaweedFS conditional writes behave like S3's on one server. | walfleet probe, 2026-11-20 (`/root/Software/walfleet/agent_work/probes/seaweedfs-s3/RESULT.md`): `If-None-Match: *` and `If-Match` return 412 correctly, one winner in every concurrent round, with aws-sdk-go-v2. **Not tested there**, and owed by slice 2: restart after an acknowledged write, a lost response with a different winning body, paginated listing, presigned conditional PUTs. |
 | Ports 5432, 8333 and 18333 on vm-1 belong to other projects. | `docker ps`. Flamethrower's compose file uses its own ports. |
-| The Pi cluster cannot run Firecracker. | pi-01..pi-04 are Raspberry Pi 3 Model B Rev 1.2 (BCM2837, Cortex-A53, kernel 6.18.65, 4K pages, `/dev/kvm` present). The SoC has no ARM GIC, so KVM offers no in-kernel interrupt controller and Firecracker v1.19.0 exits with `Error creating the global interrupt controller … No such device` on all four (`/root/runs/flamethrower-2026-12-22/pi-report2.md`, 2026-12-23). No kernel or configuration change fixes that. The cluster is powered off. |
-| The pinned arm64 guest boots under QEMU on vm-1. | `qemu-system-aarch64` 8.2.2 (installed 2026-12-23, decision D25). The pinned kernel and rootfs reach `flame-init` as PID 1 in about 3 s and the guest restarts cleanly (QEMU exit 0) with a PCI 16550 serial port as `ttyS0`. The kernel has no PL011 driver (`# CONFIG_SERIAL_AMBA_PL011 is not set`), so a PL011 console prints nothing. `agent_work/scripts/qemu-arm64-probe.sh`; `docs/knowledge/arm64-legs.md`. |
 | The object-storage reference. | The kb has no entry titled as a book analysis. This plan uses Fable's 2026-11-15 research in `/root/Software/agentic-platforms-ideas/OBJECT-STORAGE.md` with `evidence/os-*.md`, plus the object-store and walfleet projects. If Nick meant a different document, section 11 asks. |
 
 ## 1. Scope
@@ -109,8 +107,7 @@ A **job** is an immutable spec. The client sends the request part; `flamed` adds
   "request_sha256": "…",
   "accepted_at": "2026-12-23T02:10:00Z",
   "image": {"name": "alpine-base", "tag": "v1", "init_contract": 1,
-            "amd64": {"kernel": "sha256:…", "rootfs": "sha256:…", "boot_args": "…"},
-            "arm64": {"kernel": "sha256:…", "rootfs": "sha256:…", "boot_args": "…"}},
+            "amd64": {"kernel": "sha256:…", "rootfs": "sha256:…", "boot_args": "…"}},
   "command": ["/bin/sh", "-c", "sha256sum /work/in/data.bin > /work/out/sum.txt"],
   "env": {"K": "V"},
   "inputs": [{"name": "data.bin", "digest": "sha256:…", "size": 1048576}],
@@ -368,11 +365,24 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
 - The VMM is started with a parent-death signal (`SIGKILL`), from a thread locked for the
   agent's life, so killing the agent kills its VMs even if the agent never comes back.
 - A starting agent, before it registers: takes the state-directory lock, then for every
-  leftover attempt cgroup kills it with `cgroup.kill`, **waits until `cgroup.procs` is
-  empty**, removes the attempt directory. Only then does it report capacity. Killing is by
+  leftover attempt cgroup kills it with `cgroup.kill`, **waits until `cgroup.events` says
+  `populated 0`** (an empty `cgroup.procs` is not enough: a dying VMM leaves it before its
+  threads have exited), removes the cgroup, retrying `EBUSY` within a 30 s bound and
+  failing the start if it is still busy, then removes the attempt directory. Only then does it report capacity. Killing is by
   cgroup membership, never by name or pattern.
 - A running agent removes an attempt directory only after `Complete` was answered or the
   attempt was stopped. A restart abandons what it finds; those attempts are lost.
+- An agent that dies and stays down leaves no attempt state either (SOL-1; fix approved by
+  Nick, 2026-12-23). Each attempt has a guard: a tiny process started with the attempt,
+  outside its cgroup, holding the read end of a pipe only the agent can write. On every
+  path the agent lives through it removes the attempt's directory (and the launcher the
+  cgroup) itself, then stands the guard down. If the agent dies first, the guard reads EOF,
+  kills the attempt cgroup, retries `rmdir` (re-arming `cgroup.kill`, with backoff) until
+  the cgroup is gone, within 30 s, and removes the attempt directory; a cgroup it cannot
+  remove in that time is reported on the agent's stderr and the guard exits 1. It acts only on its own attempt's paths (attempt IDs are never
+  reused) and only after its owner is dead, so it cannot race live work, and it tolerates a
+  restarted agent sweeping the same paths. Under the systemd unit (`KillMode=mixed`) the
+  final kill of the unit's cgroup may take the guard too; the restart then sweeps.
 - On a shared host, every VMM launch (agents, tests, demos, any worktree) first takes one
   of four `flock` slot files under `/run/lock/flamethrower-vm-slots/` and passes the locked
   descriptor to the VMM, so the slot stays taken while an orphan lives. This is how the
@@ -511,7 +521,7 @@ live attempts, rows of attempts that did not win, charged and dispatched counts,
 ### 4.1 The drive format (B6)
 
 Both drives are raw block devices with the same layout; no filesystem, no `mkfs`, no
-mounts, identical pure-Go code on x86 and ARM and inside the guest (`internal/guestio`).
+mounts, identical pure-Go code on the host and inside the guest (`internal/guestio`).
 
 ```
 block 0 (4096 bytes)   commit record: magic, format version, attempt ID, flags,
@@ -557,7 +567,7 @@ Nick's own work.
 
 1. The agent and the CLI reach `flamed` at its **advertised URL**. `flamed` has a listen
    address and an advertised URL, configured separately; it binds the interface named, not
-   every interface. For the Pis the advertised URL is vm-1's tailnet address.
+   every interface. For a node on another host the advertised URL is vm-1's tailnet address.
 2. The agent and the CLI reach the object store at its **advertised S3 endpoint**, with
    signed URLs only. A Compose service name or a loopback address is not an advertised
    endpoint; `flame preflight --remote`, run on the node as the service user, checks both
@@ -599,8 +609,8 @@ allows and get no interface and no fake.
 Local services, by Docker Compose: `postgres:17` and `chrislusf/seaweedfs:4.48`, the images
 already in use on vm-1, on Flamethrower's own ports, SeaweedFS on a persistent volume.
 
-Platform rules: `flame` builds for linux/amd64, linux/arm64 and darwin/arm64; `preflight`
-and `run-local` are Linux-only and live in `_linux.go` files with a stub elsewhere.
+Platform rules: every binary builds for linux/amd64 only (D26); `preflight` and
+`run-local` are Linux-only and live in `_linux.go` files with a stub elsewhere.
 `flame-init` imports the standard library, `x/sys` and `internal/guestio` only; the
 import check enforces it.
 
@@ -613,12 +623,12 @@ plus environment-gated tests is the house pattern).
 ### 6.1 Which launcher drives Firecracker
 
 One version pair: **Firecracker and jailer v1.19.0**, guest kernel **6.1.155** from the
-Firecracker CI bucket, pinned by SHA-256 for both architectures in `images/pins.env`
+Firecracker CI bucket, pinned by SHA-256 in `images/pins.env`
 (the same pins as lab-tools `firecracker/fc-common.sh`). On vm-1 the install at
 `/opt/lab-firecracker` is used by explicit path, read-only, and `flame preflight` checks
 every file's digest. That install comes from a lab-tools branch. Fable's review
 (2026-12-23) did not pass the branch: a failed smoke-rootfs build is recorded as done, and
-its README is wrong about these Pis. Neither finding touches what Flamethrower uses, which
+its README has factual errors. Neither finding touches what Flamethrower uses, which
 is the two release binaries, taken from a tarball checked against the published SHA-256 and
 checked again by digest at every preflight. So the install stays in use as it is and slice 0
 does not install its own copy.
@@ -636,7 +646,7 @@ as the service user inside a cgroup.
 Rule: the SDK is used if a pinned version passes every row, because Nick named it.
 Otherwise the config-file launcher is the implementation and Nick is told (question 8). A
 bespoke API-socket client is not written in either case. The table of results goes in
-`docs/knowledge/`. The same qualification runs on a Pi before the ARM verdict (section 9).
+`docs/knowledge/`.
 
 ### 6.2 A host without KVM
 
@@ -748,7 +758,7 @@ The invariants, named once and referenced by slice:
 
 ### Power loss (question 4, D24)
 
-Nick ruled that no Pi is power-pulled for now, and offered simulation as a substitute. A
+Nick ruled that no node is power-pulled for now, and offered simulation as a substitute. A
 power cut on a node does four things. Each is tested with real code, and none needs a
 simulator.
 
@@ -761,8 +771,8 @@ simulator.
 
 Why not a simulated disk, the one place simulation was tempting: it would generate only the
 states a model of the filesystem allows after a crash (unsynced data lost, renames
-reordered). A Pi's SD card does not keep to that model; cheap cards drop writes they
-acknowledged. The safe rule for a node is to trust nothing on its disk after a restart, and
+reordered). Cheap storage such as an SD card does not keep to that model; it can drop
+writes it acknowledged. The safe rule for a node is to trust nothing on its disk after a restart, and
 the test for that rule is stronger and simpler than a simulation: any bytes at all, not only
 the states a model predicts. `flamed` keeps no local state, and Postgres and the bucket are
 real in every test, so a simulator would have nothing else to stand in for. If a component
@@ -786,16 +796,15 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   Firecracker pair and kernel present with matching digests, cgroup v2 with `cgroup.kill`
   and a writable subtree, the launcher qualification table (section 6.1), Postgres
   reachable, SeaweedFS reachable with conditional writes behaving.
-- **Harness:** `flame preflight --json`, built as one static artifact per architecture
-  (`flame-linux-amd64`, `flame-linux-arm64`), run with explicit kernel and rootfs paths
-  and digests. `--remote` adds the checks of section 4.2. The arm64 artifact is what runs
-  on each Pi (section 9). Wraps and replaces `agent_work/scripts/kvm-smoke.sh`.
+- **Harness:** `flame preflight --json`, built as one static linux/amd64 artifact
+  (`flame-linux-amd64`), run with explicit kernel and rootfs paths and digests.
+  `--remote` adds the checks of section 4.2. Wraps and replaces
+  `agent_work/scripts/kvm-smoke.sh`.
 - **Oracle:** each row is pass, fail or `PENDING` with its evidence; the verdict is `PASS`
-  only if every x86 row passed.
+  only if every row passed.
 - **Built:** Go module, package layout from CODING-APPROACH.md, `compose.yaml`, `Makefile`
   with the four test budgets, `images/pins.env`, `agent_work/scripts/gate.sh`, the
-  import-boundary check, the host-wide VM slot locks, cross-builds for linux/amd64 and
-  linux/arm64.
+  import-boundary check, the host-wide VM slot locks, static builds for linux/amd64.
 - **Properties:** I9 for IDs and bucket keys (format and parse are inverse; no key of one
   kind is a prefix of another kind's key).
 - **Decision recorded here:** SDK or config-file launcher, with the table in
@@ -810,14 +819,14 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   that needs no control plane (success, valid empty output, non-zero exit, run timeout,
   output too large, guest crash, guest OOM, a chatty guest past the log cap), plus a guest
   that leaves children running, plus killing the launching process mid-run and showing no
-  VMM survives. `make demo-s1-arm64`: the emulated-guest leg of section 9.
+  VMM survives.
 - **Oracle:** fixed fixtures; for each case the expected classification, exit code and the
   SHA-256 of the expected output payload. No database or bucket is consulted.
 - **Built:** `flame-init`; `internal/guestio` (commit record and tar on a block device);
   `vmm.Runner` with the Firecracker implementation and the scripted test runner; per-attempt
   cgroup, parent-death signal, slot locks; disk reserve and log cap; the image recipe in
-  `images/` (pinned CI kernel for both architectures, an Alpine rootfs with `flame-init`
-  built with `mkfs.ext4 -d`, no loop mount, from one script that never executes ARM code).
+  `images/` (the pinned x86_64 CI kernel, an Alpine rootfs with `flame-init` built with
+  `mkfs.ext4 -d`, no loop mount, from one script that never executes guest code).
 - **Properties:** I9 for the drive format and tar streams, with separate generators for
   valid file trees and for each malformed class. I13. Classification is total and ordered:
   every combination of kill cause, VM exit and drive contents maps to exactly one row.
@@ -900,23 +909,22 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   write; duplicate and reordered Register. Reservations are conserved (I6) after every
   step.
 
-### Slice 5 — Mixed architectures and the Pi cluster
+### Slice 5 — Architecture-aware placement and agent packaging
 
-- **Demonstrable:** an x86 node and ARM nodes in one cluster; a job with `arch: any` runs
-  on either, pinned jobs only on a matching node.
-- **Harness:** `make demo-s5` with vm-1 plus the Pis over Tailscale, following section 9.
-  It prints three ARM results separately: cross-build, emulated guest, native Firecracker.
-  Until a Pi passes, the native leg prints `VERDICT: PENDING (native arm64)`, the slice is
-  recorded as "landed, Pi leg pending", and later slices do not wait for it.
+- **Demonstrable:** jobs run only on a node whose architecture and capacity fit them; the
+  agent runs as a systemd service with a delegated cgroup. The platform is x86_64 only
+  (D26), so amd64 is the one architecture a node, a manifest or a pin may name.
+- **Harness:** `make demo-s5` on vm-1: one amd64 node run as a transient systemd unit with
+  `Delegate=yes` and `--cgroup-root self`.
 - **Oracle:** every attempt ran on a node whose architecture is in the job's effective
-  set; a job pinned to an architecture with no node stays `PENDING` with
-  `no_eligible_node`; a job pinned to an architecture the image lacks was refused at
-  submit.
-- **Built:** per-arch manifests end to end, arch-aware claim, agent packaging for the Pi
-  (systemd unit with a delegated cgroup, config file), per-arch boot arguments.
-- **Properties:** I6 for architecture under generated mixed clusters; I5 distinguishes an
-  eligible node that is offline (the job waits, then runs) from an impossible request
-  (refused at submit).
+  set; a job no node can hold stays `PENDING` with `no_eligible_node` and is never
+  dispatched; a job pinned to an architecture the platform does not support is refused at
+  submit and writes nothing; stopping the service drains and deregisters the node.
+- **Built:** per-arch manifests end to end, arch-aware claim, agent packaging (systemd unit
+  with a delegated cgroup, config file).
+- **Properties:** I6 for architecture and capacity under generated clusters; I5
+  distinguishes a job whose only eligible node has not joined yet (the job waits, then
+  runs) from an impossible request (refused at submit).
 
 ### Slice 6 — Seeing it run
 
@@ -949,7 +957,9 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   specs with no row, and GC. **Destructive GC is offline maintenance** (B7): `flamed`
   holds a shared Postgres advisory lock while it serves; `flamed gc --delete` takes it
   exclusively, so it cannot run beside a serving `flamed`, then waits out the signed-URL
-  lifetime so no upload authorised earlier can still land, then marks and sweeps. Since
+  lifetime so no upload authorised earlier can still land, then marks and sweeps; it
+  re-checks that it still holds the lock before the first delete and after every 16, and
+  stops if it was lost (Nick, 2026-12-23). Since
   every write to the bucket is either `flamed`'s or made through a URL `flamed` signed,
   that excludes submits, image pushes, staging uploads and completions. A grace period is
   not relied on. The deletion set: attempt directories that did not win, for terminal
@@ -1009,77 +1019,16 @@ blobs). It waits until baseline placement and rebuild have passed (S10).
 Slices 5 and 6 are independent of each other and of 7, so they can be built in parallel
 once 4 lands. Slice 9 needs 4 and 8. Slice 8 moves earlier if Nick wants other people's code on the cluster.
 
-## 9. The Pi cluster: approach, front-loaded
+## 9. Host architecture: x86_64 only
 
-The Pis are ARM. What that changes, and what is done before they return.
+Flamethrower runs on x86_64 hosts with KVM, and nothing else (D26). Every binary is built
+for linux/amd64; the guest image is the pinned x86_64 kernel and an amd64 Alpine rootfs;
+`flame preflight` fails on any other host and `flame-agent` refuses to start on one.
 
-**Update, 2026-12-23.** The four Pis are Pi 3 Model B boards and cannot run Firecracker
-(section 0). The native result stays `PENDING` until Nick provides arm64 hardware whose KVM
-has a GIC: a Pi 4 or 5 (GICv2, outside upstream testing) or a Graviton or Ampere machine
-(GICv3). The runbook below applies to that hardware unchanged. Until then the emulated
-guest is the only arm64 result that can run.
-
-**Three separate ARM results** (S7), never merged into one:
-
-| Result | What it proves | Where | Status today |
-|---|---|---|---|
-| Cross-build | Every binary builds for linux/arm64 with `CGO_ENABLED=0`. | the gate, from slice 0 | to do |
-| Emulated guest | The exact arm64 kernel, rootfs and `flame-init` run the guest protocol: same input, verified output and commit record, clean power-off. | QEMU on vm-1, slice 1 | QEMU installed (D25); the guest boots to `flame-init`; the driver in `scripts/demo-s1-arm64.sh` is to do, so the leg reports `PENDING` |
-| Native Firecracker | Firecracker and KVM run that guest on arm64 hardware, driven by the agent. | arm64 hardware with a GIC | **pending**; impossible on the Pi 3 boards |
-
-The emulated profile is pinned and was booted on vm-1 on 2026-12-23:
-`qemu-system-aarch64 -machine virt -cpu cortex-a72 -nic none -display none -no-reboot`,
-virtio-mmio block devices (`-device virtio-blk-device`), and a PCI 16550 serial port
-(`-device pci-serial`) as the console. The pinned kernel has the 8250 driver and no PL011,
-so the console is `ttyS0`, the same name and boot arguments as under Firecracker; v1 of
-this plan said PL011 and `ttyAMA0`, which prints nothing with this kernel. `-nic none` is
-needed because QEMU's default network card wants a ROM file that is not installed, and
-guests have no network anyway. `-no-reboot` turns the guest's `reboot(2)` into QEMU exit 0.
-The emulated leg does not test Firecracker, KVM or any real interrupt controller, and says
-so.
-
-**What differs from x86**
-
-| Area | x86_64 (vm-1) | aarch64 (Pi) |
-|---|---|---|
-| Firecracker binary | v1.19.0 release, x86_64 | v1.19.0 release, aarch64, pinned digest |
-| Guest kernel | CI `vmlinux-6.1.155` (ELF) | CI kernel 6.1.155 for aarch64 (`Image` format), pinned digest |
-| Guest rootfs | amd64 userland | arm64 userland. Nothing is shared but the recipe. |
-| Boot arguments | `console=ttyS0 reboot=k panic=1 pci=off` | `keep_bootcon console=ttyS0 reboot=k panic=1` per the Firecracker guide; **confirmed on the device**. |
-| Power-off | Firecracker exits on the guest's reboot | PSCI; same `reboot(2)` in `flame-init`; **confirmed on the device**. |
-| Interrupt controller | emulated APIC | Firecracker asks KVM for a GICv3 and falls back to GICv2 (Astra's reading of the source). A Pi has a GICv2. The open question is whether the Pi's kernel and KVM create and run that device; **the preflight answers it**. |
-| Host page size | 4K | Firecracker validates 4K hosts only. Pi 5 kernels default to 16K. If `getconf PAGESIZE` is not 4096 the Pi must boot a 4K kernel: Nick's call. |
-| Resources | 7 GiB, SSD | likely less RAM, SD-card I/O. Small blob-cache cap, fewer slots per node. |
-
-**Design choices already made so the Pis are an addition, not a port**
-
-- Image manifests carry per-architecture digests from the first version.
-- Jobs default to `arch: any`; nodes report architecture and capabilities at registration.
-- Host-side data transfer is pure Go with no `mkfs` or mounts.
-- One source tree builds a separate native binary per architecture, in the gate.
-- The agent only dials out and holds no bucket credentials.
-
-**When the Pis return (runbook, becomes `docs/pi-cluster.md` in slice 0)**
-
-1. Per Pi, record: model, RAM, OS and kernel version, `getconf PAGESIZE`, `uname -m`,
-   whether `/dev/kvm` exists, cgroup version, free disk, storage type. Save to
-   `docs/knowledge/`.
-2. Copy to one Pi: `flame-linux-arm64`, the pinned aarch64 Firecracker release, and the
-   arm64 kernel and rootfs. Run `flame preflight` **as the service user**, with those
-   paths and digests, and `flame preflight --remote` against vm-1. It reports each
-   "confirmed on the device" item as pass or fail with the error text, and runs the
-   launcher qualification of section 6.1.
-3. Start one agent on that Pi against `flamed` on vm-1 with a cold cache: claim, run,
-   upload, stop. Only when this passes is the native result `PASS`.
-4. Roll out to the other three; run `demo-s5`, then `demo-s4`'s churn on the mixed cluster.
-5. Record timings (boot, blob fetch, job overhead) next to vm-1's.
-
-Changing a Pi's kernel or boot configuration waits for Nick's word and is never done on an
-agent's initiative. Pulling the power on a Pi as a test is not done: Nick ruled "not for
-now" on 2026-12-22, and slice 9 tests that failure without it.
-
-If the preflight shows Firecracker cannot run on these Pis at all, they cannot run jobs:
-they may register without the capability and receive nothing, and Nick decides what next.
+What stays general, because it costs nothing and keeps placement honest: manifests are
+keyed by architecture, jobs may name `arch: any` or `amd64`, nodes report their
+architecture at registration, and a claim checks it (I6). A pin to any other architecture
+is refused at submit.
 
 ## 10. Decided by this plan
 
@@ -1089,7 +1038,7 @@ they may register without the capability and receive nothing, and Nick decides w
 | D2 | At-least-once execution, one committed result enforced by create-if-absent on `result.json`. | The store checks the token; no clock or lease has to be trusted. |
 | D3 | Intent in Postgres, commit in the bucket, confirm in Postgres; Postgres is rebuildable. | The bucket alone makes a fact true; the intent orders deciders and makes interrupted steps findable. |
 | D4 | Membership, leases and the queue live in Postgres, not the bucket. | Heartbeat-rate data exceeds what conditional writes on one object sustain. |
-| D5 | Agents pull; nothing dials a node. | Dynamic membership and NAT'd Pis work with no network setup. |
+| D5 | Agents pull; nothing dials a node. | Dynamic membership and NAT'd nodes work with no network setup. |
 | D6 | HTTP/JSON on the standard library, not gRPC, with versioned DTOs and one error shape. | Harnesses and Nick can drive it with curl; the contract is in the DTOs, not the framework. |
 | D7 | Guests have no network; data moves on raw block devices with a commit record written last. | Removes TAP, NAT and IP allocation; a torn write can never look complete. |
 | D8 | One Firecracker pair (v1.19.0, kernel 6.1.155). The SDK is used only if a pinned version passes the job-path qualification; otherwise the config-file launcher. | The SDK's last release is from 2022; the launcher is proven by hand. |
@@ -1109,7 +1058,8 @@ they may register without the capability and receive nothing, and Nick decides w
 | D22 | Destructive GC runs only with `flamed` stopped; `flame gc` reports. | A grace period cannot make concurrent GC safe. |
 | D23 | Placement is oldest-first per node, stopping at the first job that does not fit. | Makes the progress guarantee true. |
 | D24 | No simulation is added for power loss, though Nick allowed it. A node trusts nothing on its disk after a restart (I15), and a cut is tested by freezing and killing the node's cgroup (slice 9). | A test over any bytes on disk is stronger than a simulated crash model, and holds on storage that breaks the model. |
-| D25 | `qemu-system-aarch64` is installed on vm-1 for the emulated ARM leg, with a PCI serial console (section 9). | 79 MB; with the Pis unable to run Firecracker it is the only arm64 result that can run at all. |
+| D25 | *Withdrawn 2026-12-23 by D26.* | The leg it served was removed. |
+| D26 | **ARM support removed (Nick, 2026-12-23).** The platform is x86_64 only: no arm64 builds, guest images, pins, demo legs, emulator profile or hardware runbook. | No suitable ARM hardware is expected: the Pi 3 cluster lacks the interrupt controller (GIC) Firecracker requires, a replacement cluster is uncertain and possibly never coming, and Apple Silicon cannot run these KVM guests. ARM support was dead weight, not a pending feature. This row is the record; git history keeps the rest. |
 
 ## 11. Nick's call
 
@@ -1119,24 +1069,15 @@ they may register without the capability and receive nothing, and Nick decides w
 3. **Which document is "the object-storage-as-infrastructure book"?** This plan used the
    2026-11-15 research in agentic-platforms-ideas (section 0). Point to the right one if
    that is wrong.
-4. **The Pis.** *Partly settled.* Power-pull test: **not for now** (Nick, 2026-12-22). Nick
-   also allowed simulation for this class of test if Fable judged it worth adding.
-   **Fable's decision: no simulation (D24).** A power cut is tested by slice 9 with real
-   processes and a real filesystem, and the one new rule it needs, that a node trusts
-   nothing on its disk after a restart (I15), is checked over arbitrary bytes, which a
-   simulated disk would only approximate; section 7, "Power loss", has the full reasoning.
-   Models and OS are now known: four Pi 3 Model B boards, which cannot run Firecracker
-   (section 0). **Still open for Nick:** whether to provide arm64 hardware with a GIC (a
-   Pi 4 or 5, or a Graviton or Ampere machine). Without it the native ARM result stays
-   `PENDING`.
-5. **May `qemu-system-aarch64` be installed on vm-1?** *Settled:* Nick left it to Fable
-   (2026-12-22). **Fable's decision: installed (D25).** It cost 79 MB of the 27 GiB free
-   and runs nothing in the background. The pinned arm64 kernel and rootfs boot under it to
-   `flame-init` in about 3 s, so the leg is cheap to run in the gate's VM budget. It is now
-   the only way to run the arm64 guest at all. Trying it also showed the plan's console
-   profile was wrong for this kernel, which is corrected in section 9. What remains is the
-   driver for `make demo-s1-arm64`, a small build item; until it lands the leg reports
-   `PENDING`.
+4. **Power-pull tests.** *Settled.* Not for now (Nick, 2026-12-22). Nick also allowed
+   simulation for this class of test if Fable judged it worth adding. **Fable's decision:
+   no simulation (D24).** A power cut is tested by slice 9 with real processes and a real
+   filesystem, and the one new rule it needs, that a node trusts nothing on its disk after
+   a restart (I15), is checked over arbitrary bytes, which a simulated disk would only
+   approximate; section 7, "Power loss", has the full reasoning. The hardware part of this
+   question is closed by D26.
+5. *Withdrawn by D26.* (It asked whether an emulator could be installed on vm-1 for a
+   second architecture's guest leg; Fable said yes as D25, and D26 removed the leg.)
 6. **Will anyone else's code run on this cluster?** If yes, slice 8 moves ahead of 5.
 7. **Where does it run for real** after the lab: stay on SeaweedFS and Compose on vm-1, or
    move to S3 or R2 and a hosted Postgres? Any other store must first pass the slice 2
@@ -1170,7 +1111,7 @@ Fable's dispositions; the full reasons are in
 | S4 | Accepted | 2.1, 4 |
 | S5 | Accepted | 6.2, D9 |
 | S6 | Accepted; the SDK keeps first refusal because Nick named it | 0, 6.1, D8 |
-| S7 | Accepted | 9 |
+| S7 | Accepted; withdrawn by D26 | 9 |
 | S8 | Accepted; by signed URLs, from slice 2 | 3.1, 4.2, D20 |
 | S9 | Accepted; multipart is not used, so not probed | 2.3, slice 2 |
 | S10 | Accepted | 8 |

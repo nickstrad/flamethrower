@@ -21,7 +21,7 @@ echo "== demo-s0: ground truth and skeleton ($(uname -m))"
 make -s cross >/dev/null || { echo "  FAIL cross-build"; echo "VERDICT: FAIL"; exit 1; }
 is_static() { file "$1" | grep -q 'statically linked'; }
 is_static /bin/ls && neg_bad "/bin/ls (dynamic) passed the static check" || neg_ok "the static check rejects a dynamically linked binary (/bin/ls)"
-for a in flame-linux-amd64 flame-linux-arm64 flame-agent-linux-amd64 flame-agent-linux-arm64 flame-init-linux-amd64 flame-init-linux-arm64; do
+for a in flame-linux-amd64 flame-agent-linux-amd64 flame-init-linux-amd64; do
   if is_static "dist/$a"; then
     printf '  PASS %-26s %s\n' "$a" "$(file -b "dist/$a" | cut -d, -f1-2)"
   else

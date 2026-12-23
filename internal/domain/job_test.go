@@ -49,7 +49,7 @@ func genRequest() *rapid.Generator[JobRequest] {
 			Resources: Resources{VCPUs: rapid.IntRange(1, 4).Draw(t, "vcpu"), MemMiB: max(128, scratch+64) + rapid.IntRange(0, 512).Draw(t, "memslack"),
 				ScratchMiB: scratch, OutputMiB: out, LogMiB: rapid.IntRange(1, 16).Draw(t, "log")},
 			TimeoutS: rapid.IntRange(1, 3600).Draw(t, "timeout"), MaxAttempts: rapid.IntRange(1, 5).Draw(t, "max"),
-			Arch: rapid.SampledFrom([]string{ArchAny, ArchAMD64, ArchARM64}).Draw(t, "arch"),
+			Arch: rapid.SampledFrom([]string{ArchAny, ArchAMD64}).Draw(t, "arch"),
 		}
 	})
 }
@@ -57,7 +57,6 @@ func genRequest() *rapid.Generator[JobRequest] {
 func testManifest() Manifest {
 	return Manifest{Version: 1, Name: "alpine-base", Tag: "v1", InitContract: 1, Archs: map[string]ArchImage{
 		ArchAMD64: {Kernel: DigestOf([]byte("k")), Rootfs: DigestOf([]byte("r")), BootArgs: "console=ttyS0"},
-		ArchARM64: {Kernel: DigestOf([]byte("k2")), Rootfs: DigestOf([]byte("r2")), BootArgs: "console=ttyS0"},
 	}}
 }
 

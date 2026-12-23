@@ -16,10 +16,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `kvm-smoke.sh [KERNEL] [ROOTFS] [SECONDS]` — checks `/dev/kvm` from the current execution
   context and boots one throwaway Firecracker microVM with `--no-api --config-file`, on a
   copy of the rootfs; passes when the guest kernel starts and a marker (default `login:`,
-  override with `KVM_SMOKE_MARKER`) appears on the serial console. Works on x86_64 and
-  aarch64 hosts (picks boot arguments by `uname -m`). Run from anywhere. Last run: vm-1,
-  2026-12-23, `VERDICT: PASS` (Firecracker v1.17.0, guest Linux 4.14.174 from the shared
-  hello image; aarch64 path not yet run on any device). Added by Fable 5.2, plan, 2026-12-23.
+  override with `KVM_SMOKE_MARKER`) appears on the serial console. x86_64 hosts only;
+  fails on any other. Run from anywhere. Last run: vm-1, 2026-12-23, `VERDICT: PASS`
+  (Firecracker v1.17.0, guest Linux 4.14.174 from the shared hello image). Added by Fable 5.2, plan, 2026-12-23.
 - `check-agent-work.sh <base-ref>|--all` — fails unless the change adds a work-log file
   with all four sections filled, every path it names exists, every script here has an
   index line, and every pain point has a `Reporter:` line; a change to the model files
@@ -30,27 +29,22 @@ drivers live in `scripts/demo-sN.sh`, not here.
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
 - `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
-  `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
+  `go test ./...`, property budget, import check, static linux/amd64 builds, check-agent-work. Takes the
   host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Since the repair
   round it also fails on integration tests that skip outside `gate-skip-allowlist.txt`
   and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
   (`MODEL COVERAGE <test>: N/N`) from `TestModelControlPlane`,
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
-  `TestAgentAgainstControlPlane`. Last run: see the strengthening repair-round work log.
+  `TestAgentAgainstControlPlane`. Last run: vm-1, 2026-12-23, Fable's review of
+  `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
   Added by Opus 5.5, build, 2026-12-23.
-- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`,
-  including `demo-s1-arm64`) one after another from an emptied demo bucket, one log per
+- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
+  one after another from an emptied demo bucket, one log per
   target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
   line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
-  it boots VMs, so not beside a gate or another demo. Last run: see the strengthening
-  repair-round report. Added by Opus 5.5, strengthening repair round, 2026-12-23.
-- `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
-  under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
-  no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
-  the guest restarted with QEMU exit 0. It attaches no job drives: it checks the profile,
-  not the guest protocol. Prints `VERDICT: PENDING` if QEMU is absent. Last run: vm-1,
-  2026-12-23, `VERDICT: PASS` in about 3 s (QEMU 8.2.2, image from `opus/build`). Added by
-  Fable 5.2, rulings pass, 2026-12-23.
+  it boots VMs, so not beside a gate or another demo. Last run: vm-1, 2026-12-23, Fable's
+  review of `opus/arm-removal` at d000ed7, with `probe-s8` named as an extra target: ten
+  of ten `VERDICT: PASS`, about 20 minutes. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
@@ -92,7 +86,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
   `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
   `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
-  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`). Needs the
+  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`);
+  `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
+  Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
+  `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`
+  (`internal/guestio/drive_boundary_test.go`). Needs the
   compose Postgres. Run it in a scratch worktree, not in a
   tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
   worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
@@ -102,8 +100,25 @@ drivers live in `scripts/demo-sN.sh`, not here.
   review, 2026-12-23, Fable, in a scratch worktree: the script now passes
   `-rapid.nofailfile` so every repeat draws its own cases; `a2-selffence` `CAUGHT (4/4
   runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
-  `collect-wallclock` caught on their independent first runs. Added by Opus 5.5, strengthen,
-  2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.
+  `collect-wallclock` caught on their independent first runs. Promote-Sol round, Opus 5.5,
+  2026-12-23, in its own worktree: the six mutations it added each `CAUGHT (1/1 runs)` with
+  the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
+  `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
+  mutations by Opus 5.5, 2026-12-23.
+- `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
+  unmodified from `origin/sol/adversarial`, against the current tree on this repository's
+  compose services: a real agent is SIGKILLed with its VMM running and left down, and the
+  run fails if the dead node keeps an attempt directory or cgroup. Boots VMs (x86_64,
+  root); about 35 s a run; cleans up the schema, bucket prefix, cgroups and work directory
+  of each run by its recorded ID. Do not wrap it in `flock` on the gate lock (the fixture
+  takes it). Last run: vm-1, 2026-12-23, Fable's review of `opus/followups` at c391876:
+  `VERDICT: PASS (3/3 runs)` and then `VERDICT: FAIL (5 of 6 runs …)`, the attempt cgroup
+  left each time (review finding F1; 10 of 15 runs failed in all). Then, after the F1
+  repair (Opus 5.5, 2026-12-23, at dbfe019): `VERDICT: PASS (15/15 runs)`, a VMM in the
+  cgroup at the kill in every run, about 35 s a run as stated. Fable's confirm review
+  (2026-12-23, at e1e3f8d): `VERDICT: PASS (12/12 runs)`; with ffbc097's two product files
+  reverted in a scratch worktree, `VERDICT: FAIL (5 of 6 runs …)`. Added by Fable 5.2,
+  follow-up batch review, 2026-12-23.
 - `ux-walkthrough.sh` — runs every example in `docs/ux-work-guide.md` (image push, submit
   with an input, resubmit and conflict, a failing job, a timeout, refused submits, a job too
   big for any node, `flame top`, `logs -f`, cancel, drain, `flame gc`) against a throwaway

@@ -9,7 +9,7 @@
 // result.json exists, and why a pending job waits), every attempt (job, node, session,
 // claim, ordinal, state, stop request, lease and deadline) and every node (state,
 // session, last seq, last heartbeat), and on every reply (accepted specs and conflicts,
-// refused arch pins, fences and their reasons, grants in order, heartbeat stop lists,
+// fences and their reasons, grants in order, heartbeat stop lists,
 // Complete's answer, published results); and independently of the model the real state
 // keeps the safety invariants: states move only along PLAN.md section 2.2's edges and
 // terminal states never change (I1); at most one live attempt per job (I2); attempt IDs
@@ -30,10 +30,9 @@
 // and an acknowledged cancel is in the bucket (I12). After the run, faults stop, the
 // clock jumps an hour and the reaper repairs: then no row is FINALIZING, no LOST
 // attempt is left unsettled, nothing is live, and the stable projection still agrees.
-// The calls: submit (images with amd64, arm64 or both; arch any, amd64 or arm64; jobs
-// too large for every node), resubmit (same and different request), register (fresh,
-// repeat, supersede, busy, stale, rejoin, stale supersede; amd64 and arm64 nodes, some
-// without the firecracker capability), claim (with a free ceiling), replay claim (and
+// The calls: submit (two image tags; arch any or amd64; jobs too large for every
+// node), resubmit (same and different request), register (fresh, repeat, supersede,
+// busy, stale, rejoin, stale supersede; some nodes without the firecracker capability), claim (with a free ceiling), replay claim (and
 // from another session), heartbeat (next, duplicate, old and jumping seq, with holding,
 // started and stopped lists naming own, foreign and unknown attempts), the agent
 // writing a success, failure or timeout outcome, Complete (and a duplicate; with the
@@ -89,10 +88,10 @@ func modelConfig(c *control.Config) {
 }
 
 // imageArchs: the tags the model's jobs use and the architectures each was built for.
+// "stable" is never moved, unlike alpine:v1.
 var imageArchs = map[string][]string{
 	imageTag: {domain.ArchAMD64}, // newEnv's alpine:v1
-	"multi":  {domain.ArchAMD64, domain.ArchARM64},
-	"arm":    {domain.ArchARM64},
+	"stable": {domain.ArchAMD64},
 }
 
 // jobReq is a generated request.
@@ -222,8 +221,8 @@ type mClaim struct {
 type model struct {
 	now      time.Time
 	jobs     map[domain.JobID]*mJob
-	jobIDs   []domain.JobID          // every ID ever submitted, accepted or refused
-	sent     map[domain.JobID]jobReq // the accepted request, else the last refused one
+	jobIDs   []domain.JobID          // every ID ever submitted
+	sent     map[domain.JobID]jobReq // the accepted request
 	atts     map[domain.AttemptID]*mAttempt
 	attIDs   []domain.AttemptID
 	nodes    map[domain.NodeID]*mNode
@@ -1001,8 +1000,8 @@ func (r *mrun) compare(cur realState) {
 func drawReq(t *rapid.T) jobReq {
 	return jobReq{
 		variant:     rapid.IntRange(0, 2).Draw(t, "variant"),
-		tag:         rapid.SampledFrom([]string{imageTag, "multi", "multi", "arm"}).Draw(t, "tag"),
-		arch:        rapid.SampledFrom([]string{domain.ArchAny, domain.ArchAny, domain.ArchAny, domain.ArchAMD64, domain.ArchARM64}).Draw(t, "arch"),
+		tag:         rapid.SampledFrom([]string{imageTag, "stable", "stable"}).Draw(t, "tag"),
+		arch:        rapid.SampledFrom([]string{domain.ArchAny, domain.ArchAny, domain.ArchAny, domain.ArchAMD64}).Draw(t, "arch"),
 		vcpus:       rapid.SampledFrom([]int{1, 1, 1, 2, 2, 3, 5}).Draw(t, "vcpus"),
 		maxAttempts: rapid.IntRange(1, 3).Draw(t, "max_attempts"),
 		timeoutS:    rapid.SampledFrom([]int{1, 5, 30}).Draw(t, "timeout_s"),
@@ -1016,7 +1015,7 @@ func drawNodeSpec(t *rapid.T, i int) nodeSpec {
 	if i > 0 && rapid.IntRange(0, 3).Draw(t, fmt.Sprintf("node%d-no-vm", i)) == 0 {
 		caps = []string{} // started with --allow-no-vm
 	}
-	return nodeSpec{id: domain.NewNodeID(), arch: rapid.SampledFrom([]string{domain.ArchAMD64, domain.ArchARM64}).Draw(t, fmt.Sprintf("node%d-arch", i)),
+	return nodeSpec{id: domain.NewNodeID(), arch: domain.ArchAMD64,
 		caps: caps, capy: control.Capacity{VCPUs: rapid.IntRange(min(i+2, 3)-1, 4).Draw(t, fmt.Sprintf("node%d-vcpus", i)), MemMiB: 4096, DiskMiB: 8192}}
 }
 
@@ -1142,17 +1141,6 @@ func (r *mrun) doSubmit(id domain.JobID, req jobReq) {
 		if err != nil || !bytes.Equal(domain.Encode(spec), r.specs[id]) {
 			r.fatalf("resubmit with the same request: %v, spec equal %v (I11, I8)", err, err == nil && bytes.Equal(domain.Encode(spec), r.specs[id]))
 		}
-		r.done(true)
-		return
-	case len(req.archs()) == 0:
-		// An arch the image lacks is refused at submit and nothing is written (slice 5).
-		if got != "validation" {
-			r.fatalf("submit of %s pinned to %s: %s, want a validation refusal", req.tag, req.arch, got)
-		}
-		if !slices.Contains(r.m.jobIDs, id) {
-			r.m.jobIDs = append(r.m.jobIDs, id)
-		}
-		r.m.sent[id] = req
 		r.done(true)
 		return
 	}
@@ -1821,7 +1809,7 @@ func (r *mrun) evictBusy(t *rapid.T) {
 	}
 	if len(busy) == 0 {
 		// Make one busy: an eligible job claimed by an ACTIVE node.
-		if a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, true); a != nil {
+		if a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, true); a != nil {
 			busy = append(busy, r.m.nodes[a.node].spec)
 		}
 	}
@@ -1891,7 +1879,7 @@ func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
 // no outcome, the reaper charges it and the job is claimed again (B), then A's success
 // arrives and Complete(A) races B (D11: the earlier attempt's success may still win).
 func (r *mrun) lateSuccess(t *rapid.T) {
-	a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
 	if a == nil {
 		return
 	}
@@ -1935,7 +1923,7 @@ func (r *mrun) lateSuccess(t *rapid.T) {
 // cancelRunning cancels a job while its attempt runs, then the agent reports the stop:
 // the attempt ends CANCELLED, not LOST (PLAN.md section 2.4, stop_requested).
 func (r *mrun) cancelRunning(t *rapid.T) {
-	a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
 	if a == nil {
 		return
 	}
@@ -1958,7 +1946,7 @@ func (r *mrun) cancelRunning(t *rapid.T) {
 // completeBusy: a fresh attempt finishes with a drawn outcome and Complete is called,
 // often on a job with max_attempts 1 so a failure spends the budget and Decide runs.
 func (r *mrun) completeBusy(t *rapid.T) {
-	req := jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: rapid.IntRange(1, 2).Draw(t, "busy-max-attempts"), timeoutS: 30}
+	req := jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: rapid.IntRange(1, 2).Draw(t, "busy-max-attempts"), timeoutS: 30}
 	a := r.makeBusy(req, true)
 	if a == nil {
 		return
@@ -1971,7 +1959,7 @@ func (r *mrun) completeBusy(t *rapid.T) {
 // dispatchLimit drives a job with max_attempts 1 (2 dispatches) through two releases:
 // the second hands it back at the limit and Decide fails it (dispatch_limit, D10).
 func (r *mrun) dispatchLimit(*rapid.T) {
-	req := jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 1, timeoutS: 30}
+	req := jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 1, timeoutS: 30}
 	a := r.makeBusy(req, false)
 	for range 2 {
 		if a == nil {
@@ -2187,8 +2175,7 @@ func runModel(t *testing.T, cases int, weights map[string]int, required func(*te
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
 		e := newEnvWith(rt, pgURL, memoryBackend, modelConfig)
-		e.publishImage(rt, ctx, "multi", domain.ArchAMD64, domain.ArchARM64)
-		e.publishImage(rt, ctx, "arm", domain.ArchARM64)
+		e.publishImage(rt, ctx, "stable", domain.ArchAMD64)
 		r := &mrun{rt: rt, ctx: ctx, e: e, m: newModel(e.clock.Now(), stats), stats: stats, seen: map[domain.AttemptID]domain.JobID{},
 			firstR: map[domain.JobID][]byte{}, specs: map[domain.JobID][]byte{}}
 		for i := range rapid.IntRange(1, 3).Draw(rt, "nodes") {

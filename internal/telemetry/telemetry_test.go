@@ -64,7 +64,7 @@ func wantLines(t *testing.T, body string, lines ...string) {
 var sample = control.Snapshot{
 	Jobs:       map[domain.JobState]int{domain.JobPending: 3, domain.JobRunning: 2},
 	QueueDepth: 3, QueueAge: 1500 * time.Millisecond, Running: 2,
-	Nodes:       map[control.NodeClass]int{{State: control.NodeActive, Arch: "arm64"}: 4},
+	Nodes:       map[control.NodeClass]int{{State: control.NodeActive, Arch: "amd64"}: 4},
 	Completions: map[string]uint64{"ok": 7, "lost": 1}, ReaperTicks: 9, ReaperErrors: 2,
 }
 
@@ -77,7 +77,7 @@ func TestMetricsExposeTheSnapshot(t *testing.T) {
 		`flame_queue_depth 3`,
 		`flame_queue_age_seconds 1.5`,
 		`flame_attempts_running 2`,
-		`flame_nodes{arch="arm64",state="ACTIVE"} 4`,
+		`flame_nodes{arch="amd64",state="ACTIVE"} 4`,
 		`flame_completions_total{reason="ok"} 7`,
 		`flame_completions_total{reason="lost"} 1`,
 		`flame_reaper_ticks_total 9`,

@@ -15,6 +15,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"github.com/nickstrad/flamethrower/internal/vmm"
+	"github.com/nickstrad/flamethrower/internal/vmm/cgroup"
 	"github.com/nickstrad/flamethrower/internal/vmm/slots"
 	"github.com/nickstrad/flamethrower/internal/vmm/spawn"
 )
@@ -43,7 +44,7 @@ func (r *SDKRunner) Run(ctx context.Context, spec vmm.Spec) (res vmm.Result, err
 		}
 		defer slot.Release() //nolint:errcheck
 	}
-	grp, err := r.cfg.Cgroups.Create("attempt-" + spec.AttemptID)
+	grp, err := r.cfg.Cgroups.Create(cgroup.AttemptName(spec.AttemptID))
 	if err != nil {
 		return res, err
 	}

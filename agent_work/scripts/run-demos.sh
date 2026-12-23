@@ -2,7 +2,7 @@
 # run-demos.sh — run the slice demos one after another and summarise their verdicts.
 #
 # Usage: agent_work/scripts/run-demos.sh OUTDIR [TARGET...]
-#        (default targets: demo-s0 demo-s1 demo-s1-arm64 demo-s2 ... demo-s8)
+#        (default targets: demo-s0 demo-s1 demo-s2 ... demo-s8)
 # Each `make <target>` writes OUTDIR/<target>.log; OUTDIR/summary.txt gets one line per
 # target: "<target> rc=<exit> <last VERDICT line>". Runs serially (demos boot VMs; vm-1
 # takes at most four, AGENTS.md section 4), starting from an emptied demo bucket
@@ -15,7 +15,7 @@ cd "$(git rev-parse --show-toplevel)" || exit 2
 OUT=$1; shift
 mkdir -p "$OUT" || exit 2
 TARGETS=("$@")
-[ ${#TARGETS[@]} -gt 0 ] || TARGETS=(demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8)
+[ ${#TARGETS[@]} -gt 0 ] || TARGETS=(demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8)
 : > "$OUT/summary.txt"
 scripts/clean-demo-store.sh > "$OUT/clean-0.log" 2>&1 || echo "clean-demo-store failed (see clean-0.log)" >> "$OUT/summary.txt"
 rc=0

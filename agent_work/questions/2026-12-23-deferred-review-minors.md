@@ -15,14 +15,18 @@ handoff.
 
 ## Part A: work for an agent, one unit each, in this order
 
-1. **Slice 4 cancel leg (plan-named, owed).** No harness kills `flamed` on both sides of the
+1. ~~**Slice 4 cancel leg (plan-named, owed).**~~ Done 2026-12-23 (`opus/followups`,
+   Nick's ruling): `TestCancelCrashAtResultWrite` in `internal/clustertest` kills the real
+   `flamed` at both points; no defect found. Was: No harness kills `flamed` on both sides of the
    result write during a cancel against a late success. Add a leg armed at
    `decide.after_intent` and `decide.after_result`.
 2. **The Complete retry can hold a drain past its deadline.** `internal/agent/node.go`
    retries Complete with `time.Sleep` and a background context for up to five minutes.
    Since `flame node drain` now ends the agent, `drain` waits on that loop after the
    deadline. Bound the loop by the drain and test it.
-3. **`gc --delete` checks its lock once.** `cmd/flamed/main.go` checks the exclusive lock
+3. ~~**`gc --delete` checks its lock once.**~~ Done 2026-12-23 (`opus/followups`, Nick's
+   ruling): `control.RunGC` checks before the first delete and every `GCCheckEvery` (16)
+   deletes; `TestGCStopsWhenItsLockIsLostMidRun_I14`. Was: `cmd/flamed/main.go` checks the exclusive lock
    just before `RunGC` and not again. If the session ends during a long deletion, a
    `flamed` can start serving beside it. Check between batches, or watch as `serve` does.
 4. Heartbeat locks attempt then job; every other path locks job then attempt

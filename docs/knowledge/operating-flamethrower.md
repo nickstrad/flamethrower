@@ -27,12 +27,24 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
   Each refuses to start while the other holds it. The lock lives on one Postgres session:
   `serve` checks it at the reaper period and **exits non-zero** if it is gone (Postgres
   restarted, the backend was terminated), so a supervisor must restart `flamed`;
-  `gc --delete` re-checks it before deleting and deletes nothing if it is gone. The
+  `gc --delete` re-checks it before the first delete and after every 16 deletes, and
+  stops (exit non-zero, reporting how many it deleted) if it is gone. The
   `flamed serving` log line names the lock's backend (`serve_lock_backend`).
 - `GET /v1/healthz` answers 200 only when Postgres and the bucket answer (3 s bound);
   otherwise 503 with `status: degraded` and the failing side named.
 - `rebuild` on an empty (migrated) schema starts a new epoch and writes the PLAN 3.2
   projection; repeating it changes nothing. Run it before `serve`.
+- `rebuild` is **best effort by policy** (Nick's ruling on lead L237-1, 2026-12-23). A
+  spec.json or result.json it cannot read is listed as `unreadable:` and counted, and
+  rebuild still exits 0: an unreadable spec inserts no row; an unreadable result leaves
+  the job `PENDING`. The ruling's reason: "durability is delegated to the object store
+  and Redpanda" (no Redpanda component exists in this repository yet; the object store
+  is today's durable record), so a document the store returns damaged is the store's
+  failure, not a reason for rebuild to refuse to start the cluster again. The operator's signal is the `unreadable`
+  count and lines, and `flame debug audit`, which fails on the damaged documents (Sol's
+  `s7-damage` case: rebuild 0, audit 1, for each of output.tar, outcome.json, spec.json
+  and result.json truncated). Do not make rebuild exit non-zero on unreadable documents
+  without a new ruling.
 - Crash points: flamed `submit.after_intent`, `submit.after_spec`, `decide.after_intent`,
   `decide.after_result`, `complete.after_charge`, `loss.before_charge`; agent
   `agent.before_upload`, `agent.before_outcome`, `agent.before_complete`,
@@ -67,6 +79,17 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - Every agent crash or supersession charges the attempts it held (PLAN D10) — harnesses
   that crash agents must not leave other jobs on that node.
 - Live logs: the console is sealed into a segment every 2 s and uploaded at once.
+- Each running attempt has a guard: a `/bin/sh -c 'if read -r _; …'` process in its own
+  session, a child of the agent, outside the attempt cgroup (PLAN.md section 2.4). If the
+  agent dies (SIGKILL, crash point, OOM), the guard kills the attempt cgroup, retries its
+  removal until the cgroup is gone (a dying VMM keeps it busy for a moment after it leaves
+  `cgroup.procs`; 30 s at most), and removes `attempts/<attempt_id>/`, so a node left
+  down keeps nothing. If the cgroup is still there after 30 s the guard writes
+  `flame-agent attempt guard: cannot remove cgroup …` to the agent's stderr (its journal
+  under systemd) and the next start's sweep removes it or fails loudly. Do not kill guards by hand: one killed while its agent lives only
+  loses that protection; one killed after its agent died leaves the state to the next
+  start's sweep. Under the systemd unit the final kill of the unit's cgroup may take them
+  too; `Restart=on-failure` then sweeps.
 
 ## Routes added beyond PLAN 2.5's core set
 - `POST /v1/blobs/uploads` also returns a signed `get` for each digest already stored

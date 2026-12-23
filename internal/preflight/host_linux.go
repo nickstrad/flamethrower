@@ -46,6 +46,10 @@ func Host(o Options) Report {
 	var uts unix.Utsname
 	_ = unix.Uname(&uts)
 	rep := Report{Host: hn, Arch: runtime.GOARCH}
+	if runtime.GOARCH != "amd64" {
+		// The platform is x86_64 only (PLAN.md D26). No row on amd64, so its report is unchanged.
+		rep.add("arch", Fail, fmt.Sprintf("%s; Flamethrower runs on x86_64 hosts only", runtime.GOARCH))
+	}
 	rep.add("host", Info, fmt.Sprintf("%s, kernel %s, page size %d, uid %d", unix.ByteSliceToString(uts.Machine[:]),
 		unix.ByteSliceToString(uts.Release[:]), os.Getpagesize(), os.Getuid()))
 	if os.Getpagesize() != 4096 {
@@ -218,7 +222,7 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			time.AfterFunc(c.stop, func() { cancel(&vmm.KillError{Cause: vmm.KilledStop}) })
 		}
 		t0 := time.Now()
-		cg := filepath.Join(root.Path, "attempt-"+plan.AttemptID.String())
+		cg := filepath.Join(root.Path, cgroup.AttemptName(plan.AttemptID.String()))
 		sampled := make(chan bool, 1)
 		stopSample := make(chan struct{})
 		go func() {
@@ -246,7 +250,7 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			seenIn++
 		}
 		log, _ := os.ReadFile(filepath.Join(plan.Dir, "log", "000001.log"))
-		left, _ := cgroup.Procs(filepath.Join(root.Path, "attempt-"+plan.AttemptID.String()))
+		left, _ := cgroup.Procs(filepath.Join(root.Path, cgroup.AttemptName(plan.AttemptID.String())))
 		switch {
 		case err != nil:
 			rep.add(name, Fail, err.Error())

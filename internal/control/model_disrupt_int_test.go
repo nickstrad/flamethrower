@@ -153,7 +153,7 @@ func (r *mrun) disrupted(t *rapid.T) {
 	fns := map[string]func(*rapid.T){
 		"submit": r.submit, "resubmit": r.resubmit, "register": r.register, "claim": r.claim,
 		"claim-replay": r.replayClaim, "claim-busy": func(*rapid.T) {
-			r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+			r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
 		}, "heartbeat": r.heartbeat, "complete": r.complete, "complete-busy": r.completeBusy, "cancel": r.cancel,
 		"release": r.release, "evict": r.evict, "evict-busy": r.evictBusy, "deregister": r.deregister, "reaper": r.reaper, "restart": r.restart,
 	}
