@@ -47,16 +47,18 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
 ## In progress
 
 - Fable's strengthening plan, steps 2-6 (`/root/runs/flamethrower-2026-12-22/dst-tla-analysis.md`
-  section 5), on branch `opus/strengthen`: **reviewed by Fable on 2026-12-23, findings,
-  not merged.** Review report: `/root/runs/flamethrower-2026-12-22/strengthen-review-report.md`;
-  work log `agent_work/worklog/2026-12-23-strengthen-review-fable.md`. Steps 2, 4, 5 and 6
-  were verified (gate `PASS` at bb4f9b1, mutations rerun, a thin run rejected, planted
-  drift reported, a weakened audit failed demo-s2). Step 3 has two findings: the agent
-  property has no coverage verdict and missed a reverted a2 fix in 2 of 5 runs, and the
-  agent's stage and collect budgets are still on the wall clock. Owed: one repair round by
-  a fresh Opus agent on `opus/strengthen`, then Fable's confirm review and the merge.
-  Build report: `/root/runs/flamethrower-2026-12-22/strengthen-report.md`. Nothing is
-  running.
+  section 5), on branch `opus/strengthen`: Fable's review (findings, not merged) and **the
+  repair round are done; Fable's confirm review is next, and it merges on PASS.** Repair
+  round (Opus, 2026-12-23, commits after a0b3069): M1, the agent property now forces every
+  region with scenario actions and has a coverage verdict the gate reads
+  (`MODEL COVERAGE TestAgentAgainstControlPlane: 15/15`); the a2 revert, the drain revert,
+  both budgets on the wall clock and the watch on the wall clock were each caught 3 runs
+  out of 3. M2, the stage and collect budgets run on the node's clock and the property
+  reaches `stage_timeout` and `collect_timeout`. Minors 3-5 fixed. Gate `PASS` at
+  38046c6; demos s0-s4 and s6-s8 `PASS`, s1-arm64 and s5 `PENDING` (ARM legs). Report:
+  `/root/runs/flamethrower-2026-12-22/strengthen-repair-report.md`; work log
+  `agent_work/worklog/2026-12-23-strengthen-repair-opus.md`. Review report:
+  `/root/runs/flamethrower-2026-12-22/strengthen-review-report.md`. Nothing is running.
 
 ## Next, in order
 

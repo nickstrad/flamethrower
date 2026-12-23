@@ -38,6 +38,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
   `TestAgentAgainstControlPlane`. Last run: see the strengthening repair-round work log.
   Added by Opus 5.5, build, 2026-12-23.
+- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`,
+  including `demo-s1-arm64`) one after another from an emptied demo bucket, one log per
+  target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
+  line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
+  it boots VMs, so not beside a gate or another demo. Last run: see the strengthening
+  repair-round report. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
   under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
   no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and

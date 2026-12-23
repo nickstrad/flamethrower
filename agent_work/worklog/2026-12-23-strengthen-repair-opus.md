@@ -44,7 +44,8 @@ Changed `agent_work/scripts/check-imports.sh` (budget rule), `agent_work/scripts
 (reads the agent coverage line), `agent_work/scripts/check-agent-work.sh` (MODEL_FILES),
 `agent_work/scripts/gate-selftest.sh` (coverage-list case, 22 cases),
 `agent_work/scripts/model-mutations.sh` (agent mutations, `--repeat`, `MUTATION_LOGS`, a
-failure-line grep that works for both packages); index lines updated in
+failure-line grep that works for both packages); added `agent_work/scripts/run-demos.sh`
+(the demos one after another, with a verdict summary); index lines updated in
 `agent_work/scripts/README.md`.
 
 ## Knowledge
