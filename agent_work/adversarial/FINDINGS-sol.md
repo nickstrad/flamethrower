@@ -84,7 +84,7 @@ Do not share that private endpoint while running the case.
 | s7-pages | PASS | replay-s7-pages.log: first page exactly 1000 plus cursor; independently constructed two-row projection unchanged across two rebuilds; old valid outcome yields unknown_attempt and no result; new winner/output/digest match the new attempt |
 | s2-decide | PASS | replay-s2-decide.log: stored winner read before first reply release; other definite reply, retry and confirmed row agree byte for byte; distinct output bytes/digests |
 | s2-store | PASS | replay-s2-store.log: winner bytes/one key after owned restart; 503/412/retry counts and 80 ms whole-call deadline; cache reserves 96/96 including two fills and pin, refuses extra fill, evicts only a released entry, retries truncated HTTP download |
-| s2-submit | PASS | replay-s2-submit.log, submit-window-final.log, s2-submit.json: 10 rapid ADMITTING histories plus real spec PUT held after persistence; moved tag; original reply lost; one spec/job/grant/execution; same job output and audit verified |
+| s2-submit | PASS | replay-s2-submit.log, submit-window-final.log, s2-submit.json: 10 rapid ADMITTING histories plus real spec PUT held after persistence; moved tag; original reply lost; one spec/job/grant/execution; same job output and audit verified; independently packed original fixture hash equals retrieved tar/result digest (submit-fixture-hash.json) |
 | s3-backlog | PASS | replay-s3-backlog.log, s3-backlog.json: invocation/response/persistence history, immutable claim replay, D23 stop, reservation totals, conservative bound printed before backlog; only ineligible job remains pending with no_eligible_node before cleanup cancel |
 | s7-damage | LEAD | replay-s7-damage.log, s7-damage.json: every damaged audit fails, malformed spec inserts no row, malformed result projects PENDING; every restored control audits clean; administrative policy remains unspecified |
 
@@ -135,8 +135,8 @@ also bound the harness. This is finite case coverage, not a universal proof of l
 Service digests and SHA conventions are in versions.json.
 
 The standard scoped gate is explicitly PENDING(test-int), because its restart target
-hardcodes shared services. Owned integration validation runs separately through
-validate237.sh; it does not turn that earlier gate log into a full PASS.
+hardcodes shared services. Owned integration validation through validate237.sh passed: 8 explicitly allowlisted
+skips, none unexpected; it does not turn that earlier gate log into a full PASS.
 
 Mutation checks use scratch Go overlays only: pagination removal, allowing pinned
 entries to be evicted, and removing the cache reservation cap each trigger their

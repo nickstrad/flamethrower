@@ -1,0 +1,3 @@
+Owned test-int PASS; skipped 8 all explicitly allowlisted
+check-agent-work: OK
+Scoped validation PASS; full standard gate remains explicitly PENDING(test-int) in its own log

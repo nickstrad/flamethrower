@@ -1,0 +1,730 @@
+?   	github.com/nickstrad/flamethrower/agent_work/adversarial/sol/storetool	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame-agent	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame-init	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flamed	[no test files]
+=== RUN   TestCachePropertyStateMachine
+    cache_test.go:412: [rapid] OK, passed 100 tests (1.158781094s)
+--- PASS: TestCachePropertyStateMachine (1.16s)
+=== RUN   TestCachePropertyOverlappingFetchesStayUnderCap
+    cache_test.go:443: [rapid] OK, passed 100 tests (67.217062ms)
+--- PASS: TestCachePropertyOverlappingFetchesStayUnderCap (0.07s)
+=== RUN   TestCachePropertySingleflightAndCallerDeadlines
+    cache_test.go:513: [rapid] OK, passed 100 tests (1.116871475s)
+--- PASS: TestCachePropertySingleflightAndCallerDeadlines (1.12s)
+=== RUN   TestCacheFullOfPinnedBlobsFails
+--- PASS: TestCacheFullOfPinnedBlobsFails (0.05s)
+=== RUN   TestCacheOversizedObjectIsCorrupt
+--- PASS: TestCacheOversizedObjectIsCorrupt (0.00s)
+=== RUN   TestCacheReopenWithSmallerCapEvicts
+--- PASS: TestCacheReopenWithSmallerCapEvicts (0.00s)
+=== RUN   TestCacheWaiterSurvivesCancelledFetcher
+--- PASS: TestCacheWaiterSurvivesCancelledFetcher (0.01s)
+=== RUN   TestCacheWaiterLeavesOnItsOwnContext
+--- PASS: TestCacheWaiterLeavesOnItsOwnContext (0.02s)
+=== RUN   TestDrainFromControlPlaneKillsAndReleasesAtDeadline
+--- PASS: TestDrainFromControlPlaneKillsAndReleasesAtDeadline (0.34s)
+=== RUN   TestDrainFromControlPlaneLetsAttemptsFinish
+--- PASS: TestDrainFromControlPlaneLetsAttemptsFinish (0.20s)
+=== RUN   TestLogSpoolPropertySegmentsArePrefixOfConsole
+    logcap_test.go:41: [rapid] OK, passed 100 tests (248.075177ms)
+--- PASS: TestLogSpoolPropertySegmentsArePrefixOfConsole (0.27s)
+=== RUN   TestSelfFenceKillsOnTimeWhileHeartbeatHangs
+--- PASS: TestSelfFenceKillsOnTimeWhileHeartbeatHangs (0.55s)
+=== RUN   TestCacheSnapshot
+--- PASS: TestCacheSnapshot (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	3.795s
+=== RUN   TestSignedRoundTripWritesAndReadsEveryRun
+--- PASS: TestSignedRoundTripWritesAndReadsEveryRun (0.00s)
+=== RUN   TestSignedRoundTripFailsWhenStoreUnreachableAfterAPass
+--- PASS: TestSignedRoundTripFailsWhenStoreUnreachableAfterAPass (0.00s)
+=== RUN   TestSignedRoundTripFailsWithoutAPut
+--- PASS: TestSignedRoundTripFailsWithoutAPut (0.00s)
+=== RUN   TestSignedRoundTripFailsOnOtherBytes
+--- PASS: TestSignedRoundTripFailsOnOtherBytes (0.00s)
+=== RUN   TestRenderTop
+--- PASS: TestRenderTop (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/cli	0.024s
+=== RUN   TestSnapshotMathProperty
+    snapshot_test.go:25: [rapid] OK, passed 100 tests (1.665731ms)
+--- PASS: TestSnapshotMathProperty (0.00s)
+=== RUN   TestNodeStatesProperty
+    snapshot_test.go:65: [rapid] OK, passed 100 tests (1.724178ms)
+--- PASS: TestNodeStatesProperty (0.00s)
+=== RUN   TestCompletionCountersProperty
+    snapshot_test.go:87: [rapid] OK, passed 100 tests (15.845925ms)
+--- PASS: TestCompletionCountersProperty (0.02s)
+=== RUN   TestCompletionMemoryIsBounded
+--- PASS: TestCompletionMemoryIsBounded (0.02s)
+=== RUN   TestDecideFamilyI4I12
+=== RUN   TestDecideFamilyI4I12/memory
+    decide_family_int_test.go:252: [rapid] OK, passed 100 tests (10.581857477s)
+=== RUN   TestDecideFamilyI4I12/seaweedfs
+    decide_family_int_test.go:252: [rapid] OK, passed 100 tests (4.95040074s)
+--- PASS: TestDecideFamilyI4I12 (15.53s)
+    --- PASS: TestDecideFamilyI4I12/memory (10.58s)
+    --- PASS: TestDecideFamilyI4I12/seaweedfs (4.95s)
+=== RUN   TestExplain
+--- PASS: TestExplain (0.00s)
+=== RUN   TestHappyPathIntegration
+=== RUN   TestHappyPathIntegration/memory
+=== RUN   TestHappyPathIntegration/seaweedfs
+--- PASS: TestHappyPathIntegration (0.61s)
+    --- PASS: TestHappyPathIntegration/memory (0.21s)
+    --- PASS: TestHappyPathIntegration/seaweedfs (0.40s)
+=== RUN   TestLivenessAfterFaults
+    liveness_int_test.go:67: [rapid] OK, passed 100 tests (9.736500545s)
+    liveness_int_test.go:66: what the cases reached:
+          backlog had refused or never-eligible jobs 7
+          fault failure                            6
+          fault freeze                             8
+          fault release                            4
+          fault restart                            7
+          fault stopped                            4
+          fault timeout                            9
+          fault vanish                             6
+          finished within  0% of the bound         14
+          finished within 10% of the bound         2
+          finished within 20% of the bound         2
+          finished within 30% of the bound         1
+          finished within 40% of the bound         1
+--- PASS: TestLivenessAfterFaults (9.74s)
+=== RUN   TestRenewalVersusExpiryFamily
+    membership_family_int_test.go:144: [rapid] OK, passed 100 tests (6.210912231s)
+--- PASS: TestRenewalVersusExpiryFamily (6.21s)
+=== RUN   TestFinalExpiryVersusLateSuccessFamily
+=== RUN   TestFinalExpiryVersusLateSuccessFamily/memory
+    membership_family_int_test.go:256: [rapid] OK, passed 100 tests (5.514863059s)
+=== RUN   TestFinalExpiryVersusLateSuccessFamily/seaweedfs
+    membership_family_int_test.go:256: [rapid] OK, passed 100 tests (3.353500131s)
+--- PASS: TestFinalExpiryVersusLateSuccessFamily (8.87s)
+    --- PASS: TestFinalExpiryVersusLateSuccessFamily/memory (5.51s)
+    --- PASS: TestFinalExpiryVersusLateSuccessFamily/seaweedfs (3.35s)
+=== RUN   TestOverlappingClaimsFamily
+    membership_family_int_test.go:386: [rapid] OK, passed 100 tests (6.133105096s)
+--- PASS: TestOverlappingClaimsFamily (6.13s)
+=== RUN   TestDrainVersusClaimFamily
+    membership_family_int_test.go:504: [rapid] OK, passed 100 tests (5.364692185s)
+--- PASS: TestDrainVersusClaimFamily (5.36s)
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily/memory
+    membership_family_int_test.go:575: [rapid] OK, passed 100 tests (6.564023278s)
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily/seaweedfs
+    membership_family_int_test.go:575: [rapid] OK, passed 100 tests (3.911179878s)
+--- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily (10.48s)
+    --- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily/memory (6.56s)
+    --- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily/seaweedfs (3.91s)
+=== RUN   TestRegisterDuplicateReorderFamily
+    membership_family_int_test.go:811: [rapid] OK, passed 100 tests (5.321527395s)
+--- PASS: TestRegisterDuplicateReorderFamily (5.32s)
+=== RUN   TestModelControlPlane
+    model_int_test.go:1856: [rapid] OK, passed 100 tests (19.421386174s)
+    model_int_test.go:1855: what the cases reached:
+          action advance(1.999s)                   1
+          action advance(10s)                      24
+          action advance(11s)                      30
+          action advance(12.999s)                  1
+          action advance(12s)                      1
+          action advance(13.999s)                  4
+          action advance(13s)                      2
+          action advance(14.998s)                  2
+          action advance(14.999s)                  12
+          action advance(14s)                      1
+          action advance(15s)                      7
+          action advance(1ms)                      72
+          action advance(1s)                       64
+          action advance(2s)                       58
+          action advance(40s)                      45
+          action advance(5s)                       50
+          action advance(6.998s)                   1
+          action advance(6.999s)                   1
+          action advance(7.999s)                   1
+          action advance(7s)                       1
+          action advance(8s)                       1
+          action advance(9.998s)                   1
+          action advance(9.999s)                   2
+          action advance(9s)                       39
+          action agent-writes-failure              35
+          action agent-writes-success              107
+          action agent-writes-timeout              27
+          action cancel(fault fail-before)         14
+          action cancel(fault lose-reply)          12
+          action cancel(fault none)                48
+          action claim(free 0)                     21
+          action claim(free 1)                     19
+          action claim(free 2)                     18
+          action claim(free 3)                     17
+          action claim(free 4)                     205
+          action complete(known false, fault fail-before, duplicate false) 3
+          action complete(known false, fault lose-reply, duplicate false) 1
+          action complete(known false, fault none, duplicate false) 4
+          action complete(known false, fault none, duplicate true) 2
+          action complete(known true, fault fail-before, duplicate false) 13
+          action complete(known true, fault lose-reply, duplicate false) 15
+          action complete(known true, fault none, duplicate false) 14
+          action complete(known true, fault none, duplicate true) 29
+          action deregister                        41
+          action drain                             93
+          action duplicate complete                31
+          action evict                             29
+          action heartbeat(agent)                  64
+          action heartbeat(duplicate, holding 0, started 0, stopped 0) 3
+          action heartbeat(duplicate, holding 1, started 0, stopped 0) 1
+          action heartbeat(duplicate, holding 1, started 0, stopped 1) 2
+          action heartbeat(duplicate, holding 1, started 1, stopped 0) 1
+          action heartbeat(jump, holding 0, started 0, stopped 0) 5
+          action heartbeat(jump, holding 1, started 0, stopped 0) 2
+          action heartbeat(jump, holding 2, started 1, stopped 0) 1
+          action heartbeat(jump, holding 3, started 1, stopped 1) 1
+          action heartbeat(next, holding 0, started 0, stopped 0) 17
+          action heartbeat(next, holding 0, started 0, stopped 1) 1
+          action heartbeat(next, holding 1, started 0, stopped 0) 3
+          action heartbeat(next, holding 1, started 0, stopped 1) 1
+          action heartbeat(next, holding 1, started 1, stopped 0) 3
+          action heartbeat(next, holding 1, started 1, stopped 1) 1
+          action heartbeat(old, holding 0, started 0, stopped 0) 4
+          action heartbeat(old, holding 1, started 0, stopped 0) 2
+          action heartbeat(old, holding 1, started 0, stopped 1) 1
+          action heartbeat(old, holding 1, started 1, stopped 1) 1
+          action heartbeat(old, holding 2, started 1, stopped 0) 2
+          action reaper                            45
+          action register(busy)                    4
+          action register(fresh)                   40
+          action register(rejoin)                  16
+          action register(repeat)                  5
+          action register(stale)                   20
+          action register(stale-supersede)         4
+          action register(supersede)               10
+          action release(drained)                  9
+          action release(known false)              15
+          action release(known true)               29
+          action repair: advance 1h                30
+          action repair: reaper 0                  30
+          action repair: reaper 1                  30
+          action replay-claim                      42
+          action restart                           29
+          action resubmit(same=false)              14
+          action resubmit(same=true)               12
+          action submit                            213
+          action tick                              160
+          charged FAILED                           2
+          charged LOST                             17
+          charged TIMED_OUT                        1
+          claim granted 0                          54
+          claim granted 0: eligible job, no room   4
+          claim granted 0: no pending job          10
+          claim granted 0: node DRAINING           15
+          claim granted 0: pending jobs, none eligible 25
+          claim granted 1                          21
+          claim granted 2                          7
+          claim granted 3                          2
+          complete -> infra recorded=false result=true 2
+          complete -> no_outcome recorded=false result=false 2
+          complete -> ok recorded=false result=false 2
+          complete -> ok recorded=true result=false 5
+          complete -> ok recorded=true result=true 60
+          complete -> unknown_attempt recorded=false result=false 10
+          decided CANCELLED:cancelled              38
+          decided FAILED:attempts_exhausted        8
+          decided SUCCEEDED:succeeded              11
+          heartbeat accepted=false stops=false lost=0 2
+          heartbeat accepted=false stops=true lost=0 3
+          heartbeat accepted=true stops=false lost=0 23
+          heartbeat accepted=true stops=true lost=0 7
+          heartbeat accepted=true stops=true lost=1 1
+          reaper: lease expired                    8
+          reaper: session expired                  36
+--- PASS: TestModelControlPlane (19.42s)
+=== RUN   TestRebuildAndGCProperty_I10_I14
+    rebuild_int_test.go:115: [rapid] OK, passed 100 tests (35.461544833s)
+--- PASS: TestRebuildAndGCProperty_I10_I14 (35.46s)
+=== RUN   TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831
+--- PASS: TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 (0.48s)
+=== RUN   TestMaintenanceLockExcludesServe_I14
+--- PASS: TestMaintenanceLockExcludesServe_I14 (0.14s)
+=== RUN   TestServeLockLossIsDetected_I14
+--- PASS: TestServeLockLossIsDetected_I14 (0.16s)
+=== RUN   TestLostSuccessAfterCancelIsSettled
+--- PASS: TestLostSuccessAfterCancelIsSettled (0.18s)
+=== RUN   TestLossPathOutputReadFaultIsNotALoss
+--- PASS: TestLossPathOutputReadFaultIsNotALoss (0.18s)
+=== RUN   TestCompleteOutputReadFaultIsRetryable
+--- PASS: TestCompleteOutputReadFaultIsRetryable (0.16s)
+=== RUN   TestReleaseAtDispatchLimitStillEnds
+--- PASS: TestReleaseAtDispatchLimitStillEnds (0.23s)
+=== RUN   TestPutTagExpectingAbsentTagCreates
+--- PASS: TestPutTagExpectingAbsentTagCreates (0.10s)
+=== RUN   TestSnapshotStatusAndRetention
+--- PASS: TestSnapshotStatusAndRetention (0.31s)
+=== RUN   TestEventsPerJobCap
+--- PASS: TestEventsPerJobCap (0.21s)
+=== RUN   TestSubmitFamilyI11
+=== RUN   TestSubmitFamilyI11/memory
+    submit_family_int_test.go:101: [rapid] OK, passed 100 tests (5.058766688s)
+=== RUN   TestSubmitFamilyI11/seaweedfs
+    submit_family_int_test.go:101: [rapid] OK, passed 100 tests (2.324363343s)
+--- PASS: TestSubmitFamilyI11 (7.38s)
+    --- PASS: TestSubmitFamilyI11/memory (5.06s)
+    --- PASS: TestSubmitFamilyI11/seaweedfs (2.32s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	132.721s
+=== RUN   TestParse
+--- PASS: TestParse (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/crashpoint	0.004s
+=== RUN   TestClassifyPropertyTotalAndOrdered
+    classify_test.go:41: [rapid] OK, passed 100 tests (468.731µs)
+--- PASS: TestClassifyPropertyTotalAndOrdered (0.00s)
+=== RUN   TestClassifyDeadlineBeatsValidRecord
+--- PASS: TestClassifyDeadlineBeatsValidRecord (0.00s)
+=== RUN   TestSpecRoundTrip
+    job_test.go:66: [rapid] OK, passed 100 tests (22.769009ms)
+--- PASS: TestSpecRoundTrip (0.02s)
+=== RUN   TestRequestHashProperty
+    job_test.go:90: [rapid] OK, passed 100 tests (15.506405ms)
+--- PASS: TestRequestHashProperty (0.02s)
+=== RUN   TestRequestDefaultsHashLikeExplicit
+--- PASS: TestRequestDefaultsHashLikeExplicit (0.00s)
+=== RUN   TestResourceRuleBoundaries
+--- PASS: TestResourceRuleBoundaries (0.00s)
+=== RUN   TestDecodeArbitrary
+    job_test.go:139: [rapid] OK, passed 100 tests (5.143069ms)
+--- PASS: TestDecodeArbitrary (0.01s)
+=== RUN   TestDecodeRejectsUnknownAndOversize
+--- PASS: TestDecodeRejectsUnknownAndOversize (0.00s)
+=== RUN   TestOutcomeResultRoundTrip
+    job_test.go:166: [rapid] OK, passed 100 tests (16.419051ms)
+--- PASS: TestOutcomeResultRoundTrip (0.02s)
+=== RUN   TestIDRoundTrip
+    keys_test.go:93: [rapid] OK, passed 100 tests (1.506589ms)
+--- PASS: TestIDRoundTrip (0.00s)
+=== RUN   TestIDRejectsNonHex
+    keys_test.go:113: [rapid] OK, passed 100 tests (350.236µs)
+--- PASS: TestIDRejectsNonHex (0.00s)
+=== RUN   TestMintedIDsAreWellFormedAndDistinct
+--- PASS: TestMintedIDsAreWellFormedAndDistinct (0.01s)
+=== RUN   TestKeyRoundTrip
+    keys_test.go:143: [rapid] OK, passed 100 tests (2.965808ms)
+--- PASS: TestKeyRoundTrip (0.00s)
+=== RUN   TestKeyKindsAreNotPrefixes
+    keys_test.go:157: [rapid] OK, passed 100 tests (5.378673ms)
+--- PASS: TestKeyKindsAreNotPrefixes (0.01s)
+=== RUN   TestParseKeyArbitrary
+    keys_test.go:172: [rapid] OK, passed 100 tests (1.868463ms)
+--- PASS: TestParseKeyArbitrary (0.00s)
+=== RUN   TestLogSegmentBounds
+--- PASS: TestLogSegmentBounds (0.00s)
+=== RUN   FuzzDecodeSpec
+=== RUN   FuzzDecodeSpec/seed#0
+--- PASS: FuzzDecodeSpec (0.00s)
+    --- PASS: FuzzDecodeSpec/seed#0 (0.00s)
+=== RUN   FuzzParseKey
+=== RUN   FuzzParseKey/seed#0
+=== RUN   FuzzParseKey/seed#1
+--- PASS: FuzzParseKey (0.00s)
+    --- PASS: FuzzParseKey/seed#0 (0.00s)
+    --- PASS: FuzzParseKey/seed#1 (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.092s
+=== RUN   TestDriveRoundTrip
+    drive_test.go:88: [rapid] OK, passed 100 tests (130.115371ms)
+--- PASS: TestDriveRoundTrip (0.13s)
+=== RUN   TestWriteDriveFromDir
+    drive_test.go:127: [rapid] OK, passed 100 tests (195.694543ms)
+--- PASS: TestWriteDriveFromDir (0.20s)
+=== RUN   TestOverflow
+    drive_test.go:175: [rapid] OK, passed 100 tests (57.040185ms)
+--- PASS: TestOverflow (0.06s)
+=== RUN   TestAllZeroDeviceIsNotCommitted
+    drive_test.go:215: [rapid] OK, passed 100 tests (27.824141ms)
+--- PASS: TestAllZeroDeviceIsNotCommitted (0.03s)
+=== RUN   TestCrashBeforeCommitIsNotCommitted
+    drive_test.go:266: [rapid] OK, passed 100 tests (75.295888ms)
+--- PASS: TestCrashBeforeCommitIsNotCommitted (0.08s)
+=== RUN   TestRecordAbsentIsNotCommitted
+    drive_test.go:338: [rapid] OK, passed 100 tests (72.085599ms)
+--- PASS: TestRecordAbsentIsNotCommitted (0.07s)
+=== RUN   TestShortPayloadFailsDigest
+    drive_test.go:353: [rapid] OK, passed 100 tests (70.215261ms)
+--- PASS: TestShortPayloadFailsDigest (0.07s)
+=== RUN   TestTruncatedDevice
+    drive_test.go:384: [rapid] OK, passed 100 tests (40.797644ms)
+--- PASS: TestTruncatedDevice (0.04s)
+=== RUN   TestFlippedPayloadByte
+    drive_test.go:425: [rapid] OK, passed 100 tests (74.065956ms)
+--- PASS: TestFlippedPayloadByte (0.07s)
+=== RUN   TestFlippedRecordByte
+    drive_test.go:441: [rapid] OK, passed 100 tests (80.08198ms)
+--- PASS: TestFlippedRecordByte (0.08s)
+=== RUN   TestWrongAttempt
+    drive_test.go:457: [rapid] OK, passed 100 tests (44.090675ms)
+--- PASS: TestWrongAttempt (0.04s)
+=== RUN   TestDeclaredLengthPastDevice
+    drive_test.go:474: [rapid] OK, passed 100 tests (112.273153ms)
+--- PASS: TestDeclaredLengthPastDevice (0.11s)
+=== RUN   TestDriveLimits
+    drive_test.go:499: [rapid] OK, passed 100 tests (64.005932ms)
+--- PASS: TestDriveLimits (0.06s)
+=== RUN   TestWriteDriveRefusesInvalidTreeWithoutCommitting
+--- PASS: TestWriteDriveRefusesInvalidTreeWithoutCommitting (0.26s)
+=== RUN   TestWriteOverflowAndEmptyOutput
+--- PASS: TestWriteOverflowAndEmptyOutput (0.04s)
+=== RUN   TestWriteDriveRealFile
+--- PASS: TestWriteDriveRealFile (0.04s)
+=== RUN   TestDriveSizeFor
+--- PASS: TestDriveSizeFor (0.00s)
+=== RUN   TestRecordRoundTrip
+    record_test.go:50: [rapid] OK, passed 100 tests (4.5089ms)
+--- PASS: TestRecordRoundTrip (0.00s)
+=== RUN   TestDecodeArbitraryBlock
+    record_test.go:93: [rapid] OK, passed 100 tests (2.93406ms)
+--- PASS: TestDecodeArbitraryBlock (0.00s)
+=== RUN   TestDecodeNearValidBlock
+    record_test.go:107: [rapid] OK, passed 100 tests (5.082637ms)
+--- PASS: TestDecodeNearValidBlock (0.01s)
+=== RUN   TestDecodeRecordExamples
+=== RUN   TestDecodeRecordExamples/all_zero
+=== RUN   TestDecodeRecordExamples/short
+=== RUN   TestDecodeRecordExamples/long
+=== RUN   TestDecodeRecordExamples/empty
+=== RUN   TestDecodeRecordExamples/checksum
+=== RUN   TestDecodeRecordExamples/field_without_reseal
+=== RUN   TestDecodeRecordExamples/magic
+=== RUN   TestDecodeRecordExamples/version_2
+=== RUN   TestDecodeRecordExamples/unknown_flag
+=== RUN   TestDecodeRecordExamples/overflow_with_payload
+=== RUN   TestDecodeRecordExamples/trailing_byte
+=== RUN   TestDecodeRecordExamples/byte_after_checksum
+--- PASS: TestDecodeRecordExamples (0.00s)
+    --- PASS: TestDecodeRecordExamples/all_zero (0.00s)
+    --- PASS: TestDecodeRecordExamples/short (0.00s)
+    --- PASS: TestDecodeRecordExamples/long (0.00s)
+    --- PASS: TestDecodeRecordExamples/empty (0.00s)
+    --- PASS: TestDecodeRecordExamples/checksum (0.00s)
+    --- PASS: TestDecodeRecordExamples/field_without_reseal (0.00s)
+    --- PASS: TestDecodeRecordExamples/magic (0.00s)
+    --- PASS: TestDecodeRecordExamples/version_2 (0.00s)
+    --- PASS: TestDecodeRecordExamples/unknown_flag (0.00s)
+    --- PASS: TestDecodeRecordExamples/overflow_with_payload (0.00s)
+    --- PASS: TestDecodeRecordExamples/trailing_byte (0.00s)
+    --- PASS: TestDecodeRecordExamples/byte_after_checksum (0.00s)
+=== RUN   TestEncodeRecordRejects
+--- PASS: TestEncodeRecordRejects (0.00s)
+=== RUN   TestTreeRoundTrip
+    tar_test.go:40: [rapid] OK, passed 100 tests (86.022169ms)
+--- PASS: TestTreeRoundTrip (0.09s)
+=== RUN   TestEmptyTree
+--- PASS: TestEmptyTree (0.00s)
+=== RUN   TestLimitsExactAndOnePast
+    tar_test.go:88: [rapid] OK, passed 100 tests (20.711018ms)
+--- PASS: TestLimitsExactAndOnePast (0.02s)
+=== RUN   TestRejectEscapingPaths
+    tar_test.go:194: [rapid] OK, passed 100 tests (59.533902ms)
+--- PASS: TestRejectEscapingPaths (0.06s)
+=== RUN   TestRejectReservedNames
+    tar_test.go:213: [rapid] OK, passed 100 tests (68.231364ms)
+--- PASS: TestRejectReservedNames (0.07s)
+=== RUN   TestRejectDuplicates
+    tar_test.go:244: [rapid] OK, passed 100 tests (82.749164ms)
+--- PASS: TestRejectDuplicates (0.08s)
+=== RUN   TestRejectEntryBeneathFile
+    tar_test.go:262: [rapid] OK, passed 100 tests (66.165609ms)
+--- PASS: TestRejectEntryBeneathFile (0.07s)
+=== RUN   TestRejectLinksAndSpecialEntries
+    tar_test.go:298: [rapid] OK, passed 100 tests (73.816856ms)
+--- PASS: TestRejectLinksAndSpecialEntries (0.07s)
+=== RUN   TestRejectCountMismatch
+    tar_test.go:314: [rapid] OK, passed 100 tests (75.814935ms)
+--- PASS: TestRejectCountMismatch (0.08s)
+=== RUN   TestRejectTruncatedStream
+    tar_test.go:329: [rapid] OK, passed 100 tests (54.189227ms)
+--- PASS: TestRejectTruncatedStream (0.05s)
+=== RUN   TestRejectOverLimit
+    tar_test.go:363: [rapid] OK, passed 100 tests (72.713082ms)
+--- PASS: TestRejectOverLimit (0.07s)
+=== RUN   TestRejectSizeBombBeforeReading
+--- PASS: TestRejectSizeBombBeforeReading (0.00s)
+=== RUN   TestRejectTrailingJunk
+--- PASS: TestRejectTrailingJunk (0.00s)
+=== RUN   TestBadEntryLastLeavesDirEmpty
+    tar_test.go:409: [rapid] OK, passed 100 tests (65.089378ms)
+--- PASS: TestBadEntryLastLeavesDirEmpty (0.07s)
+=== RUN   TestModesKeepOnlyPermissionBits
+--- PASS: TestModesKeepOnlyPermissionBits (0.00s)
+=== RUN   TestExtractStaysInsideRoot
+--- PASS: TestExtractStaysInsideRoot (0.00s)
+=== RUN   TestExtractRefusesExistingFile
+--- PASS: TestExtractRefusesExistingFile (0.00s)
+=== RUN   TestPackEntriesRejectsBadEntries
+--- PASS: TestPackEntriesRejectsBadEntries (0.00s)
+=== RUN   TestPackDirRoundTrip
+    tar_test.go:565: [rapid] OK, passed 100 tests (138.300874ms)
+--- PASS: TestPackDirRoundTrip (0.14s)
+=== RUN   TestPackDirRejectsSpecialFiles
+=== RUN   TestPackDirRejectsSpecialFiles/socket
+=== RUN   TestPackDirRejectsSpecialFiles/char_device
+=== RUN   TestPackDirRejectsSpecialFiles/symlink
+=== RUN   TestPackDirRejectsSpecialFiles/dangling_symlink_to_dir
+=== RUN   TestPackDirRejectsSpecialFiles/fifo
+--- PASS: TestPackDirRejectsSpecialFiles (0.00s)
+    --- PASS: TestPackDirRejectsSpecialFiles/socket (0.00s)
+    --- PASS: TestPackDirRejectsSpecialFiles/char_device (0.00s)
+    --- PASS: TestPackDirRejectsSpecialFiles/symlink (0.00s)
+    --- PASS: TestPackDirRejectsSpecialFiles/dangling_symlink_to_dir (0.00s)
+    --- PASS: TestPackDirRejectsSpecialFiles/fifo (0.00s)
+=== RUN   TestPackDirLimits
+--- PASS: TestPackDirLimits (0.00s)
+=== RUN   FuzzDecodeRecord
+=== RUN   FuzzDecodeRecord/seed#0
+=== RUN   FuzzDecodeRecord/seed#1
+=== RUN   FuzzDecodeRecord/seed#2
+=== RUN   FuzzDecodeRecord/seed#3
+--- PASS: FuzzDecodeRecord (0.00s)
+    --- PASS: FuzzDecodeRecord/seed#0 (0.00s)
+    --- PASS: FuzzDecodeRecord/seed#1 (0.00s)
+    --- PASS: FuzzDecodeRecord/seed#2 (0.00s)
+    --- PASS: FuzzDecodeRecord/seed#3 (0.00s)
+=== RUN   FuzzReadDrive
+=== RUN   FuzzReadDrive/seed#0
+=== RUN   FuzzReadDrive/seed#1
+=== RUN   FuzzReadDrive/seed#2
+=== RUN   FuzzReadDrive/seed#3
+=== RUN   FuzzReadDrive/seed#4
+=== RUN   FuzzReadDrive/seed#5
+--- PASS: FuzzReadDrive (0.00s)
+    --- PASS: FuzzReadDrive/seed#0 (0.00s)
+    --- PASS: FuzzReadDrive/seed#1 (0.00s)
+    --- PASS: FuzzReadDrive/seed#2 (0.00s)
+    --- PASS: FuzzReadDrive/seed#3 (0.00s)
+    --- PASS: FuzzReadDrive/seed#4 (0.00s)
+    --- PASS: FuzzReadDrive/seed#5 (0.00s)
+=== RUN   FuzzValidateTar
+=== RUN   FuzzValidateTar/seed#0
+=== RUN   FuzzValidateTar/seed#1
+=== RUN   FuzzValidateTar/seed#2
+=== RUN   FuzzValidateTar/seed#3
+=== RUN   FuzzValidateTar/seed#4
+=== RUN   FuzzValidateTar/seed#5
+=== RUN   FuzzValidateTar/seed#6
+--- PASS: FuzzValidateTar (0.00s)
+    --- PASS: FuzzValidateTar/seed#0 (0.00s)
+    --- PASS: FuzzValidateTar/seed#1 (0.00s)
+    --- PASS: FuzzValidateTar/seed#2 (0.00s)
+    --- PASS: FuzzValidateTar/seed#3 (0.00s)
+    --- PASS: FuzzValidateTar/seed#4 (0.00s)
+    --- PASS: FuzzValidateTar/seed#5 (0.00s)
+    --- PASS: FuzzValidateTar/seed#6 (0.00s)
+=== RUN   Example_driveSizes
+--- PASS: Example_driveSizes (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/guestio	2.297s
+=== RUN   TestAdmissionNeverPastBound
+    admit_test.go:36: [rapid] OK, passed 100 tests (22.728737ms)
+--- PASS: TestAdmissionNeverPastBound (0.02s)
+=== RUN   TestAdmissionConcurrentHTTP
+    admit_test.go:116: [rapid] OK, passed 100 tests (437.837208ms)
+--- PASS: TestAdmissionConcurrentHTTP (0.44s)
+=== RUN   TestSlowHeadersAreCut
+--- PASS: TestSlowHeadersAreCut (0.30s)
+=== RUN   TestHungBodyIsCutAndNotActedOn
+--- PASS: TestHungBodyIsCutAndNotActedOn (0.60s)
+=== RUN   TestResetMidBodyIsNotActedOn
+--- PASS: TestResetMidBodyIsNotActedOn (0.21s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/httpapi	1.581s
+=== RUN   TestFaultyFailNext
+--- PASS: TestFaultyFailNext (0.00s)
+=== RUN   TestFaultyLoseResponse
+--- PASS: TestFaultyLoseResponse (0.00s)
+=== RUN   TestFaultyBeforeBarrier
+--- PASS: TestFaultyBeforeBarrier (0.00s)
+=== RUN   TestFaultyAfterBarrierWriteIsDurable
+--- PASS: TestFaultyAfterBarrierWriteIsDurable (0.00s)
+=== RUN   TestFaultyBarrierHonoursContext
+--- PASS: TestFaultyBarrierHonoursContext (0.02s)
+=== RUN   TestMemoryContract
+=== RUN   TestMemoryContract/ReadAfterWrite
+=== RUN   TestMemoryContract/NotFound
+=== RUN   TestMemoryContract/GetBound
+=== RUN   TestMemoryContract/StreamRoundTrip
+=== RUN   TestMemoryContract/InvalidArguments
+=== RUN   TestMemoryContract/CreateIfAbsentTwice
+=== RUN   TestMemoryContract/CreateIfAbsentOneWinner
+    objstoretest.go:271: [rapid] OK, passed 100 tests (5.750538ms)
+=== RUN   TestMemoryContract/ReplaceIfMatchOneWinner
+    objstoretest.go:314: [rapid] OK, passed 100 tests (5.271615ms)
+=== RUN   TestMemoryContract/ReplaceIfMatchStaleOrAbsent
+=== RUN   TestMemoryContract/ListPages
+    objstoretest.go:495: [rapid] OK, passed 100 tests (5.111303ms)
+=== RUN   TestMemoryContract/LostResponseOtherBodyWon
+=== RUN   TestMemoryContract/LostResponseOwnBodyWon
+=== RUN   TestMemoryContract/LostResponseReplace
+=== RUN   TestMemoryContract/SignedGet
+=== RUN   TestMemoryContract/SignedConditionalPut
+=== RUN   TestMemoryContract/SignedPutUnconditional
+=== RUN   TestMemoryContract/SignedURLBoundToKeyAndMethod
+=== RUN   TestMemoryContract/SignedURLNeedsSignedHeader
+=== RUN   TestMemoryContract/SignedURLExpires
+--- PASS: TestMemoryContract (2.56s)
+    --- PASS: TestMemoryContract/ReadAfterWrite (0.00s)
+    --- PASS: TestMemoryContract/NotFound (0.00s)
+    --- PASS: TestMemoryContract/GetBound (0.00s)
+    --- PASS: TestMemoryContract/StreamRoundTrip (0.03s)
+    --- PASS: TestMemoryContract/InvalidArguments (0.00s)
+    --- PASS: TestMemoryContract/CreateIfAbsentTwice (0.00s)
+    --- PASS: TestMemoryContract/CreateIfAbsentOneWinner (0.01s)
+    --- PASS: TestMemoryContract/ReplaceIfMatchOneWinner (0.01s)
+    --- PASS: TestMemoryContract/ReplaceIfMatchStaleOrAbsent (0.00s)
+    --- PASS: TestMemoryContract/ListPages (0.01s)
+    --- PASS: TestMemoryContract/LostResponseOtherBodyWon (0.00s)
+    --- PASS: TestMemoryContract/LostResponseOwnBodyWon (0.00s)
+    --- PASS: TestMemoryContract/LostResponseReplace (0.00s)
+    --- PASS: TestMemoryContract/SignedGet (0.00s)
+    --- PASS: TestMemoryContract/SignedConditionalPut (0.00s)
+    --- PASS: TestMemoryContract/SignedPutUnconditional (0.00s)
+    --- PASS: TestMemoryContract/SignedURLBoundToKeyAndMethod (0.00s)
+    --- PASS: TestMemoryContract/SignedURLNeedsSignedHeader (0.00s)
+    --- PASS: TestMemoryContract/SignedURLExpires (2.50s)
+=== RUN   TestMemoryRootsAreIsolated
+--- PASS: TestMemoryRootsAreIsolated (0.00s)
+=== RUN   TestMemorySignedExpiryUsesClock
+--- PASS: TestMemorySignedExpiryUsesClock (0.00s)
+=== RUN   TestMemoryPresignNeedsBaseURL
+--- PASS: TestMemoryPresignNeedsBaseURL (0.00s)
+=== RUN   TestS3Contract
+=== RUN   TestS3Contract/ReadAfterWrite
+=== RUN   TestS3Contract/NotFound
+=== RUN   TestS3Contract/GetBound
+=== RUN   TestS3Contract/StreamRoundTrip
+=== RUN   TestS3Contract/InvalidArguments
+=== RUN   TestS3Contract/CreateIfAbsentTwice
+=== RUN   TestS3Contract/CreateIfAbsentOneWinner
+    objstoretest.go:271: [rapid] OK, passed 100 tests (27.188286078s)
+=== RUN   TestS3Contract/ReplaceIfMatchOneWinner
+    objstoretest.go:314: [rapid] OK, passed 100 tests (12.201540682s)
+=== RUN   TestS3Contract/ReplaceIfMatchStaleOrAbsent
+=== RUN   TestS3Contract/ListPages
+    objstoretest.go:495: [rapid] OK, passed 100 tests (216.345836ms)
+=== RUN   TestS3Contract/LostResponseOtherBodyWon
+=== RUN   TestS3Contract/LostResponseOwnBodyWon
+=== RUN   TestS3Contract/LostResponseReplace
+=== RUN   TestS3Contract/SignedGet
+=== RUN   TestS3Contract/SignedConditionalPut
+=== RUN   TestS3Contract/SignedPutUnconditional
+=== RUN   TestS3Contract/SignedURLBoundToKeyAndMethod
+=== RUN   TestS3Contract/SignedURLNeedsSignedHeader
+=== RUN   TestS3Contract/SignedURLExpires
+--- PASS: TestS3Contract (42.85s)
+    --- PASS: TestS3Contract/ReadAfterWrite (0.06s)
+    --- PASS: TestS3Contract/NotFound (0.03s)
+    --- PASS: TestS3Contract/GetBound (0.02s)
+    --- PASS: TestS3Contract/StreamRoundTrip (0.07s)
+    --- PASS: TestS3Contract/InvalidArguments (0.00s)
+    --- PASS: TestS3Contract/CreateIfAbsentTwice (0.02s)
+    --- PASS: TestS3Contract/CreateIfAbsentOneWinner (27.21s)
+    --- PASS: TestS3Contract/ReplaceIfMatchOneWinner (12.23s)
+    --- PASS: TestS3Contract/ReplaceIfMatchStaleOrAbsent (0.03s)
+    --- PASS: TestS3Contract/ListPages (0.49s)
+    --- PASS: TestS3Contract/LostResponseOtherBodyWon (0.02s)
+    --- PASS: TestS3Contract/LostResponseOwnBodyWon (0.02s)
+    --- PASS: TestS3Contract/LostResponseReplace (0.03s)
+    --- PASS: TestS3Contract/SignedGet (0.02s)
+    --- PASS: TestS3Contract/SignedConditionalPut (0.02s)
+    --- PASS: TestS3Contract/SignedPutUnconditional (0.02s)
+    --- PASS: TestS3Contract/SignedURLBoundToKeyAndMethod (0.01s)
+    --- PASS: TestS3Contract/SignedURLNeedsSignedHeader (0.03s)
+    --- PASS: TestS3Contract/SignedURLExpires (2.52s)
+=== RUN   TestS3RetryRidesOut503s
+--- PASS: TestS3RetryRidesOut503s (0.76s)
+=== RUN   TestS3RetryStopsAtBound
+--- PASS: TestS3RetryStopsAtBound (0.20s)
+=== RUN   TestS3ObservedBehaviour
+    s3_test.go:320: three concurrent creates on one key took 1.009s
+--- PASS: TestS3ObservedBehaviour (1.07s)
+=== RUN   TestS3WriteSurvivesRestart
+    s3_test.go:346: FLAME_TEST_S3_RESTART!=1: skipping the SeaweedFS restart test (it restarts the shared container)
+--- SKIP: TestS3WriteSurvivesRestart (0.00s)
+=== RUN   TestS3PresignUsesAdvertisedEndpoint
+--- PASS: TestS3PresignUsesAdvertisedEndpoint (0.00s)
+=== RUN   TestS3ConfigValidation
+--- PASS: TestS3ConfigValidation (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/objstore	47.480s
+?   	github.com/nickstrad/flamethrower/internal/objstore/objstoretest	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/pgstore	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/pgstore/db	[no test files]
+=== RUN   TestOpenIsolatesSchemas
+--- PASS: TestOpenIsolatesSchemas (0.19s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest	0.194s
+?   	github.com/nickstrad/flamethrower/internal/preflight	[no test files]
+=== RUN   TestGet
+--- PASS: TestGet (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/secret	0.004s
+=== RUN   TestMetricsExposeTheSnapshot
+--- PASS: TestMetricsExposeTheSnapshot (0.00s)
+=== RUN   TestMetricsWhenTheStoreIsDown
+--- PASS: TestMetricsWhenTheStoreIsDown (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/telemetry	0.015s
+?   	github.com/nickstrad/flamethrower/internal/vmm	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/cgroup	[no test files]
+=== RUN   TestPrepareJailLayout
+--- PASS: TestPrepareJailLayout (0.00s)
+=== RUN   TestPrepareJailRejectsBadID
+--- PASS: TestPrepareJailRejectsBadID (0.00s)
+=== RUN   TestJailIDs
+--- PASS: TestJailIDs (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/vmm/firecracker	0.015s
+=== RUN   TestFirecrackerRunnerContract
+    firecracker_test.go:74: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestFirecrackerRunnerContract (0.00s)
+=== RUN   TestFirecrackerSDKRunnerContract
+    firecracker_test.go:82: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestFirecrackerSDKRunnerContract (0.00s)
+=== RUN   TestFirecrackerJailedRunnerContract
+    firecracker_test.go:142: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestFirecrackerJailedRunnerContract (0.00s)
+=== RUN   TestFirecrackerSDKJailedRunnerContract
+    firecracker_test.go:149: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestFirecrackerSDKJailedRunnerContract (0.00s)
+=== RUN   TestJailedLauncherChild
+    jail_test.go:41: child half of TestJailedVMMConfinedAndDiesWithLauncher
+--- SKIP: TestJailedLauncherChild (0.00s)
+=== RUN   TestJailedVMMConfinedAndDiesWithLauncher
+    jail_test.go:78: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestJailedVMMConfinedAndDiesWithLauncher (0.00s)
+=== RUN   TestJailedRunRemovesChroot
+    jail_test.go:207: set FLAME_TEST_KVM=1 to boot real microVMs
+--- SKIP: TestJailedRunRemovesChroot (0.00s)
+=== RUN   TestScriptedRunnerContract
+=== RUN   TestScriptedRunnerContract/success
+=== RUN   TestScriptedRunnerContract/empty_output
+=== RUN   TestScriptedRunnerContract/exit_nonzero
+=== RUN   TestScriptedRunnerContract/run_timeout
+=== RUN   TestScriptedRunnerContract/stop
+=== RUN   TestScriptedRunnerContract/guest_crash
+=== RUN   TestScriptedRunnerContract/output_too_large
+=== RUN   TestScriptedRunnerContract/children_left_running
+=== RUN   TestScriptedRunnerContract/isolation
+=== RUN   TestScriptedRunnerContract/log_cap
+--- PASS: TestScriptedRunnerContract (0.52s)
+    --- PASS: TestScriptedRunnerContract/success (0.04s)
+    --- PASS: TestScriptedRunnerContract/empty_output (0.02s)
+    --- PASS: TestScriptedRunnerContract/exit_nonzero (0.02s)
+    --- PASS: TestScriptedRunnerContract/run_timeout (0.21s)
+    --- PASS: TestScriptedRunnerContract/stop (0.10s)
+    --- PASS: TestScriptedRunnerContract/guest_crash (0.01s)
+    --- PASS: TestScriptedRunnerContract/output_too_large (0.03s)
+    --- PASS: TestScriptedRunnerContract/children_left_running (0.02s)
+    --- PASS: TestScriptedRunnerContract/isolation (0.03s)
+    --- PASS: TestScriptedRunnerContract/log_cap (0.03s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/vmm/runnertest	0.533s
+?   	github.com/nickstrad/flamethrower/internal/vmm/slots	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/spawn	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/vmmtest	[no test files]

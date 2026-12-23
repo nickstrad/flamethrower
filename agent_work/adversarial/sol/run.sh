@@ -19,7 +19,7 @@ cluster_run() {
 case "$case_id" in
  s7-pages-mutation) exec bash "$S/mutate237.sh" ;;
  s2-store) bash "$S/overlay237.sh" s2-store-object "$seed"; exec bash "$S/overlay237.sh" s2-store-cache "$seed" ;;
- s2-submit) bash "$S/overlay237.sh" s2-submit-control "$seed"; go build -o bin/sol-storetool "./$S/storetool"; exec python3 "$S/lane237.py" "$case_id" ;;
+ s2-submit) bash "$S/overlay237.sh" s2-submit-control "$seed"; go build -o bin/sol-storetool "./$S/storetool"; python3 "$S/lane237.py" "$case_id" | tee "$S/evidence/237/submit-window-final.log"; python3 "$S/verify-submit237.py"; exit ;;
  s3-repair|s7-gc|s3-backlog|s7-damage) go build -o bin/sol-storetool "./$S/storetool"; exec python3 "$S/lane237.py" "$case_id" ;;
  s2-decide|s3-expiry|s7-pages) exec bash "$S/overlay237.sh" "$case_id" "$seed" ;;
  s0-preflight) exec bash "$S/preflight.sh" "$seed" ;;
