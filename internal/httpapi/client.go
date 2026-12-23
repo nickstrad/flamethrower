@@ -147,7 +147,7 @@ func (c *Client) Heartbeat(ctx context.Context, req agent.HeartbeatReq) (agent.H
 		return agent.HeartbeatResp{}, err
 	}
 	return agent.HeartbeatResp{Accepted: out.Accepted, Stop: stop, Lease: time.Duration(out.LeaseMS) * time.Millisecond,
-		Draining: out.Draining}, nil
+		Draining: out.Draining, DrainIn: time.Duration(out.DrainMS) * time.Millisecond}, nil
 }
 
 func agentSigned(s SignedDTO) agent.SignedURL {

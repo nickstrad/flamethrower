@@ -515,7 +515,8 @@ func (s *Server) heartbeat(ctx context.Context, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := HeartbeatResponse{Accepted: ans.Accepted, Stop: []string{}, LeaseMS: ans.Lease.Milliseconds(), Draining: ans.Draining}
+	out := HeartbeatResponse{Accepted: ans.Accepted, Stop: []string{}, LeaseMS: ans.Lease.Milliseconds(), Draining: ans.Draining,
+		DrainMS: ans.DrainIn.Milliseconds()}
 	for _, a := range ans.Stop {
 		out.Stop = append(out.Stop, a.String())
 	}

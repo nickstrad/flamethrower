@@ -70,6 +70,7 @@ type Node struct {
 	lastAccepted time.Time
 	heartbeat    time.Duration
 	fenced       chan error
+	drainReq     chan time.Duration // flamed said DRAINING: the time left to the deadline
 	wg           sync.WaitGroup
 }
 
@@ -98,7 +99,7 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 	}
 	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
-		fenced: make(chan error, 1)}
+		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
 }
 
 // NodeID is this agent's identity.
@@ -254,14 +255,20 @@ func (n *Node) Run(ctx context.Context) error {
 	go func() { defer close(claimDone); n.claimLoop(claimCtx) }()
 
 	var runErr error
+	drainFor := n.cfg.DrainTimeout
 	select {
 	case <-ctx.Done():
 	case runErr = <-n.fenced:
+	case left := <-n.drainReq:
+		// `flame node drain`: the same path as SIGTERM, bounded by the deadline flamed
+		// set (PLAN.md section 2.4), then Release, Deregister and exit 0.
+		n.log.Info("drain requested by the control plane", "deadline_in", left.String())
+		drainFor = min(drainFor, left)
 	}
 	stopClaims()
 	<-claimDone
 	if runErr == nil {
-		n.drain()
+		n.drain(drainFor)
 		n.mu.Lock()
 		sid := n.session
 		n.mu.Unlock()
@@ -279,9 +286,9 @@ func (n *Node) Run(ctx context.Context) error {
 	return runErr
 }
 
-// drain lets running attempts finish until the drain timeout, then kills the rest and
-// hands them back with Release.
-func (n *Node) drain() {
+// drain lets running attempts finish for up to timeout, then kills the rest and hands
+// them back with Release.
+func (n *Node) drain(timeout time.Duration) {
 	n.mu.Lock()
 	n.draining = true
 	n.mu.Unlock()
@@ -290,7 +297,7 @@ func (n *Node) drain() {
 	select {
 	case <-done:
 		return
-	case <-time.After(n.cfg.DrainTimeout):
+	case <-time.After(timeout):
 	}
 	n.killAll(vmm.KilledShutdown)
 	<-done
@@ -381,8 +388,12 @@ func (n *Node) beat(ctx context.Context) {
 			delete(n.stopped, s.AttemptID)
 		}
 	}
-	if resp.Draining {
+	if resp.Draining && !n.draining {
 		n.draining = true
+		select {
+		case n.drainReq <- resp.DrainIn:
+		default:
+		}
 	}
 	for _, id := range resp.Stop {
 		if h, ok := n.attempts[id]; ok {

@@ -14,7 +14,9 @@
 # beat it, and the CLI printed the same; no VMM process left in any agent's cgroup, and no
 # attempt directory on any live node (the node left down keeps its directories until its
 # next start sweeps them; its VMMs must be gone); the no-VM node was granted nothing; the
-# copied-identity agent exited (node_busy) and did not loop. Prints VERDICT: PASS / FAIL.
+# copied-identity agent exited (node_busy) and did not loop; the drained a3 finished its
+# drain on its own (no signal): it exited 0 by the drain deadline, its node is LEFT, and
+# any attempt it still held was handed back (ABANDONED). Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -112,8 +114,23 @@ while read -r j n; do
   for _ in $(seq 1 900); do case "$(sql "select state from jobs where job_id='$j'")" in SUCCEEDED|FAILED|CANCELLED|"") break;; esac; sleep 0.2; done
 done < "$W/jobs"
 note "all terminal"
+
+echo "-- a3 finishes its drain without a signal"
+P3=$(pid_of a3)
+# The drain deadline is 60 s after the drain call (DrainGrace); allow the claim long-poll
+# and a heartbeat on top.
+for _ in $(seq 1 900); do kill -0 "$P3" 2>/dev/null || break; sleep 0.1; done
+if kill -0 "$P3" 2>/dev/null; then bad "drained a3 (pid $P3) still running $(( $(date +%s) - T0 ))s in: the drain never finished"; stop_proc a3
+else wait "$P3"; rc=$?; rm -f "$W/pids/a3"
+  [ $rc = 0 ] && note "a3 exited 0 on its own after the drain" || bad "drained a3 exited $rc"
+fi
+st=$(sql "select state from nodes where node_id='$N3'")
+[ "$st" = LEFT ] && note "a3's node is LEFT" || bad "a3's node is $st, want LEFT"
+n=$(sql "select count(*) from attempts where node_id='$N3' and state in ('LEASED','RUNNING')")
+[ "$n" = 0 ] || bad "a3 left $n attempts live"
+
 $FLAME node ls | sed 's/^/  /'
-for a in a2 a3 a4 a5; do stop_proc "$a"; done   # TERM: drain and deregister; a1 stays down
+for a in a2 a4 a5; do stop_proc "$a"; done   # TERM: drain and deregister; a1 stays down
 
 echo "-- oracle"
 n=$(sql "select count(*) from jobs where state not in ('SUCCEEDED','FAILED','CANCELLED')")
@@ -133,11 +150,12 @@ done < "$W/cancels"
 [ "$(sql "select state from jobs where job_id='$C_PEND'")" = CANCELLED ] || { echo "  FAIL the pending job was not CANCELLED"; FAIL=1; }
 left=$(cat /sys/fs/cgroup/flamethrower/agent-$RUNID-*/attempt-*/cgroup.procs 2>/dev/null | wc -l)
 [ "$left" = 0 ] && echo "  PASS no VMM process in any agent cgroup (a1, left down, included)" || { echo "  FAIL $left processes left"; FAIL=1; }
+DIRS_OK=1
 for a in a2 a3 a4 a5; do
   d=$(ls "$W/state/$a/attempts" 2>/dev/null | wc -l); c=$(ls -d /sys/fs/cgroup/flamethrower/agent-$RUNID-$a/attempt-* 2>/dev/null | wc -l)
-  [ "$d$c" = 00 ] || { echo "  FAIL $a left $d attempt dirs, $c cgroups"; FAIL=1; }
+  [ "$d$c" = 00 ] || { echo "  FAIL $a left $d attempt dirs, $c cgroups"; FAIL=1; DIRS_OK=0; }
 done
-echo "  PASS-check live nodes' attempt dirs and cgroups done; a1 (left down) holds $(ls "$W/state/a1/attempts" 2>/dev/null | wc -l) dirs for its next start to sweep"
+[ $DIRS_OK = 1 ] && echo "  PASS no attempt dirs or cgroups on the nodes that stopped cleanly; a1 (left down) holds $(ls "$W/state/a1/attempts" 2>/dev/null | wc -l) dirs for its next start to sweep"
 echo "-- grants per node:"; sql "select n.name, count(a.*), string_agg(distinct a.state, ',') from nodes n left join attempts a using (node_id) group by n.name order by n.name" | sed 's/^/  /'
 $FLAME debug audit || FAIL=1
 note "elapsed"
