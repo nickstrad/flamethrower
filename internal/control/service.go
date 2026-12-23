@@ -471,11 +471,18 @@ func (s *Service) readOutcome(ctx context.Context, a AttemptRow) (*domain.Outcom
 	return &o, nil
 }
 
-// verifyOutput checks the stored output.tar hashes to the outcome's digest (I13).
+// verifyOutput checks the stored output.tar hashes to the outcome's digest (I13). An
+// error wrapping domain.ErrValidation or domain.ErrNotFound means the output is wrong or
+// absent (outputBad); any other error means it could not be read right now and says
+// nothing about the outcome (section 2.3: an attempt is charged only after its outcome
+// was checked).
 func (s *Service) verifyOutput(ctx context.Context, a AttemptRow, o *domain.Outcome) error {
 	rc, info, err := s.obj.GetStream(ctx, domain.OutputKey(a.JobID, a.AttemptID).String())
+	if errors.Is(err, domain.ErrNotFound) {
+		return errf(domain.ErrNotFound, "output.tar is missing")
+	}
 	if err != nil {
-		return err
+		return errf(domain.ErrInfrastructure, "open output: %v", err)
 	}
 	defer rc.Close()
 	if info.Size != o.OutputLen || info.Size > s.cfg.MaxOutput {
@@ -491,6 +498,12 @@ func (s *Service) verifyOutput(ctx context.Context, a AttemptRow, o *domain.Outc
 	return nil
 }
 
+// outputBad reports whether a verifyOutput error proves the output is not a success's
+// (wrong size, wrong digest, or absent), as opposed to a fault reading it.
+func outputBad(err error) bool {
+	return errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrNotFound)
+}
+
 // settleLost is the loss path for one LOST attempt: read its outcome; success → Decide;
 // otherwise charge it and return the job to PENDING or decide failure.
 func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
@@ -498,7 +511,17 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 	if err != nil {
 		return err
 	}
-	if o != nil && o.Success() && s.verifyOutput(ctx, a, o) == nil {
+	verified := false
+	if o != nil && o.Success() {
+		verr := s.verifyOutput(ctx, a, o)
+		if verr != nil && !outputBad(verr) {
+			// The output could not be read: leave the attempt LOST and unsettled, and the
+			// next reaper tick checks again. Never charge on an unchecked outcome.
+			return verr
+		}
+		verified = verr == nil
+	}
+	if verified {
 		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: a.AttemptID, Outcome: o})
 		if err == nil && res.WinningAttempt != nil && *res.WinningAttempt == a.AttemptID {
 			s.countWin(a.AttemptID, res)
@@ -566,6 +589,9 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 	ans := CompleteAnswer{Recorded: true}
 	if o.Success() {
 		if err := s.verifyOutput(ctx, a, o); err != nil {
+			if !outputBad(err) {
+				return CompleteAnswer{}, err // retryable: the agent resends Complete
+			}
 			return CompleteAnswer{}, coded(domain.ErrValidation, "output_invalid", "%v", err)
 		}
 		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: aid, Outcome: o})
