@@ -47,7 +47,8 @@ $FLAME job submit --image demo:v1 --arch arm64 --input x="$W/orphan.bin" -- true
 for _ in $(seq 1 200); do [ "$(sql "select count(*) from jobs where state='RUNNING'")" = 2 ] && break; sleep 0.1; done
 note "$(sql "select count(*) from jobs where state='RUNNING'") jobs running, $(sql "select count(*) from jobs where state='PENDING'") pending: dropping the database"
 OLD_EPOCH=$(sql "select epoch_id from meta")
-read -r OLD_AID OLD_SID < <(sql "select attempt_id, session_id from attempts where state='RUNNING' limit 1")
+# Prefer a running attempt; any attempt of the old epoch is unknown after the rebuild.
+read -r OLD_AID OLD_SID < <(sql "select attempt_id, session_id from attempts order by (state='RUNNING') desc, attempt_id desc limit 1")
 
 echo "-- drop, migrate, rebuild, rebuild again (agents stay up)"
 stop_proc flamed

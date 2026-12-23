@@ -7,3 +7,6 @@
 /images/out/
 /.claude/
 **/testdata/rapid/
+/flame
+/flamed
+/flame-agent
