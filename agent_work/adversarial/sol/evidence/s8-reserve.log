@@ -1,0 +1,10 @@
+reserve PASS sdk measured byte thresholds 134213632 134221824 352317440 352325632 unit 4096 jail cleaned, second job correct
+signal owned PID 462665 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 462580 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-sdk-gau2_rv8 schema/prefix sol_227872a683cc
+fixture /tmp/flamethrower-sol-reserve-sdk-gau2_rv8 schema/prefix sol_227872a683cc
+reserve PASS config-file measured byte thresholds 134213632 134221824 352317440 352325632 unit 4096 jail cleaned, second job correct
+signal owned PID 463277 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 463242 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-config-file-yvt3hw86 schema/prefix sol_e1644e778e16
+fixture /tmp/flamethrower-sol-reserve-config-file-yvt3hw86 schema/prefix sol_e1644e778e16

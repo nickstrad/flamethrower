@@ -1,0 +1,340 @@
+[
+  {
+    "launcher": "sdk",
+    "allocation_unit": 4096,
+    "reserve": 134217728,
+    "below_reserve": 134213632,
+    "above_reserve": 134221824,
+    "job_disk_mib": 208,
+    "below_job_threshold": 352317440,
+    "above_job_threshold": 352325632,
+    "low_free_reports": [
+      {
+        "method": "POST",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/heartbeats",
+        "status": 200,
+        "persisted_at": 8665348.3392958,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": 1
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/051d0490b45e4b7dbf0fc3cc60e8f71a",
+        "status": 200,
+        "persisted_at": 8665348.575840909,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/b763693b7b0d421d94ad8274a7e42dfd",
+        "status": 200,
+        "persisted_at": 8665348.84455614,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      }
+    ],
+    "above_free_reports": [
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/20582ce1acf04b5d9dc7d76f1033ede6",
+        "status": 200,
+        "persisted_at": 8665350.459114905,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/c85d48e77121444f85553860efe55fcc",
+        "status": 200,
+        "persisted_at": 8665350.733878624,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/ccd0597c528b426c8076604790d8d740",
+        "status": 200,
+        "persisted_at": 8665351.136267724,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      }
+    ],
+    "post_threshold_reports": [
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/27ed91f92cb9478a80e85ec87ac23c0d",
+        "status": 200,
+        "persisted_at": 8665353.676509153,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 208
+        },
+        "seq": null
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/heartbeats",
+        "status": 200,
+        "persisted_at": 8665354.44556866,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 109
+        },
+        "seq": 4
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/70fd6370f18c4621b1da817bbd71b284",
+        "status": 200,
+        "persisted_at": 8665355.706119446,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 101
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/claims/fb00b3dd5201415e923b4efb84f52a02",
+        "status": 200,
+        "persisted_at": 8665355.98098954,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 405
+        },
+        "seq": null
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/heartbeats",
+        "status": 200,
+        "persisted_at": 8665356.46588664,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 295
+        },
+        "seq": 5
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/c217fc752f2a4f1c90dc8b70e2778028/heartbeats",
+        "status": 200,
+        "persisted_at": 8665358.484552354,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 295
+        },
+        "seq": 6
+      }
+    ],
+    "second_vmm": 463051,
+    "confinement": {
+      "Uid": "64000\t64000\t64000\t64000",
+      "CapEff": "0000000000000000",
+      "NoNewPrivs": "1",
+      "Seccomp": "2"
+    },
+    "cgroup_empty": true,
+    "attempt_dirs_empty": true
+  },
+  {
+    "launcher": "config-file",
+    "allocation_unit": 4096,
+    "reserve": 134217728,
+    "below_reserve": 134213632,
+    "above_reserve": 134221824,
+    "job_disk_mib": 208,
+    "below_job_threshold": 352317440,
+    "above_job_threshold": 352325632,
+    "low_free_reports": [
+      {
+        "method": "POST",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/heartbeats",
+        "status": 200,
+        "persisted_at": 8665364.17159845,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": 1
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/c03822faf5d142f5b6fe1c606533093a",
+        "status": 200,
+        "persisted_at": 8665364.319192126,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/8b78ddbce4ce4cb98252aa6826412123",
+        "status": 200,
+        "persisted_at": 8665364.585025007,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      }
+    ],
+    "above_free_reports": [
+      {
+        "method": "POST",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/heartbeats",
+        "status": 200,
+        "persisted_at": 8665366.182405023,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": 2
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/537cba2089ab49a6a4c4be18586b9212",
+        "status": 200,
+        "persisted_at": 8665366.44535557,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/ad82a4e97d514b4a8991414c8945de38",
+        "status": 200,
+        "persisted_at": 8665366.707366696,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 0
+        },
+        "seq": null
+      }
+    ],
+    "post_threshold_reports": [
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/0a245100649040f380457f54e07df1a9",
+        "status": 200,
+        "persisted_at": 8665369.39701442,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 208
+        },
+        "seq": null
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/heartbeats",
+        "status": 200,
+        "persisted_at": 8665370.223875148,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 0
+        },
+        "seq": 4
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/ee7dc2d67e9544c1b57bca44f8f98d5e",
+        "status": 200,
+        "persisted_at": 8665371.425439406,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 101
+        },
+        "seq": null
+      },
+      {
+        "method": "PUT",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/claims/9681fce390544248bdba989e078a3f66",
+        "status": 200,
+        "persisted_at": 8665371.701627346,
+        "free": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 405
+        },
+        "seq": null
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/heartbeats",
+        "status": 200,
+        "persisted_at": 8665372.250966659,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 295
+        },
+        "seq": 5
+      },
+      {
+        "method": "POST",
+        "path": "/v1/sessions/077b9945a827409aa6810fa6037e499f/heartbeats",
+        "status": 200,
+        "persisted_at": 8665374.270891206,
+        "free": {
+          "vcpus": 0,
+          "mem_mib": 256,
+          "disk_mib": 295
+        },
+        "seq": 6
+      }
+    ],
+    "second_vmm": 463658,
+    "confinement": {
+      "Uid": "64000\t64000\t64000\t64000",
+      "CapEff": "0000000000000000",
+      "NoNewPrivs": "1",
+      "Seccomp": "2"
+    },
+    "cgroup_empty": true,
+    "attempt_dirs_empty": true
+  }
+]

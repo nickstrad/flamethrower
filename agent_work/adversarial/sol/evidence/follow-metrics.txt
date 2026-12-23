@@ -1,0 +1,44 @@
+# HELP flame_attempts_running Live (leased or running) attempts
+# TYPE flame_attempts_running gauge
+flame_attempts_running 0
+# HELP flame_completions_total Attempt ends by outcome reason since flamed started
+# TYPE flame_completions_total counter
+flame_completions_total{reason="blob_corrupt"} 0
+flame_completions_total{reason="collect_timeout"} 0
+flame_completions_total{reason="exit_nonzero"} 0
+flame_completions_total{reason="guest_crashed"} 0
+flame_completions_total{reason="lost"} 1
+flame_completions_total{reason="ok"} 2
+flame_completions_total{reason="other"} 0
+flame_completions_total{reason="output_invalid"} 0
+flame_completions_total{reason="output_too_large"} 0
+flame_completions_total{reason="run_timeout"} 0
+flame_completions_total{reason="stage_timeout"} 0
+# HELP flame_jobs Jobs by state
+# TYPE flame_jobs gauge
+flame_jobs{state="ADMITTING"} 0
+flame_jobs{state="CANCELLED"} 0
+flame_jobs{state="FAILED"} 0
+flame_jobs{state="FINALIZING"} 0
+flame_jobs{state="PENDING"} 0
+flame_jobs{state="RUNNING"} 0
+flame_jobs{state="SUCCEEDED"} 2
+# HELP flame_nodes Nodes by state and architecture
+# TYPE flame_nodes gauge
+flame_nodes{arch="amd64",state="ACTIVE"} 1
+flame_nodes{arch="amd64",state="LOST"} 1
+# HELP flame_queue_age_seconds Seconds since the oldest PENDING job was accepted
+# TYPE flame_queue_age_seconds gauge
+flame_queue_age_seconds 0
+# HELP flame_queue_depth PENDING jobs
+# TYPE flame_queue_depth gauge
+flame_queue_depth 0
+# HELP flame_reaper_errors_total Reaper passes that returned an error
+# TYPE flame_reaper_errors_total counter
+flame_reaper_errors_total 0
+# HELP flame_reaper_ticks_total Reaper passes since flamed started
+# TYPE flame_reaper_ticks_total counter
+flame_reaper_ticks_total 32
+# HELP flame_snapshot_up 1 when the last read of the control plane's state succeeded
+# TYPE flame_snapshot_up gauge
+flame_snapshot_up 1

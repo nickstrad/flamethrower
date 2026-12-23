@@ -65,7 +65,7 @@ func TestSolDrive(t *testing.T) {
 				t.Fatalf("independent payload digest mismatch actual=%x expected=%x", sha256.Sum256(payload), sha256.Sum256(want.Bytes()))
 			}
 			end := g.BlockSize + int(rec.PayloadLen)
-			for _, cut := range []int{g.BlockSize - 1, g.BlockSize, g.BlockSize + 1, g.BlockSize + 512 - 1, g.BlockSize + 512, g.BlockSize + 512 + 1, end - 1, end, end + 1} {
+			for _, cut := range []int{g.BlockSize - 1, g.BlockSize, g.BlockSize + 1, g.BlockSize + 512 - 1, g.BlockSize + 512, g.BlockSize + 512 + 1, g.BlockSize + 1023, g.BlockSize + 1024, g.BlockSize + 1025, g.BlockSize + 2047, g.BlockSize + 2048, g.BlockSize + 2049, end - 1, end, end + 1} {
 				_, _, err := g.ReadDrive(bytes.NewReader(all[:cut]), int64(cut), id, lim)
 				if cut < end && err == nil {
 					t.Fatalf("short %d/%d accepted", cut, end)

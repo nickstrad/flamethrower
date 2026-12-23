@@ -1,8 +1,14 @@
 === RUN   TestSolHandoff
-    adv_sol_test.go:29: heartbeat fenced/superseded
-    adv_sol_test.go:29: claim replay fenced/superseded
-    adv_sol_test.go:29: release fenced/superseded
-    adv_sol_test.go:36: old=01a2a19aa34a76beaed3ce56f046621b current=01a2a19aa3cb765b9affb5087f4d4a57 grants=[{AttemptID:01a2a19aa34a76beaed3ce56f046621b JobID:01a2a19aa2b67aaabca5bb2a05aecf80 Ordinal:1 NodeID:58ed479d5f204bfbad8c0e04251b4c15 SessionID:1eb82cdd6e77454fb0a23c3f2386ff84 ClaimID:cbcb9f7f529348069018dde533855aaf State:LOST VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:false Settled:true ExitCode:<nil> Reason:superseded} {AttemptID:01a2a19aa3cb765b9affb5087f4d4a57 JobID:01a2a19aa2b67aaabca5bb2a05aecf80 Ordinal:2 NodeID:58ed479d5f204bfbad8c0e04251b4c15 SessionID:ba880b8b7b7944c887ec8ada5ff80eed ClaimID:515c77610250494c90ed30367f3a1b91 State:RUNNING VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:true Settled:false ExitCode:<nil> Reason:}] live totals={VCPUs:1 MemMiB:256 DiskMiB:208}
---- PASS: TestSolHandoff (1.26s)
+    adv_sol_test.go:82: heartbeat fenced/superseded
+    adv_sol_test.go:82: claim replay fenced/superseded
+    adv_sol_test.go:82: release fenced/superseded
+    adv_sol_test.go:108: old=01a2a1a91ae372d59f3e3ab77c53cfe2 current=01a2a1a91b187b049dc0447e5be9a574 grants=[{AttemptID:01a2a1a91ae372d59f3e3ab77c53cfe2 JobID:01a2a1a91ab47b3a8b7d17ff7b055bd9 Ordinal:1 NodeID:ffd9b4f6460243e79881954eeb6c4f3c SessionID:6059c7ee0a8b43ccaaf5d246a3758958 ClaimID:1404ac2b083f4f0695b1676f1f9ed052 State:LOST VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:false Settled:true ExitCode:<nil> Reason:superseded} {AttemptID:01a2a1a91b187b049dc0447e5be9a574 JobID:01a2a1a91ab47b3a8b7d17ff7b055bd9 Ordinal:2 NodeID:ffd9b4f6460243e79881954eeb6c4f3c SessionID:c853aff0488f43eabbdad922175edbc8 ClaimID:7cd59c82638942cca95dfa189b8678ae State:RUNNING VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:true Settled:false ExitCode:<nil> Reason:}] live totals={VCPUs:1 MemMiB:256 DiskMiB:208}
+--- PASS: TestSolHandoff (0.31s)
+=== RUN   TestDrainVersusClaimFamily
+    membership_family_int_test.go:504: [rapid] OK, passed 20 tests (4.074335155s)
+--- PASS: TestDrainVersusClaimFamily (4.07s)
+=== RUN   TestRegisterDuplicateReorderFamily
+    membership_family_int_test.go:811: [rapid] OK, passed 20 tests (5.041105549s)
+--- PASS: TestRegisterDuplicateReorderFamily (5.04s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/control	1.291s
+ok  	github.com/nickstrad/flamethrower/internal/control	9.452s

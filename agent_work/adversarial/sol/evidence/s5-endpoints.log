@@ -1,0 +1,4 @@
+advertised endpoint outage PASS; heartbeat 0 -> 2 deadline stable 2026-12-23T06:48:26.810983Z restored and fresh outputs correct
+signal owned PID 454121 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 454032 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-endpoints-j8cc1gm4 schema/prefix sol_ea550791b8e9

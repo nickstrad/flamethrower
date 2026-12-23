@@ -83,4 +83,6 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 
 ## Sol campaign checkpoint
 
-Base e8d35f8. In progress in the isolated clone `/root/Software/flamethrower-adv-sol`, branch `sol/adversarial`. Tests and findings: `agent_work/adversarial/`. Private dependencies: Compose project `flamethrower-adv-sol`, ports 35432/38333. Resume with `bash agent_work/adversarial/sol/run.sh <case> 731`; case implementation status in FINDINGS-sol.md. No product repair authorized.
+Sol's isolated lane clone `/root/Software/flamethrower-adv-sol`, branch `sol/adversarial`, is based on e8d35f8. All 13 named cases have first-pass execution. One major verified slice 4 cleanup-oracle break (SOL-1), one slice 5 diagnostic lead; see `agent_work/adversarial/FINDINGS-sol.md`. No product files changed. Private Compose project: `flamethrower-adv-sol`, ports 35432/38333.
+
+Next: final replay with `bash agent_work/adversarial/sol/run-all.sh 731`, independent review of the lane artifacts, then push, external report and DONE. Replay distinguishes the expected SOL-1 exit 1 from unexpected errors. Every process is owned by a recorded PID and private scratch; cluster drivers print immutable source hashes and test HEAD. No background product process is needed for resume; fixtures start their own binaries. Named Opus and Pi runs were already independently complete before this campaign.

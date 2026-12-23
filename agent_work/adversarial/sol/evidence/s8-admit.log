@@ -1,0 +1,4 @@
+admission PASS 2/3 initial, 0/3 before refill, 1/3 after, refused IDs absent, retry accepted, established output correct
+signal owned PID 460461 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 460447 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-admit-8g_xwh0q schema/prefix sol_548a06504080

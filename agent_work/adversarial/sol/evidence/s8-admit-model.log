@@ -1,0 +1,8 @@
+=== RUN   TestAdmissionNeverPastBound
+    admit_test.go:36: [rapid] OK, passed 20 tests (4.204105ms)
+--- PASS: TestAdmissionNeverPastBound (0.00s)
+=== RUN   TestAdmissionConcurrentHTTP
+    admit_test.go:116: [rapid] OK, passed 20 tests (157.646739ms)
+--- PASS: TestAdmissionConcurrentHTTP (0.16s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/httpapi	0.182s

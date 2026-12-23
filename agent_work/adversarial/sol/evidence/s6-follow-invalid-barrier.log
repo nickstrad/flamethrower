@@ -1,0 +1,11 @@
+signal owned PID 454707 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 454700 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 454681 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-follow-rp2mc4fm schema/prefix sol_2a8474e3ac08
+Traceback (most recent call last):
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/cluster.py", line 270, in <module>
+    {'s4-left-down':left_down,'s5-placement':placement,'s5-endpoints':endpoints,'s6-follow':follow}[case]()
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/cluster.py", line 232, in follow
+    assert held==before,'unexpected follower advance across held reply (inspect upload order)'
+           ^^^^^^^^^^^^
+AssertionError: unexpected follower advance across held reply (inspect upload order)

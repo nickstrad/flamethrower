@@ -1,0 +1,5 @@
+signal owned PID 461467 9 cwd /root/Software/flamethrower-adv-sol
+follow PASS console == published == follower 189 retry prefixes isolated 01a2a1a39f16738c813356d6232713a0 01a2a1a3d11e717283f38588ae048c4c
+signal owned PID 461965 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 461391 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-follow-nffe3obz schema/prefix sol_3c042b0cfc30

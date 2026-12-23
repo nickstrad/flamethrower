@@ -7,7 +7,6 @@ package control_test
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"github.com/nickstrad/flamethrower/internal/control"
 	"github.com/nickstrad/flamethrower/internal/domain"
@@ -220,7 +219,6 @@ func TestSolCancel(t *testing.T) {
 				if ar.Live() {
 					t.Fatal("reservation held after stop")
 				}
-				_, _, _ = complete, errors.Is, time.Second
 				t.Logf("old=%s replacement=%s order=%s state=%s result=%s", old, replacement, order, res.State, raw)
 			})
 		}

@@ -1,0 +1,106 @@
+// Story: a durable segment whose acknowledgement is lost remains the same numbered prefix.
+// What these tests prove: exact bytes and contiguous keys survive one lost S3 write reply.
+// How they probe: real SeaweedFS through Faulty, a post-persistence barrier, then 412 and reread.
+// What they do not prove: VMM lifetime or outcome publication (the real follower fixture does).
+package agent
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/objstore"
+	"os"
+	"testing"
+	"time"
+)
+
+func TestSolLogPrefixDurable(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	st, err := objstore.NewS3(ctx, objstore.S3Config{Endpoint: os.Getenv("FLAME_TEST_S3_ENDPOINT"), Bucket: os.Getenv("FLAME_TEST_S3_BUCKET"), Prefix: "sol-log-" + domain.NewSessionID().String(), AccessKey: os.Getenv("FLAME_TEST_S3_ACCESS_KEY"), SecretKey: os.Getenv("FLAME_TEST_S3_SECRET_KEY")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsureBucket(ctx); err != nil {
+		t.Fatal(err)
+	}
+	fault := objstore.NewFaulty(st)
+	for _, n := range []int{94, 95, 96} {
+		input := make([]byte, n)
+		for i := range input {
+			input[i] = byte(i*41 + n)
+		}
+		s, err := NewLogSpool(t.TempDir(), 95, 32)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Write(input); err != nil {
+			t.Fatal(err)
+		}
+		k, err := s.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		job, attempt := domain.NewJobID(), domain.NewAttemptID()
+		var got []byte
+		for seq := 1; seq <= k; seq++ {
+			key, _ := domain.LogSegmentKey(job, attempt, seq)
+			body, err := os.ReadFile(s.SegmentPath(seq))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if seq == 1 {
+				bar := fault.Hold(objstore.OpCreateIfAbsent, objstore.After, objstore.KeyIs(key.String()))
+				fault.LoseResponses(objstore.OpCreateIfAbsent, objstore.KeyIs(key.String()), 1)
+				done := make(chan error, 1)
+				go func() { done <- fault.CreateIfAbsent(ctx, key.String(), body) }()
+				if err := bar.WaitArrived(ctx, 1); err != nil {
+					bar.Release()
+					t.Fatal("missed persistence barrier", err)
+				}
+				persisted, _, err := st.Get(ctx, key.String(), 1024)
+				if err != nil || !bytes.Equal(persisted, body) {
+					bar.Release()
+					t.Fatal("not durable before reply", err)
+				}
+				bar.Release()
+				if err := <-done; !errors.Is(err, objstore.ErrLostResponse) {
+					t.Fatal("lost ack", err)
+				}
+				if err := fault.CreateIfAbsent(ctx, key.String(), body); !errors.Is(err, objstore.ErrExists) {
+					t.Fatal("retry expected exists", err)
+				}
+			} else if err := fault.CreateIfAbsent(ctx, key.String(), body); err != nil {
+				t.Fatal(err)
+			}
+			persisted, _, err := st.Get(ctx, key.String(), 1024)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, persisted...)
+		}
+		if !bytes.Equal(got, input[:min(95, n)]) {
+			t.Fatal("persisted bytes are not exact capped input")
+		}
+		recorded, dropped, segs := s.Stats()
+		if recorded != int64(min(95, n)) || dropped != int64(max(0, n-95)) || segs != k {
+			t.Fatal(recorded, dropped, segs)
+		}
+		t.Logf("length=%d captured=%d recorded=%d dropped=%d segments=%d retry bytes identical", n, len(input), recorded, dropped, k)
+		items, _, err := st.List(ctx, domain.AttemptPrefix(job, attempt), "", 100)
+		if err != nil || len(items) != k {
+			t.Fatal("segment count", len(items), err)
+		}
+		for i, item := range items {
+			want, _ := domain.LogSegmentKey(job, attempt, i+1)
+			if item.Key != want.String() {
+				t.Fatal("noncontiguous keys", fmt.Sprint(items))
+			}
+			if err := st.Delete(ctx, item.Key); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fixed output/classification fixtures and exact-PID launcher death, both launchers."""
 import os,sys,json,subprocess,tempfile,pathlib,fcntl,time,signal,shutil
+import host_runs
 root=pathlib.Path.cwd(); evidence=root/'agent_work/adversarial/sol/evidence'
 lock=open('/run/lock/flamethrower-gate.lock','w');fcntl.flock(lock,fcntl.LOCK_EX)
 w=pathlib.Path(tempfile.mkdtemp(prefix='flamethrower-sol-local-'));env=dict(os.environ,TMPDIR=str(w))
@@ -44,7 +45,7 @@ for launcher in ['sdk','config-file']:
   drive=list(w.glob('flamethrower-run-local-*/attempt/output.drive'))
   assert drive and drive[-1].read_bytes()[:4096]==b'\0'*4096,'missed pre-record barrier'
  print(launcher,'signal exact launcher',p.pid,'children',[(n,str(c)) for n,c in owned],flush=True)
- os.kill(int((w/f'{launcher}.pid').read_text()),signal.SIGKILL);p.communicate(timeout=5)
+ unrelated=host_runs.snapshot();os.kill(int((w/f'{launcher}.pid').read_text()),signal.SIGKILL);p.communicate(timeout=5);host_runs.verify(unrelated)
  deadline=time.monotonic()+5
  while time.monotonic()<deadline and any((c/'cgroup.procs').read_text().strip() for _,c in owned):time.sleep(.05)
  assert all(not(c/'cgroup.procs').read_text().strip() for _,c in owned),'cgroup not empty'

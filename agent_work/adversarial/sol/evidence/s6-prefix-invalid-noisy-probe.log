@@ -1,0 +1,70 @@
+=== RUN   TestSolLogPrefix
+=== RUN   TestSolLogPrefix/attempt0/length0
+=== RUN   TestSolLogPrefix/attempt0/length1
+=== RUN   TestSolLogPrefix/attempt0/length30
+=== RUN   TestSolLogPrefix/attempt0/length31
+=== RUN   TestSolLogPrefix/attempt0/length32
+=== RUN   TestSolLogPrefix/attempt0/length63
+=== RUN   TestSolLogPrefix/attempt0/length64
+=== RUN   TestSolLogPrefix/attempt0/length65
+=== RUN   TestSolLogPrefix/attempt0/length94
+=== RUN   TestSolLogPrefix/attempt0/length95
+=== RUN   TestSolLogPrefix/attempt0/length96
+=== RUN   TestSolLogPrefix/attempt1/length0
+=== RUN   TestSolLogPrefix/attempt1/length1
+=== RUN   TestSolLogPrefix/attempt1/length30
+=== RUN   TestSolLogPrefix/attempt1/length31
+=== RUN   TestSolLogPrefix/attempt1/length32
+=== RUN   TestSolLogPrefix/attempt1/length63
+=== RUN   TestSolLogPrefix/attempt1/length64
+=== RUN   TestSolLogPrefix/attempt1/length65
+=== RUN   TestSolLogPrefix/attempt1/length94
+=== RUN   TestSolLogPrefix/attempt1/length95
+=== RUN   TestSolLogPrefix/attempt1/length96
+--- PASS: TestSolLogPrefix (0.03s)
+    --- PASS: TestSolLogPrefix/attempt0/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length63 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length64 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length65 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length95 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length96 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length63 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length64 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length65 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length95 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length96 (0.00s)
+=== RUN   TestSolLogPrefixDurable
+    adv_sol_upload_test.go:31: length=94 captured=94 recorded=94 dropped=0 segments=3 retry bytes identical
+    adv_sol_upload_test.go:31: length=95 captured=95 recorded=95 dropped=0 segments=3 retry bytes identical
+    adv_sol_upload_test.go:31: length=96 captured=96 recorded=95 dropped=1 segments=3 retry bytes identical
+--- PASS: TestSolLogPrefixDurable (0.14s)
+=== RUN   TestLogSpoolPropertySegmentsArePrefixOfConsole
+    logcap_test.go:41: [rapid] OK, passed 20 tests (62.746548ms)
+--- PASS: TestLogSpoolPropertySegmentsArePrefixOfConsole (0.07s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	0.252s
+driver sha256 78274fc7a140ebfc1a5ff82e2b1dee4f7857f227bcfddd3194bc8ea266020d74 test HEAD 2a15466cbdde52eed55783ddce45297f807bce43
+signal owned PID 477959 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 477880 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-logcaps-ajfj2i9b schema/prefix sol_28717be0518c
+Traceback (most recent call last):
+  File "/tmp/flamethrower-sol-capture.ib4zSt/cluster.py", line 481, in <module>
+    {'s4-left-down':left_down,'s5-placement':placement,'s5-endpoints':endpoints,'s6-follow':follow,'s8-admit':admit,'s8-reserve':reserve,'s6-caps':caps,'s4-cancel-cli':cancel_cli}[case]()
+  File "/tmp/flamethrower-sol-capture.ib4zSt/cluster.py", line 360, in caps
+    c.success(j,150);job=c.job(j);aid=job['winner'];captured=(raw/(aid+'.raw')).read_bytes()
+    ^^^^^^^^^^^^^^^^
+  File "/tmp/flamethrower-sol-capture.ib4zSt/cluster.py", line 56, in success
+    assert job['state']=='SUCCEEDED',job
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: {'job_id': '00a909d2e89e4e96bb38515d6d257621', 'state': 'CANCELLED', 'accepted_at': '2026-12-23T06:48:29.740552Z', 'charged': 0, 'dispatched': 1, 'executions': 1, 'max_attempts': 3, 'reason': 'cancelled', 'spec': {'version': 1, 'job_id': '00a909d2e89e4e96bb38515d6d257621', 'request_sha256': '73954006d0ed3d2cd62fcae75540355db9104e21aaa8cd944065386b5c988045', 'accepted_at': '2026-12-23T06:48:29.740552Z', 'image': {'version': 1, 'name': 'sol', 'tag': 'x86', 'init_contract': 1, 'archs': {'amd64': {'kernel': 'sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2', 'rootfs': 'sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039', 'boot_args': 'console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1'}}}, 'command': ['sh', '-c', 'head -c -266 /dev/zero'], 'env': {}, 'inputs': None, 'resources': {'vcpus': 1, 'mem_mib': 256, 'scratch_mib': 128, 'output_mib': 64, 'log_mib': 1}, 'timeout_s': 120, 'max_attempts': 3, 'arch': 'any', 'archs': ['amd64'], 'requires': ['firecracker']}, 'result': {'version': 1, 'job_id': '00a909d2e89e4e96bb38515d6d257621', 'state': 'CANCELLED', 'reason': 'cancelled', 'charged_attempts': 0, 'executions': 1, 'dispatches': 1, 'decided_at': '2026-12-23T06:49:42.102055Z', 'epoch': '01a2a1a885837782850aaccda5f8fb55'}, 'attempts': [{'attempt_id': '01a2a1a8960c77dabcdc9fca4d7e012e', 'ordinal': 1, 'node_id': 'd64174402d6c499e891a23be78de2878', 'session_id': '445761d7822e49dfbd5239ccbc0eb991', 'state': 'RUNNING', 'granted_at': '2026-12-23T06:48:29.954775Z', 'lease_expires_at': '2026-12-23T06:49:52.094799Z', 'deadline_at': '2026-12-23T06:54:29.954775Z', 'stop_requested': True, 'settled': False}]}
