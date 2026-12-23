@@ -307,7 +307,6 @@ func (a *auditor) checkJob(ctx context.Context, row control.JobRow, hasSpec, has
 	return p
 }
 
-
 // bucketLsCmd prints the object keys under a prefix with their sizes (harness view).
 func bucketLsCmd(env *Env) *cobra.Command {
 	return &cobra.Command{Use: "bucket-ls [PREFIX]", Args: cobra.MaximumNArgs(1),
