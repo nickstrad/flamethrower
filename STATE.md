@@ -47,16 +47,16 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
 ## In progress
 
 - Fable's strengthening plan, steps 2-6 (`/root/runs/flamethrower-2026-12-22/dst-tla-analysis.md`
-  section 5), on branch `opus/strengthen`, waiting for Fable's review (not merged). Built:
-  fault and crash draws inside the control-plane model property
-  (`TestModelControlPlane_Disruptions`); an injected agent clock and the agent property
-  (`internal/agentprop`); model coverage as a verdict (gate prints `MODEL COVERAGE`);
-  demo oracles audited against PLAN.md with negative legs
-  ([docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md),
-  `agent_work/scripts/gate-selftest.sh`); the model drift guard (`TestModelDriftGuard`).
-  Report: `/root/runs/flamethrower-2026-12-22/strengthen-report.md`. Mutation evidence:
-  `agent_work/scripts/model-mutations.sh`. The full gate passes at 050fde2; demos s0–s8
-  pass on x86 at 112c7cd, and s5 is PENDING (arm64). Nothing is running.
+  section 5), on branch `opus/strengthen`: **reviewed by Fable on 2026-12-23, findings,
+  not merged.** Review report: `/root/runs/flamethrower-2026-12-22/strengthen-review-report.md`;
+  work log `agent_work/worklog/2026-12-23-strengthen-review-fable.md`. Steps 2, 4, 5 and 6
+  were verified (gate `PASS` at bb4f9b1, mutations rerun, a thin run rejected, planted
+  drift reported, a weakened audit failed demo-s2). Step 3 has two findings: the agent
+  property has no coverage verdict and missed a reverted a2 fix in 2 of 5 runs, and the
+  agent's stage and collect budgets are still on the wall clock. Owed: one repair round by
+  a fresh Opus agent on `opus/strengthen`, then Fable's confirm review and the merge.
+  Build report: `/root/runs/flamethrower-2026-12-22/strengthen-report.md`. Nothing is
+  running.
 
 ## Next, in order
 

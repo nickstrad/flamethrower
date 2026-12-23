@@ -63,3 +63,14 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   draws about 30 steps and the rest are no-ops). Default 6 cases (`caseBudget`), about
   25 to 45 s; `-rapid.checks=N` runs all N (40 took 4 m 45 s on vm-1). Set `FLAME_AGENTPROP_LOG=1` to see the agent's
   and flamed's logs on stderr.
+- *At the default budget the self-fence oracle bites about half the time* (Fable's
+  review, 2026-12-23, bb4f9b1). With a2 reverted (`selfFenceWatch` never kills) the
+  property failed at seed 3794402890476853612 and in 2 of 4 unseeded runs, and passed the
+  other 2. Only a hang stall held past `SelfFence` while a VM runs reaches the oracle, and
+  the passing runs counted `stall:past-self-fence` twice against four times in the
+  failing ones. The statistics are printed but are not a verdict, so a gate run cannot
+  tell which kind it was. Until the property has a coverage verdict, do not read one green
+  run as evidence about self-fencing; `drain (finding 3)` was caught on the first run.
+- *Stage and collect budgets are still wall-clock* (`context.WithTimeout` at
+  `internal/agent/node.go` in `runGrant`), so no case can reach `stage_timeout` or
+  `collect_timeout`; `check-imports.sh` does not look at `context.WithTimeout`.

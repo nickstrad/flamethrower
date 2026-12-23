@@ -59,6 +59,10 @@ for name in "$@"; do
   spec-lost-reply)  # Submit reads a 412 on spec.json as a conflict without reading the stored spec
     plant internal/control/service.go $'\tif err != nil {\n\t\tcur, _, gerr := s.obj.Get(ctx, key, domain.MaxSpecBytes)' \
       $'\tif err != nil {\n\t\treturn domain.Spec{}, coded(domain.ErrConflict, "job_id_conflict", "mutated")\n\t\tcur, _, gerr := s.obj.Get(ctx, key, domain.MaxSpecBytes)' ;;
+  outcome-read-fault)  # readOutcome reads a fault on outcome.json as "no outcome", so a finished attempt is answered no_outcome or charged as lost
+    plant internal/control/service.go $'\tif err != nil {\n\t\treturn nil, err\n\t}\n\to, err := domain.DecodeOutcome(b)' $'\tif err != nil {\n\t\treturn nil, nil\n\t}\n\to, err := domain.DecodeOutcome(b)' ;;
+  publish-conflict)  # publish fails on a result.json that already exists (a lost reply, or a crash after the write) instead of reading it
+    plant internal/control/service.go $'\terr := s.obj.CreateIfAbsent(ctx, key, dec)\n\tif err != nil && !errors.Is(err, domain.ErrConflict) {' $'\terr := s.obj.CreateIfAbsent(ctx, key, dec)\n\tif err != nil {' ;;
   no-scenarios)  # the base profile stops drawing its scenario actions (coverage verdict must fail)
     test_re='^TestModelControlPlane$'
     plant internal/control/model_int_test.go '"late-success": {2, r.lateSuccess}, "dispatch-limit": {1, r.dispatchLimit}, "cancel-running": {1, r.cancelRunning},' \

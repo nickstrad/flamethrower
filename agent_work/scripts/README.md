@@ -55,7 +55,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
-  run: vm-1, 2026-12-23, `VERDICT: PASS` (15 cases). Added by Sonnet 5.6, strengthen step 5,
+  run: vm-1, 2026-12-23, `VERDICT: PASS` (21 cases). Added by Sonnet 5.6, strengthen step 5,
   2026-12-23.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
@@ -72,6 +72,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
   the seed and failure line, or `SURVIVED <name>`; exit 0 only if every mutation was
   caught. `--tree` runs it in another checkout (a worktree of `main` shows what the old
   property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
-  `spec-lost-reply`, `no-scenarios`, `no-crash-draws`. Needs the compose Postgres.
-  Last run: vm-1, 2026-12-23, see `agent_work/worklog/2026-12-23-strengthen-opus.md`.
-  Added by Opus 5.5, strengthen, 2026-12-23.
+  `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
+  `no-crash-draws`. Needs the compose Postgres. Run it in a scratch worktree, not in a
+  tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
+  worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
+  `orphan-sweep` all `CAUGHT` on the first run. Added by Opus 5.5, strengthen,
+  2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.
