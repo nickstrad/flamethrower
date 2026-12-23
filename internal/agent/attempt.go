@@ -54,6 +54,11 @@ type AttemptPlan struct {
 	Dir        string // the attempt directory; created by RunAttempt
 	// LogSegmentSize defaults to 1 MiB.
 	LogSegmentSize int64
+	// LogFlush, if > 0, seals the current log segment at this interval while the VM runs,
+	// and OnSegment is called with each sealed segment (live log following, slice 6).
+	// The last segment is sealed by the end of the run and is not passed to OnSegment.
+	LogFlush  time.Duration
+	OnSegment func(seq int, path string)
 	// LogCapBytes, if > 0, replaces Resources.LogMiB as the cap (contract tests use a
 	// small cap: the Firecracker serial console moves only ~20 KB/s).
 	LogCapBytes int64
@@ -172,6 +177,27 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 	if err != nil {
 		return rep, err
 	}
+	stopFlush := func() {}
+	if plan.OnSegment != nil {
+		spool.OnSeal(func(seq int) { plan.OnSegment(seq, spool.SegmentPath(seq)) })
+	}
+	if plan.LogFlush > 0 {
+		t := time.NewTicker(plan.LogFlush)
+		done := make(chan struct{})
+		stopped := make(chan struct{})
+		go func() {
+			defer close(stopped)
+			for {
+				select {
+				case <-done:
+					return
+				case <-t.C:
+					spool.Flush()
+				}
+			}
+		}()
+		stopFlush = func() { t.Stop(); close(done); <-stopped }
+	}
 	var console io.Writer = spool
 	if plan.Console != nil {
 		console = io.MultiWriter(spool, plan.Console)
@@ -189,6 +215,8 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 		Console:     console,
 		RunTimeout:  plan.RunTimeout,
 	})
+	stopFlush()
+	spool.OnSeal(nil)
 	if _, err := spool.Close(); err != nil && runErr == nil {
 		runErr = fmt.Errorf("log spool: %w", err)
 	}

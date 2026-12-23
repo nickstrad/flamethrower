@@ -514,6 +514,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 	scancel()
 	started, ended := time.Now(), time.Now()
 	var rep AttemptReport
+	var liveDone map[string]bool
 	if stageErr != nil {
 		if cause := context.Cause(ctx); cause != nil {
 			n.reportStopped(g.AttemptID, cause)
@@ -535,8 +536,11 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			Resources:  Resources{VCPUs: r.VCPUs, MemMiB: r.MemMiB, ScratchMiB: r.ScratchMiB, OutputMiB: r.OutputMiB, LogMiB: r.LogMiB},
 			RunTimeout: g.RunBudget, Dir: dir,
 		}
+		live := n.startLiveLogs(ctx, sid, g.AttemptID)
+		plan.LogFlush, plan.OnSegment = liveLogFlush, live.add
 		var err error
 		rep, err = RunAttempt(ctx, n.runner, plan)
+		liveDone = live.finish()
 		if err != nil {
 			log.Warn("runner failed", "err", err)
 			n.reportStoppedReason(g.AttemptID, domain.ReasonRunnerFailed)
@@ -560,7 +564,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		d := rep.OutputDigest
 		o.OutputDigest = &d
 	}
-	if err := n.upload(cctx, sid, g, dir, rep, o); err != nil {
+	if err := n.upload(cctx, sid, g, dir, rep, o, liveDone); err != nil {
 		if cause := context.Cause(ctx); cause != nil {
 			n.reportStopped(g.AttemptID, cause)
 			return
@@ -625,13 +629,15 @@ func (n *Node) reportStoppedReason(id domain.AttemptID, reason string) {
 // create-if-absent through a signed URL. A 412 means an earlier try of the same write
 // landed: attempt IDs are never reused and only this attempt's agent gets URLs for its
 // prefix; flamed re-verifies output.tar against the outcome at Complete.
-func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir string, rep AttemptReport, o domain.Outcome) error {
+func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir string, rep AttemptReport, o domain.Outcome, done map[string]bool) error {
 	var names []string
 	if rep.OutputPath != "" {
 		names = append(names, "output.tar")
 	}
 	for i := 1; i <= rep.LogSegments; i++ {
-		names = append(names, fmt.Sprintf("log/%06d.log", i))
+		if name := fmt.Sprintf("log/%06d.log", i); !done[name] {
+			names = append(names, name)
+		}
 	}
 	names = append(names, "outcome.json")
 	var urls map[string]SignedURL
@@ -687,10 +693,109 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 	}
 	for i := 1; i <= rep.LogSegments; i++ {
 		name := fmt.Sprintf("log/%06d.log", i)
+		if done[name] {
+			continue
+		}
 		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); err != nil {
 			return err
 		}
 	}
 	n.crash("agent.before_outcome")
 	return put("outcome.json", "", domain.Encode(o))
+}
+
+// liveLogFlush is how often a running attempt's console is sealed into a segment and
+// uploaded, so `flame job logs -f` follows it (PLAN.md slice 6).
+const liveLogFlush = 2 * time.Second
+
+// liveLogs uploads sealed log segments while the VM runs. It never blocks the console:
+// a segment that cannot be queued, or whose upload fails, is sent again by the final
+// upload, which skips only the segments confirmed here.
+type liveLogs struct {
+	n    *Node
+	ctx  context.Context
+	sid  domain.SessionID
+	aid  domain.AttemptID
+	ch   chan liveSeg
+	wg   sync.WaitGroup
+	mu      sync.Mutex
+	done    map[string]bool
+	closing bool
+}
+
+type liveSeg struct {
+	seq  int
+	path string
+}
+
+func (n *Node) startLiveLogs(ctx context.Context, sid domain.SessionID, aid domain.AttemptID) *liveLogs {
+	l := &liveLogs{n: n, ctx: ctx, sid: sid, aid: aid, ch: make(chan liveSeg, 256), done: map[string]bool{}}
+	l.wg.Add(1)
+	go l.run()
+	return l
+}
+
+func (l *liveLogs) add(seq int, path string) {
+	select {
+	case l.ch <- liveSeg{seq, path}:
+	default:
+	}
+}
+
+func (l *liveLogs) run() {
+	defer l.wg.Done()
+	for s := range l.ch {
+		l.mu.Lock()
+		closing := l.closing
+		l.mu.Unlock()
+		if closing || l.ctx.Err() != nil {
+			continue // the final upload sends it
+		}
+		name := fmt.Sprintf("log/%06d.log", s.seq)
+		ctx, cancel := context.WithTimeout(l.ctx, l.n.cfg.CallTimeout)
+		err := l.put(ctx, name, s.path)
+		cancel()
+		if err == nil {
+			l.mu.Lock()
+			l.done[name] = true
+			l.mu.Unlock()
+		}
+	}
+}
+
+func (l *liveLogs) put(ctx context.Context, name, path string) error {
+	urls, err := l.n.cp.Uploads(ctx, l.sid, l.aid, []string{name})
+	if err != nil {
+		return err
+	}
+	u, ok := urls[name]
+	if !ok {
+		return fmt.Errorf("no upload URL for %s", name)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	err = l.n.tr.Put(ctx, u, f, st.Size())
+	if errors.Is(err, domain.ErrConflict) {
+		return nil // an earlier try landed
+	}
+	return err
+}
+
+// finish waits for queued uploads and returns the segments that are in the bucket.
+func (l *liveLogs) finish() map[string]bool {
+	l.mu.Lock()
+	l.closing = true
+	l.mu.Unlock()
+	close(l.ch)
+	l.wg.Wait()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.done
 }

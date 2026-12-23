@@ -100,6 +100,27 @@ func (s *LogSpool) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// Flush seals the current segment if it holds any bytes, so a live follower sees them
+// without waiting for the segment to fill (PLAN.md slice 6). Segment numbers stay
+// contiguous: an empty segment is never sealed.
+func (s *LogSpool) Flush() {
+	s.mu.Lock()
+	var sealed int
+	if s.cur != nil && s.curLen > 0 {
+		if err := s.cur.Close(); err != nil && s.err == nil {
+			s.err = err
+		}
+		s.cur = nil
+		s.sealed = append(s.sealed, s.seq)
+		sealed = s.seq
+	}
+	cb := s.onSeal
+	s.mu.Unlock()
+	if cb != nil && sealed > 0 {
+		cb(sealed)
+	}
+}
+
 // Close seals the current segment. It returns the number of segments written.
 func (s *LogSpool) Close() (int, error) {
 	s.mu.Lock()

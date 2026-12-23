@@ -69,7 +69,13 @@ func (r *SDKRunner) Run(ctx context.Context, spec vmm.Spec) (res vmm.Result, err
 		n, _ := io.Copy(console, pr)
 		drained <- n
 	}()
-	cmd := sdk.VMCommandBuilder{}.WithBin(r.cfg.Binary).WithSocketPath(sock).AddArgs("--level", "Warning").
+	// Firecracker's own log goes to a file, never to stdout: stdout is the guest console,
+	// which is the job's log.
+	fcLog := filepath.Join(spec.Dir, "firecracker.log")
+	if err := os.WriteFile(fcLog, nil, 0o600); err != nil {
+		return vmm.Result{}, err
+	}
+	cmd := sdk.VMCommandBuilder{}.WithBin(r.cfg.Binary).WithSocketPath(sock).AddArgs("--log-path", fcLog, "--level", "Warning").
 		WithStdout(pw).WithStderr(errf).Build(context.Background())
 	spawn.Prepare(cmd, grp.FD())
 	if slot != nil {

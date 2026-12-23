@@ -395,11 +395,22 @@ func countEntries(b []byte) (uint32, error) {
 }
 
 func logsCmd(env *Env) *cobra.Command {
-	return &cobra.Command{Use: "logs JOB_ID", Short: "Print the console log of the result's attempt", Args: cobra.ExactArgs(1),
+	var follow bool
+	var every time.Duration
+	c := &cobra.Command{Use: "logs JOB_ID", Args: cobra.ExactArgs(1),
+		Short: "Print the console log of the result's attempt; -f follows a running job",
+		Long: `Without -f: the console log of the attempt the result names (or the last attempt).
+With -f: follows the job's current attempt as its segments are uploaded (every ~2 s while
+the VM runs) and exits once the job is decided and every segment is printed. If the job
+moves to a new attempt, a marker line goes to stderr and the new attempt is followed
+from its start. Bytes printed are exactly the uploaded segments, in order.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := parseJobID(args[0])
 			if err != nil {
 				return err
+			}
+			if follow {
+				return followLogs(cmd.Context(), env, id, every)
 			}
 			r, err := env.client().Result(cmd.Context(), id)
 			if err != nil {
@@ -416,4 +427,69 @@ func logsCmd(env *Env) *cobra.Command {
 			}
 			return nil
 		}}
+	c.Flags().BoolVarP(&follow, "follow", "f", false, "follow a running job")
+	c.Flags().DurationVar(&every, "poll", 500*time.Millisecond, "poll interval with -f")
+	return c
+}
+
+func terminalState(s string) bool { return s == "SUCCEEDED" || s == "FAILED" || s == "CANCELLED" }
+
+// followLogs prints an attempt's segments as they appear (PLAN.md slice 6).
+func followLogs(ctx context.Context, env *Env, id domain.JobID, every time.Duration) error {
+	cl := env.client()
+	var cur domain.AttemptID
+	next := 0
+	for {
+		j, err := cl.Job(ctx, id)
+		if err != nil {
+			return err
+		}
+		target := j.Winner
+		if target == "" {
+			best := -1
+			for _, a := range j.Attempts {
+				if a.Ordinal > best {
+					best, target = a.Ordinal, a.AttemptID
+				}
+			}
+		}
+		if target != "" && target != cur.String() {
+			aid, err := domain.ParseAttemptID(target)
+			if err != nil {
+				return err
+			}
+			if !cur.IsZero() {
+				fmt.Fprintf(env.Err, "--- now following attempt %s\n", aid)
+			}
+			cur, next = aid, 0
+		}
+		progressed := false
+		if !cur.IsZero() {
+			segs, err := cl.LogSegments(ctx, id, cur, next)
+			if err != nil {
+				return err
+			}
+			for i := range segs {
+				if segs[i].Seq != next+1 {
+					break // a gap: wait for the missing segment
+				}
+				b, err := fetch(ctx, &segs[i].Get)
+				if err != nil {
+					return err
+				}
+				if _, err := env.Out.Write(b); err != nil {
+					return err
+				}
+				next, progressed = segs[i].Seq, true
+			}
+		}
+		if terminalState(j.State) && !progressed {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(every):
+		}
+	}
 }
