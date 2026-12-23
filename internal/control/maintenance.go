@@ -274,10 +274,24 @@ type Deleter interface {
 	Delete(ctx context.Context, key string) error
 }
 
-// RunGC deletes the plan's keys and returns how many it deleted.
-func RunGC(ctx context.Context, d Deleter, p GCPlan) (int, error) {
+// GCCheckEvery bounds how much RunGC deletes between two checks of the maintenance lock:
+// one check before the first delete, then one after every GCCheckEvery deletes. A count,
+// not a clock (the control package reads no time of its own): a delete is one bounded
+// object-store call, and the check one Postgres round trip, so a small batch costs little.
+const GCCheckEvery = 16
+
+// RunGC deletes the plan's keys and returns how many it deleted. held proves the
+// maintenance lock is still held (pgstore.Lock.Check); it is called before the first
+// delete and then every GCCheckEvery deletes. If it fails, RunGC stops at once: a flamed
+// may be serving beside it (deferred review minor A3, Nick 2026-12-23).
+func RunGC(ctx context.Context, d Deleter, p GCPlan, held func(context.Context) error) (int, error) {
 	n := 0
 	for _, k := range p.Keys() {
+		if n%GCCheckEvery == 0 {
+			if err := held(ctx); err != nil {
+				return n, fmt.Errorf("gc stopped after %d deletes: %w", n, err)
+			}
+		}
 		if err := d.Delete(ctx, k); err != nil {
 			return n, fmt.Errorf("delete %s: %w", k, err)
 		}

@@ -959,7 +959,9 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   specs with no row, and GC. **Destructive GC is offline maintenance** (B7): `flamed`
   holds a shared Postgres advisory lock while it serves; `flamed gc --delete` takes it
   exclusively, so it cannot run beside a serving `flamed`, then waits out the signed-URL
-  lifetime so no upload authorised earlier can still land, then marks and sweeps. Since
+  lifetime so no upload authorised earlier can still land, then marks and sweeps; it
+  re-checks that it still holds the lock before the first delete and after every 16, and
+  stops if it was lost (Nick, 2026-12-23). Since
   every write to the bucket is either `flamed`'s or made through a URL `flamed` signed,
   that excludes submits, image pushes, staging uploads and completions. A grace period is
   not relied on. The deletion set: attempt directories that did not win, for terminal
