@@ -84,6 +84,9 @@ done
 CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$TMPB/flame-darwin" ./cmd/flame || bad "build flame darwin/arm64"
 step "git diff --check"
 git diff --check "$BASE" || bad "whitespace"
+step "gate self-test (the gate's checks reject what they must)"
+agent_work/scripts/gate-selftest.sh > "$TMPB/selftest.log" 2>&1 || { cat "$TMPB/selftest.log"; bad "gate-selftest"; }
+tail -1 "$TMPB/selftest.log"
 step "agent_work"
 agent_work/scripts/check-agent-work.sh "$BASE" || bad "check-agent-work"
 
