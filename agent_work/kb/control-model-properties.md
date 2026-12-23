@@ -70,3 +70,15 @@ Evidence: `internal/control/model_disrupt_int_test.go`, `model_coverage_int_test
   model's lists (and is then required by the coverage verdict). It found six Store
   methods that had never been accounted for, including `MarkStopRequested`, which nothing
   in `internal/control` calls.
+- *A disruption that did not happen no longer relaxes the retry's reply check*
+  (strengthening repair round, review minor 5). When the drawn crash point is not reached
+  or the drawn fault does not fire, the first try was an ordinary call and the retry a
+  plain duplicate, which must give the model's single-call answer (I8). The exception is
+  `duplicateDiffers` in `model_disrupt_int_test.go`: a heartbeat repeated with the same
+  seq is stale by design, so it stays lenient. Setting `lenient` only on a real disruption
+  for every call failed the first run at a heartbeat retry ("accepted false; model
+  true"). About 120-230 retries per default run are now compared strictly.
+- *The drift scanner refuses what it cannot read* (review minor 4): an `x.crash(...)` whose
+  argument is not a string literal, a `const X JobState = <not a literal>` and a
+  `JobState(<not a literal>)` conversion fail the scan; `X = JobState("…")` is read.
+  `TestDriftScannerRefusesWhatItCannotRead` plants each in a temp package.

@@ -9,8 +9,19 @@ Postgres (`pgstoretest`, one schema per case) and the in-memory bucket behind
 `objstore.Faulty`, with the scripted runner (`vmmtest.Runner`). One manual clock
 (`internal/agent/agenttest.Clock`) is the control plane's `Clock` and, through one
 `Scope` per agent instance, the agent's `Config.Clock`, the cache's and the runner's.
-Actions are drawn with `rapid.T.Repeat`; the oracles are listed in the test's story
-header. The package holds only a `doc.go` and the test, so the test may import adapters
+The oracles are listed in the test's story header.
+
+**Shape (repair round, 2026-12-23).** The test runs three subtests (`drain`, `evict`,
+`supersede`), two cases each by default. Each case runs its group's *scenario actions*
+(`groups` in `agent_int_test.go`) in a drawn order, each after up to two random actions,
+then `rapid.T.Repeat` over the random actions up to `maxActions`, then the repair phase.
+A scenario action does whatever it takes to reach one region (`prepVM` holds a running
+hang-job VM first) and does not count against `maxActions`. The fence scenario is in every
+group. After the subtests, `agentCoverageVerdict` (`coverage_test.go`) prints
+`MODEL COVERAGE TestAgentAgainstControlPlane: N/M` and fails the test on a miss; the gate
+reads the line. The crash points it requires are read from `internal/agent`'s source, so
+a new crash point is a coverage requirement at once (and one not written as a string
+literal fails the scan). The package holds only a `doc.go` and the test, so the test may import adapters
 that `internal/agent` must not (check-imports checks non-test imports only).
 
 **Gotchas.**
@@ -39,9 +50,18 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   session file is not written after `agent.after_register`). `Run` sends the heartbeat
   loop's result from a deferred call so a Goexit in that goroutine (a crash during the
   re-register after an `expired` fence) does not hang `Run`.
-- *Call deadlines stay on the wall clock.* `CallTimeout`/`ClaimTimeout` use
-  `context.WithTimeout`. A "hang" stall parks calls until the stall is lifted (then they
-  fail), which takes well under the 10 s call timeout in real time.
+- *Call deadlines stay on the wall clock; budgets do not.* `CallTimeout`/`ClaimTimeout`
+  use `context.WithTimeout`. A "hang" stall parks calls until the stall is lifted (then
+  they fail), which takes well under the 10 s call timeout in real time. The stage and
+  collect budgets run on the node's `Clock` (`budgetContext` in `internal/agent/clock.go`);
+  `check-imports.sh` fails on any other `context.WithTimeout`/`WithDeadline` there. The
+  test shortens both budgets to 10 s (flamed's `Limits`), and the `hangGet`/`hangPut`
+  transfer faults hold a staging fetch (on a fresh image tag, since a cached blob is never
+  fetched again) or the collect's `outcome.json` upload until its context ends;
+  `checkBudgets` fails a hold that outlives its budget by two steps. Live-log segment
+  uploads are never held: they run under a call deadline, not the collect budget.
+- *flamed records a collect timeout as `stopped:collect_timeout`* (it is a stop report;
+  `pgstore` prefixes the reason), and a stage timeout as `stage_timeout` (an outcome).
 - *Seeds reproduce draws, not interleavings.* Which goroutine consumes an injected
   fault, or whether a heartbeat lands before a step, depends on real timing. Failing
   seeds have reproduced in practice, but a different failure can come back under the
@@ -59,18 +79,17 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   `agent.after_register` is allowed the session TTL (a6); both point at
   `agent_work/questions/2026-12-23-deferred-review-minors.md`. Tighten them when those
   are fixed.
-- *Cost.* About 4 to 8 s of real time per case (14 actions, `maxActions`; rapid's Repeat
-  draws about 30 steps and the rest are no-ops). Default 6 cases (`caseBudget`), about
-  25 to 45 s; `-rapid.checks=N` runs all N (40 took 4 m 45 s on vm-1). Set `FLAME_AGENTPROP_LOG=1` to see the agent's
+- *Cost.* About 6 to 15 s of real time per case (the scenario actions plus 14 random
+  actions, `maxActions`; rapid's Repeat draws about 30 steps and the rest are no-ops).
+  Default 2 cases per subtest (`caseBudget`), about 55 to 70 s in all; `-rapid.checks=N`
+  runs N per subtest. Set `FLAME_AGENTPROP_LOG=1` to see the agent's
   and flamed's logs on stderr.
-- *At the default budget the self-fence oracle bites about half the time* (Fable's
-  review, 2026-12-23, bb4f9b1). With a2 reverted (`selfFenceWatch` never kills) the
-  property failed at seed 3794402890476853612 and in 2 of 4 unseeded runs, and passed the
-  other 2. Only a hang stall held past `SelfFence` while a VM runs reaches the oracle, and
-  the passing runs counted `stall:past-self-fence` twice against four times in the
-  failing ones. The statistics are printed but are not a verdict, so a gate run cannot
-  tell which kind it was. Until the property has a coverage verdict, do not read one green
-  run as evidence about self-fencing; `drain (finding 3)` was caught on the first run.
-- *Stage and collect budgets are still wall-clock* (`context.WithTimeout` at
-  `internal/agent/node.go` in `runGrant`), so no case can reach `stage_timeout` or
-  `collect_timeout`; `check-imports.sh` does not look at `context.WithTimeout`.
+- *The self-fence oracle bit about half the time before the repair round* (Fable's review,
+  bb4f9b1: a2 reverted passed 2 of 5 default runs; the statistics were printed but not a
+  verdict). Now the fence scenario carries a running VM through a hang stall past
+  SelfFence in every case, and the coverage verdict requires that region
+  (`self-fence: a running VM crossed SelfFence`). With a2 reverted the property failed 3
+  runs out of 3 (`model-mutations.sh --repeat 3 a2-selffence`), and so did the drain
+  revert, the stage and collect budgets put back on the wall clock, and the watch reading
+  the wall clock (which fences forever and fails a crash scenario's liveness bound, not the
+  self-fence oracle).

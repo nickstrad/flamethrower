@@ -15,3 +15,9 @@ under `internal/control/`; `git diff --stat internal/control/service.go` shows w
 mutation is still planted.
 Fix wanted: `model-mutations.sh --tree` with a throwaway `git worktree` by default, so a
 mutation never touches the working checkout.
+
+Again (Opus 5.5, strengthening repair round, 2026-12-23): the five agent mutations with
+`--repeat 3` took about 25 minutes in the main checkout, and nothing touching
+`internal/agent` could be built or tested meanwhile, so verification of the other fixes
+waited for it. `--tree` with a scratch worktree is the workaround; the default is still
+the working checkout.
