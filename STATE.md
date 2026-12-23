@@ -70,9 +70,13 @@ has no CI; the gate run is the verification.
   The gate at c391876 failed once and passed once: the failure is the agent property's
   flake, which `main` has too
   (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
-  Next: one repair round by the builder for F1 (wait for `populated 0` or retry the
-  `rmdir`; add a case that fails on today's guard), then a Fable confirm review. Nothing
-  is running.
+- **F1 repair (Opus 5.5, 2026-12-23): done, awaiting Fable's confirm review.** ffbc097:
+  the guard retries `rmdir` until the cgroup is gone (30 s bound, failure reported on the
+  agent's stderr); `WaitEmpty` waits for `populated 0`; `Remove`/`Sweep` retry `EBUSY`.
+  dbfe019: the gate case `TestLeftDownNodeKeepsNoAttemptState` uses a slow-dying stand-in
+  VMM (5/5 FAIL with the old guard, 5/5 PASS fixed). Sol's `s4-left-down` 15/15. Report:
+  `/root/runs/flamethrower-2026-12-22/followups-repair-report.md`. Next: Fable confirm
+  review; it merges on PASS. F2 (agent property flake) stays a separate unit.
 
 ## Next, in order
 

@@ -119,5 +119,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   of each run by its recorded ID. Do not wrap it in `flock` on the gate lock (the fixture
   takes it). Last run: vm-1, 2026-12-23, Fable's review of `opus/followups` at c391876:
   `VERDICT: PASS (3/3 runs)` and then `VERDICT: FAIL (5 of 6 runs …)`, the attempt cgroup
-  left each time (review finding F1; 10 of 15 runs failed in all). Added by Fable 5.2,
+  left each time (review finding F1; 10 of 15 runs failed in all). Then, after the F1
+  repair (Opus 5.5, 2026-12-23, at dbfe019): `VERDICT: PASS (15/15 runs)`, a VMM in the
+  cgroup at the kill in every run, about 35 s a run as stated. Added by Fable 5.2,
   follow-up batch review, 2026-12-23.

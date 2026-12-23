@@ -81,9 +81,12 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - Live logs: the console is sealed into a segment every 2 s and uploaded at once.
 - Each running attempt has a guard: a `/bin/sh -c 'if read -r _; …'` process in its own
   session, a child of the agent, outside the attempt cgroup (PLAN.md section 2.4). If the
-  agent dies (SIGKILL, crash point, OOM), the guard kills the attempt cgroup, waits for it
-  to empty, and removes the attempt cgroup and `attempts/<attempt_id>/`, so a node left
-  down keeps nothing. Do not kill guards by hand: one killed while its agent lives only
+  agent dies (SIGKILL, crash point, OOM), the guard kills the attempt cgroup, retries its
+  removal until the cgroup is gone (a dying VMM keeps it busy for a moment after it leaves
+  `cgroup.procs`; 30 s at most), and removes `attempts/<attempt_id>/`, so a node left
+  down keeps nothing. If the cgroup is still there after 30 s the guard writes
+  `flame-agent attempt guard: cannot remove cgroup …` to the agent's stderr (its journal
+  under systemd) and the next start's sweep removes it or fails loudly. Do not kill guards by hand: one killed while its agent lives only
   loses that protection; one killed after its agent died leaves the state to the next
   start's sweep. Under the systemd unit the final kill of the unit's cgroup may take them
   too; `Restart=on-failure` then sweeps.

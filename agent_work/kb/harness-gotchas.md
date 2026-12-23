@@ -94,3 +94,11 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
   stand-in such as `sleep` exits at once and hides it. Wait for `populated 0` in
   `cgroup.events`, or retry the `rmdir`. Added by Fable 5.2, follow-up batch review,
   2026-12-23; `agent_work/scripts/sol-left-down.sh` reproduces it.
+  Fixed in the F1 repair (Opus 5.5, 2026-12-23): the guard retries `rmdir` until the
+  cgroup is gone; Go's `WaitEmpty` waits for `populated 0` and `Group.Remove`/`Sweep`
+  retry `EBUSY`. To reproduce it in a test without a VM, the stand-in must be slow to die
+  *and* already dying when the cleanup starts: a Go process holding 256–512 MiB over
+  several threads, started with `Pdeathsig` (see `hog` in
+  `internal/vmm/cgroup/guard_linux_test.go` and `internal/clustertest/leftdown_int_test.go`).
+  Without `Pdeathsig` the guard's own `cgroup.kill` comes first, the first `cgroup.procs`
+  read still lists it, the loop sleeps 50 ms and the race is missed.
