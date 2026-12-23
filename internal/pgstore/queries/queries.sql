@@ -262,3 +262,8 @@ DELETE FROM job_events WHERE id IN (
     ) r
     WHERE r.n > sqlc.arg(keep)::bigint AND r.n <= r.total - sqlc.arg(keep)::bigint
     LIMIT sqlc.arg(lim));
+
+-- name: RebuildTerminal :execrows
+-- Rebuild (PLAN.md 3.2, I10): a job whose result.json exists takes the result's state.
+UPDATE jobs SET state = sqlc.arg(to_state), decision = $2, reason = $3, winner = $4, exit_code = $5, decided_at = $6
+WHERE job_id = $1 AND state IN ('ADMITTING', 'PENDING');

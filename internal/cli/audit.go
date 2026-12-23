@@ -29,7 +29,7 @@ import (
 // FLAME_S3_SECRET_KEY.
 func auditCmd(env *Env) *cobra.Command {
 	var expectFile string
-	var requireTerminal bool
+	var requireTerminal, blobs bool
 	c := &cobra.Command{Use: "audit", Args: cobra.NoArgs,
 		Short: "Check every job's row against the bucket (harness oracle); prints PASS/FAIL per job",
 		Long: `For each job row: the spec exists; no row is ADMITTING or FINALIZING; a terminal row has
@@ -54,6 +54,13 @@ result object without a row. --expect FILE holds lines "JOB_ID STATE [sha256:PAY
 			if err != nil {
 				return err
 			}
+			if blobs {
+				nb, err := a.checkBlobs(ctx, env)
+				if err != nil {
+					return err
+				}
+				bad += nb
+			}
 			if bad > 0 {
 				fmt.Fprintf(env.Out, "AUDIT: FAIL (%d problems)\n", bad)
 				return fmt.Errorf("audit failed")
@@ -63,6 +70,7 @@ result object without a row. --expect FILE holds lines "JOB_ID STATE [sha256:PAY
 		}}
 	c.Flags().StringVar(&expectFile, "expect", "", "expectations file")
 	c.Flags().BoolVar(&requireTerminal, "require-terminal", true, "every job must be terminal")
+	c.Flags().BoolVar(&blobs, "blobs", false, "also read back every blob each spec and image manifest names and check its digest")
 	return c
 }
 
@@ -272,7 +280,10 @@ func (a *auditor) checkJob(ctx context.Context, row control.JobRow, hasSpec, has
 	for _, at := range atts {
 		granted = granted || at.AttemptID == *r.WinningAttempt
 	}
-	if !granted {
+	// A result from an earlier epoch (the database was rebuilt) names an attempt this
+	// database never saw; its outcome and output are still checked below.
+	cur, eerr := a.st.Epoch(ctx)
+	if !granted && (eerr != nil || r.Epoch == cur) {
 		p = append(p, "winner "+r.WinningAttempt.String()+" was never granted")
 	}
 	ob, _, err := a.obj.Get(ctx, domain.OutcomeKey(row.JobID, *r.WinningAttempt).String(), 1<<20)
@@ -336,4 +347,67 @@ func bucketLsCmd(env *Env) *cobra.Command {
 				after = next
 			}
 		}}
+}
+
+// checkBlobs reads back, blob by blob, everything each spec and image manifest names.
+func (a *auditor) checkBlobs(ctx context.Context, env *Env) (int, error) {
+	want := map[domain.Digest]string{}
+	add := func(m domain.Manifest, by string) {
+		for _, x := range m.Archs {
+			want[x.Kernel], want[x.Rootfs] = by, by
+		}
+	}
+	imgs, err := a.listAll(ctx, "images/")
+	if err != nil {
+		return 0, err
+	}
+	bad := 0
+	for _, k := range imgs {
+		b, _, err := a.obj.Get(ctx, k, 1<<20)
+		m, derr := domain.DecodeManifest(b)
+		if err != nil || derr != nil {
+			fmt.Fprintf(env.Out, "  FAIL manifest %s unreadable\n", k)
+			bad++
+			continue
+		}
+		add(m, k)
+	}
+	jobs, err := a.listAll(ctx, "jobs/")
+	if err != nil {
+		return 0, err
+	}
+	for _, k := range jobs {
+		pk, err := domain.ParseKey(k)
+		if err != nil || pk.Kind != domain.KeySpec {
+			continue
+		}
+		b, _, err := a.obj.Get(ctx, k, domain.MaxSpecBytes)
+		sp, derr := domain.DecodeSpec(b)
+		if err != nil || derr != nil {
+			fmt.Fprintf(env.Out, "  FAIL spec %s unreadable\n", k)
+			bad++
+			continue
+		}
+		add(sp.Image, k)
+		for _, in := range sp.Inputs {
+			want[in.Digest] = k
+		}
+	}
+	for d, by := range want {
+		rc, _, err := a.obj.GetStream(ctx, domain.BlobKey(d).String())
+		if err != nil {
+			fmt.Fprintf(env.Out, "  FAIL blob %s (named by %s): %v\n", d, by, err)
+			bad++
+			continue
+		}
+		h := sha256.New()
+		_, err = io.Copy(h, rc)
+		rc.Close()
+		if got := "sha256:" + hex.EncodeToString(h.Sum(nil)); err != nil || got != d.String() {
+			fmt.Fprintf(env.Out, "  FAIL blob %s reads back as %s\n", d, got)
+			bad++
+		}
+	}
+	fmt.Fprintf(env.Out, "  blobs read back and verified: %d (%d failed)\n", len(want), bad)
+	return bad, nil
 }

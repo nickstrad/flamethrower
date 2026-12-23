@@ -247,6 +247,8 @@ type Store interface {
 	// SettleFailure charges a LOST/FAILED attempt and returns the job to PENDING, or
 	// reports that the budget is spent (the caller then proposes a failure decision).
 	// commandStarted (from the outcome) counts the execution if no heartbeat reported it.
+	// RebuildJob writes one job of the rebuilt projection (slice 7); see pgstore.
+	RebuildJob(ctx context.Context, row JobRow, res *domain.Result, resBytes []byte) (inserted, decided bool, err error)
 	SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (spent string, job JobRow, err error)
 	OrphanRunning(ctx context.Context, now time.Time, limit int) ([]domain.JobID, error)
 

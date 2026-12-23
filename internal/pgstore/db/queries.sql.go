@@ -1477,6 +1477,38 @@ func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const rebuildTerminal = `-- name: RebuildTerminal :execrows
+UPDATE jobs SET state = $7, decision = $2, reason = $3, winner = $4, exit_code = $5, decided_at = $6
+WHERE job_id = $1 AND state IN ('ADMITTING', 'PENDING')
+`
+
+type RebuildTerminalParams struct {
+	JobID     string
+	Decision  []byte
+	Reason    *string
+	Winner    *string
+	ExitCode  *int32
+	DecidedAt pgtype.Timestamptz
+	ToState   string
+}
+
+// Rebuild (PLAN.md 3.2, I10): a job whose result.json exists takes the result's state.
+func (q *Queries) RebuildTerminal(ctx context.Context, arg RebuildTerminalParams) (int64, error) {
+	result, err := q.db.Exec(ctx, rebuildTerminal,
+		arg.JobID,
+		arg.Decision,
+		arg.Reason,
+		arg.Winner,
+		arg.ExitCode,
+		arg.DecidedAt,
+		arg.ToState,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const renewLease = `-- name: RenewLease :execrows
 UPDATE attempts SET lease_expires_at = least($3::timestamptz, deadline_at)
 WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')

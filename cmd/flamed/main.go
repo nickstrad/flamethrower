@@ -3,6 +3,8 @@
 //
 //	flamed serve    [--listen ADDR] [--metrics-listen ADDR] [--reaper-every D]   (default subcommand)
 //	flamed migrate
+//	flamed rebuild                 recreate the job rows from the bucket (new epoch on an empty database)
+//	flamed gc [--delete] [--wait D]   report, or (offline, under the maintenance lock) delete, garbage
 //
 // Configuration comes from the environment; secrets from the environment or a 0600 file
 // named by NAME_FILE (internal/secret):
@@ -92,7 +94,7 @@ func openStore(ctx context.Context) (*pgstore.Store, error) {
 
 func run(args []string) error {
 	sub := "serve"
-	if len(args) > 0 && (args[0] == "serve" || args[0] == "migrate") {
+	if len(args) > 0 && (args[0] == "serve" || args[0] == "migrate" || args[0] == "rebuild" || args[0] == "gc") {
 		sub, args = args[0], args[1:]
 	}
 	fs := flag.NewFlagSet("flamed "+sub, flag.ContinueOnError)
@@ -103,6 +105,8 @@ func run(args []string) error {
 	}
 	metricsListen := fs.String("metrics-listen", metricsDef, "address of GET /metrics; empty disables")
 	reaperEvery := fs.Duration("reaper-every", time.Second, "reaper tick")
+	gcDelete := fs.Bool("delete", false, "gc: delete (offline only: takes the maintenance lock, then waits out the signed-URL lifetime)")
+	gcWait := fs.Duration("wait", -1, "gc --delete: how long to wait before marking (default: the signed-URL lifetime)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -177,7 +181,21 @@ func run(args []string) error {
 	if cfg.EventsRetention, err = envDur("FLAME_EVENTS_RETENTION", cfg.EventsRetention); err != nil {
 		return err
 	}
+	if cfg.SignedTTL, err = envDur("FLAME_SIGNED_TTL", cfg.SignedTTL); err != nil {
+		return err
+	}
 	svc := control.New(st, objstore.ForControl{S: s3}, sysClock{}, cfg, log, crashpoint.Hit)
+	switch sub {
+	case "rebuild":
+		return rebuild(ctx, svc)
+	case "gc":
+		return gc(ctx, st, s3, svc, *gcDelete, *gcWait, cfg.SignedTTL)
+	}
+	unlock, err := st.HoldServeLock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err := svc.Start(ctx); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
@@ -204,4 +222,55 @@ func run(args []string) error {
 		}
 		return err
 	}
+}
+
+func rebuild(ctx context.Context, svc *control.Service) error {
+	rep, err := svc.Rebuild(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("flamed rebuild: epoch %s (new: %v); specs %d, rows inserted %d, decided %d, unchanged %d, unreadable %d\n",
+		rep.Epoch, rep.NewEpoch, rep.Specs, rep.Inserted, rep.Decided, rep.Unchanged, len(rep.Unreadable))
+	for _, k := range rep.Unreadable {
+		fmt.Printf("  unreadable: %s\n", k)
+	}
+	return nil
+}
+
+func gc(ctx context.Context, st *pgstore.Store, s3 *objstore.S3, svc *control.Service, del bool, wait, signedTTL time.Duration) error {
+	if del {
+		unlock, err := st.HoldMaintenanceLock(ctx)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		if wait < 0 {
+			wait = signedTTL
+		}
+		// Every bucket write is flamed's or made through a URL flamed signed; with no
+		// flamed serving, waiting out the URL lifetime means nothing can still land.
+		fmt.Printf("flamed gc: maintenance lock held; waiting %s for signed URLs to expire\n", wait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
+	}
+	p, err := svc.PlanGC(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("flamed gc: kept specs %d, results %d, manifests %d, winners %d, blobs %d\n",
+		p.KeptSpecs, p.KeptResults, p.KeptManifests, p.KeptWinners, p.KeptBlobs)
+	fmt.Printf("flamed gc: deletable: %d losing-attempt files, %d old-epoch attempt files, %d unreachable blobs (%d bytes)\n",
+		len(p.LosingAttempts), len(p.OldAttempts), len(p.Blobs), p.Bytes)
+	if !del {
+		for _, k := range p.Keys() {
+			fmt.Printf("  would delete %s\n", k)
+		}
+		return nil
+	}
+	n, err := control.RunGC(ctx, s3, p)
+	fmt.Printf("flamed gc: deleted %d objects\n", n)
+	return err
 }

@@ -54,7 +54,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	root.SetFlagErrorFunc(func(c *cobra.Command, err error) error { return UsageError{err} })
 	root.SetOut(stdout)
 	root.SetErr(stderr)
-	root.AddCommand(preflightCmd(env), runLocalCmd(env), jobCmd(env), nodeCmd(env), imageCmd(env), debugCmd(env), topCmd(env))
+	root.AddCommand(preflightCmd(env), runLocalCmd(env), jobCmd(env), nodeCmd(env), imageCmd(env), debugCmd(env), topCmd(env), gcCmd(env))
 	root.SetArgs(args)
 	err := root.Execute()
 	if err == nil {

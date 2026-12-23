@@ -51,6 +51,7 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	s.handle("GET /v1/jobs/{job_id}/result", api, s.result)
 	s.handle("GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs", api, s.logSegments)
 	s.handle("GET /v1/nodes", api, s.nodes)
+	s.handle("GET /v1/gc", api, s.gcReport)
 	s.handle("GET /v1/status", api, s.status)
 	s.handle("POST /v1/nodes/{node_id}/drain", api, s.drain)
 	s.handle("POST /v1/nodes/{node_id}/evict", api, s.evict)
