@@ -712,12 +712,12 @@ const liveLogFlush = 2 * time.Second
 // a segment that cannot be queued, or whose upload fails, is sent again by the final
 // upload, which skips only the segments confirmed here.
 type liveLogs struct {
-	n    *Node
-	ctx  context.Context
-	sid  domain.SessionID
-	aid  domain.AttemptID
-	ch   chan liveSeg
-	wg   sync.WaitGroup
+	n       *Node
+	ctx     context.Context
+	sid     domain.SessionID
+	aid     domain.AttemptID
+	ch      chan liveSeg
+	wg      sync.WaitGroup
 	mu      sync.Mutex
 	done    map[string]bool
 	closing bool
