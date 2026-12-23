@@ -10,3 +10,6 @@ win.
 
 - [vm1-firecracker-facts.md](vm1-firecracker-facts.md) — what is installed on vm-1, what
   was verified to boot, and what is too old to build on.
+- [control-integration-families.md](control-integration-families.md) — how the control
+  plane's Postgres/SeaweedFS integration tests and concurrent families are built, their
+  cost, and the model gotchas (non-atomic Complete, lost result replies).
