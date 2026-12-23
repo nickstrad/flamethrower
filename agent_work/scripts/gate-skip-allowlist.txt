@@ -1,0 +1,7 @@
+# Tests allowed to skip under `make test-int` in the gate (agent_work/scripts/gate.sh).
+# One shell glob per line, matched against the full name on a `--- SKIP:` line (subtests
+# included), then " # " and the reason. Anything else that
+# skips fails the gate (CODING-APPROACH.md section 8.2). Keep this list short.
+TestS3WriteSurvivesRestart # restarts the shared SeaweedFS; the gate runs it in its own step (make test-s3-restart)
+TestFirecracker* # VM budget (make test-vm, FLAME_TEST_KVM=1), not test-int
+TestJailed* # VM budget (make test-vm, FLAME_TEST_KVM=1), not test-int
