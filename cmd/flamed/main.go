@@ -250,7 +250,12 @@ func run(args []string) error {
 	log.Info("flamed serving", "listen", ln.Addr().String(), "epoch", svc.Epoch().String(), "pid", os.Getpid(),
 		"serve_lock_backend", lock.PID())
 	defer startMetrics(*metricsListen, svc, log)()
-	go svc.RunReaper(ctx, *reaperEvery)
+	// The reaper is joined before flamed returns (and before the serve lock is released):
+	// no tick runs against a closing pool.
+	rctx, stopReaper := context.WithCancel(ctx)
+	reaperDone := make(chan struct{})
+	go func() { defer close(reaperDone); svc.RunReaper(rctx, *reaperEvery) }()
+	defer func() { stopReaper(); <-reaperDone }()
 	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
 	// The serve lock lives on one Postgres session. If that session ends, a

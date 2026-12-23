@@ -214,6 +214,8 @@ type DecideProposal struct {
 // Store is the Postgres side of the control plane. Every method is one short transaction
 // with no bucket call inside; locks are taken in the order node, job, attempt.
 type Store interface {
+	// Ping checks the database answers (health only).
+	Ping(ctx context.Context) error
 	Epoch(ctx context.Context) (domain.EpochID, error)
 	EnsureEpoch(ctx context.Context, now time.Time, reason string) (domain.EpochID, bool, error)
 

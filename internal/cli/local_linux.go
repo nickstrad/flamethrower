@@ -142,7 +142,7 @@ func remoteRows(env *Env, r *preflight.Report) {
 		add("remote: DNS", preflight.Pass, u.Hostname()+" resolves")
 	}
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, env.URL+"/v1/healthz", nil)
-	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != 200 {
+	if resp, err := (&http.Client{Timeout: 10 * time.Second}).Do(req); err != nil || resp.StatusCode != 200 {
 		add("remote: flamed reachable", preflight.Fail, fmt.Sprintf("GET /v1/healthz: %v", err))
 		return
 	} else {

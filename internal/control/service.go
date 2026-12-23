@@ -719,6 +719,16 @@ func (s *Service) sweepAdmitting(ctx context.Context, row JobRow) error {
 	return s.store.ConfirmAdmitted(ctx, s.rowFromSpec(spec, b), s.clock.Now())
 }
 
+// Health reports whether Postgres and the bucket answer now (GET /v1/healthz). A
+// missing object is an answer; only a failure to reach either counts.
+func (s *Service) Health(ctx context.Context) (pg, bucket error) {
+	pg = s.store.Ping(ctx)
+	if _, err := s.obj.Head(ctx, domain.EpochKey(s.epoch).String()); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		bucket = err
+	}
+	return pg, bucket
+}
+
 // RunReaper ticks until ctx ends.
 func (s *Service) RunReaper(ctx context.Context, every time.Duration) {
 	t := time.NewTicker(every)
