@@ -1389,7 +1389,7 @@ WHERE state = 'PENDING'
   AND vcpus <= $3 AND mem_mib <= $4 AND disk_mib <= $5
 ORDER BY accepted_at, job_id
 LIMIT $6
-FOR UPDATE SKIP LOCKED
+FOR UPDATE
 `
 
 type PendingCandidatesParams struct {
@@ -1402,7 +1402,9 @@ type PendingCandidatesParams struct {
 }
 
 // Jobs this node may run, oldest first (D23); jobs larger than the node's total capacity
-// are skipped. Locked so a concurrent claim or decision cannot take the same job.
+// are skipped. Locked so a concurrent claim or decision cannot take the same job. Not
+// SKIP LOCKED: a claim on another node waits for the jobs a concurrent claim holds and
+// then sees which it took, so it never passes over an older job that is still PENDING.
 func (q *Queries) PendingCandidates(ctx context.Context, arg PendingCandidatesParams) ([]Job, error) {
 	rows, err := q.db.Query(ctx, pendingCandidates,
 		arg.Arch,

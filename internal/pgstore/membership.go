@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/nickstrad/flamethrower/internal/control"
 	"github.com/nickstrad/flamethrower/internal/domain"
@@ -87,7 +88,21 @@ func loseLive(ctx context.Context, q *db.Queries, sid string, reason string, now
 	return lost, nil
 }
 
+// errNodeRace: two first registrations of one node raced to insert its row. It wraps
+// ErrConflict so wrap passes it through and Register can tell it apart.
+var errNodeRace = fmt.Errorf("%w: node row inserted concurrently", domain.ErrConflict)
+
 func (s *Store) Register(ctx context.Context, req control.RegisterReq, now time.Time) (control.NodeRow, []control.AttemptRow, error) {
+	node, lost, err := s.register(ctx, req, now)
+	if errors.Is(err, errNodeRace) {
+		// The loser runs again and finds (and locks) the winner's row: a duplicated first
+		// register gets the same answer, a different session node_busy (I8).
+		node, lost, err = s.register(ctx, req, now)
+	}
+	return node, lost, err
+}
+
+func (s *Store) register(ctx context.Context, req control.RegisterReq, now time.Time) (control.NodeRow, []control.AttemptRow, error) {
 	var node control.NodeRow
 	var lost []control.AttemptRow
 	err := s.tx(ctx, func(q *db.Queries) error {
@@ -100,6 +115,10 @@ func (s *Store) Register(ctx context.Context, req control.RegisterReq, now time.
 				CapVcpus: int32(req.Capacity.VCPUs), CapMemMib: int32(req.Capacity.MemMiB), CapDiskMib: int32(req.Capacity.DiskMiB),
 				SessionID: &sid, LastHeartbeatAt: ts(now),
 			}); err != nil {
+				var pe *pgconn.PgError
+				if errors.As(err, &pe) && pe.Code == "23505" {
+					return errNodeRace
+				}
 				return err
 			}
 			if err := q.InsertSession(ctx, db.InsertSessionParams{SessionID: sid, NodeID: nid, StartedAt: ts(now), RegisterHash: req.Hash}); err != nil {

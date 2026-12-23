@@ -39,7 +39,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -250,8 +249,7 @@ func modelCall(op decideOp, r decideReply) call[decideModel] {
 // Pins: I4, I12, I13, I8.
 func TestDecideFamilyI4I12(t *testing.T) {
 	eachBackend(t, func(t *testing.T, pgURL string, b backend) {
-		var n atomic.Int64
-		rapid.Check(t, func(rt *rapid.T) {
+		newCaseBudget(b.maxChecks).check(t, func(rt *rapid.T) {
 			k := rapid.IntRange(1, 3).Draw(rt, "attempts")
 			spend := rapid.Bool().Draw(rt, "failure-spends-budget")
 			roles := make([]string, k)
@@ -273,9 +271,6 @@ func TestDecideFamilyI4I12(t *testing.T) {
 			hold := rapid.Bool().Draw(rt, "hold-first-result-write")
 			holdFor := time.Duration(rapid.IntRange(0, 20).Draw(rt, "hold-ms")) * time.Millisecond
 			lose := rapid.IntRange(0, 2).Draw(rt, "lost-result-replies")
-			if capped(&n, b) {
-				return
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 			defer cancel()
 			e := newEnv(rt, pgURL, b)

@@ -500,13 +500,16 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 	}
 	if o != nil && o.Success() && s.verifyOutput(ctx, a, o) == nil {
 		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: a.AttemptID, Outcome: o})
-		if err == nil {
+		if err == nil && res.WinningAttempt != nil && *res.WinningAttempt == a.AttemptID {
 			s.countWin(a.AttemptID, res)
 			return nil
 		}
-		if !isNotEligible(err) {
+		if err != nil && !isNotEligible(err) {
 			return err
 		}
+		// Another decision stands (or the success was not eligible): the attempt is still
+		// settled below, uncharged since its job is decided. Left unsettled, the reaper
+		// would read its outcome again on every tick.
 	}
 	s.crash("loss.before_charge")
 	started := o != nil && o.CommandStarted
