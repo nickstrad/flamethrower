@@ -42,7 +42,9 @@ type RebuildReport struct {
 // result.json its terminal state, reason, winner, exit code and decided_at. Nodes,
 // sessions, attempts, counts and events are not reproduced. On an empty database it
 // starts a new epoch, so every earlier attempt is dead (D18). Running it again changes
-// nothing.
+// nothing. It is best effort by policy (Nick's ruling on lead L237-1, 2026-12-23): an
+// unreadable spec or result is reported in Unreadable and skipped, not an error; see
+// docs/knowledge/operating-flamethrower.md before changing that.
 func (s *Service) Rebuild(ctx context.Context) (RebuildReport, error) {
 	var rep RebuildReport
 	now := s.clock.Now()

@@ -27,12 +27,24 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
   Each refuses to start while the other holds it. The lock lives on one Postgres session:
   `serve` checks it at the reaper period and **exits non-zero** if it is gone (Postgres
   restarted, the backend was terminated), so a supervisor must restart `flamed`;
-  `gc --delete` re-checks it before deleting and deletes nothing if it is gone. The
+  `gc --delete` re-checks it before the first delete and after every 16 deletes, and
+  stops (exit non-zero, reporting how many it deleted) if it is gone. The
   `flamed serving` log line names the lock's backend (`serve_lock_backend`).
 - `GET /v1/healthz` answers 200 only when Postgres and the bucket answer (3 s bound);
   otherwise 503 with `status: degraded` and the failing side named.
 - `rebuild` on an empty (migrated) schema starts a new epoch and writes the PLAN 3.2
   projection; repeating it changes nothing. Run it before `serve`.
+- `rebuild` is **best effort by policy** (Nick's ruling on lead L237-1, 2026-12-23). A
+  spec.json or result.json it cannot read is listed as `unreadable:` and counted, and
+  rebuild still exits 0: an unreadable spec inserts no row; an unreadable result leaves
+  the job `PENDING`. The ruling's reason: "durability is delegated to the object store
+  and Redpanda" (no Redpanda component exists in this repository yet; the object store
+  is today's durable record), so a document the store returns damaged is the store's
+  failure, not a reason for rebuild to refuse to start the cluster again. The operator's signal is the `unreadable`
+  count and lines, and `flame debug audit`, which fails on the damaged documents (Sol's
+  `s7-damage` case: rebuild 0, audit 1, for each of output.tar, outcome.json, spec.json
+  and result.json truncated). Do not make rebuild exit non-zero on unreadable documents
+  without a new ruling.
 - Crash points: flamed `submit.after_intent`, `submit.after_spec`, `decide.after_intent`,
   `decide.after_result`, `complete.after_charge`, `loss.before_charge`; agent
   `agent.before_upload`, `agent.before_outcome`, `agent.before_complete`,
