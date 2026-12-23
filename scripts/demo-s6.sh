@@ -6,7 +6,8 @@
 # between the guest printing it (guest wall clock from adjtimex, which tracks the host's)
 # and the follower showing it. Oracle: the bytes the follower showed equal the
 # concatenation of the uploaded segments (read back after the job ends with
-# `flame job logs`), byte for byte. Prints VERDICT: PASS / FAIL.
+# `flame job logs`), byte for byte. Also prints `flame top --once` and the exported
+# metrics while the job runs. Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -26,6 +27,13 @@ echo "  job $J prints $LINES lines, one a second"
 ( $FLAME job logs -f "$J" | tee "$W/follow.raw" | while IFS= read -r l; do
     case "$l" in tick*) echo "$(date +%s.%N) $l";; esac; done > "$W/follow.timed" ) &
 FPID=$!
+sleep 15
+echo "-- flame top --once (while the job runs):"
+$FLAME top --once 2>&1 | sed 's/^/  | /'
+echo "-- /metrics (flamethrower series):"
+M=$(curl -s "http://$FLAME_METRICS_LISTEN/metrics")
+echo "$M" | grep '^flame' | grep -v '_bucket' | head -12 | sed 's/^/  | /'
+echo "$M" | grep -q '^flame' && echo "  PASS metrics exported" || { echo "  FAIL no flamethrower metrics at $FLAME_METRICS_LISTEN"; FAIL=1; }
 timeout 400 $FLAME job wait "$J" >/dev/null 2>&1
 wait $FPID
 echo "  job: $($FLAME job result "$J" | head -1)"
@@ -49,7 +57,7 @@ segs=$($FLAME debug bucket-ls "jobs/$J/" | grep -c '/log/')
 echo "  segments in the bucket: $segs"
 # Live means the first line arrived long before the job ended.
 end=$(date +%s.%N)
-awk -v a="$first" -v b="$end" 'BEGIN{exit !(b-a > 30)}' && echo "  PASS the first line arrived $(awk -v a="$first" -v b="$end" 'BEGIN{printf "%.0f", b-a}') s before the end" \
+awk -v a="$first" -v b="$end" -v l="$LINES" 'BEGIN{exit !(b-a > l/2)}' && echo "  PASS the first line arrived $(awk -v a="$first" -v b="$end" 'BEGIN{printf "%.0f", b-a}') s before the end" \
   || { echo "  FAIL lines were not shown live"; FAIL=1; }
 verdict $FAIL
 exit $FAIL

@@ -16,6 +16,7 @@ demo_init() { # NAME
   export FLAME_S3_BUCKET=${FLAME_S3_BUCKET:-flamethrower-demo} FLAME_S3_PREFIX=$RUNID
   PORT=${DEMO_PORT:-$((27000 + $$ % 900))}
   export FLAME_LISTEN=127.0.0.1:$PORT FLAME_URL=http://127.0.0.1:$PORT
+  export FLAME_METRICS_LISTEN=127.0.0.1:$((PORT + 1000))
   export FLAME_JOIN_TOKEN=demo-join-$RUNID FLAME_API_TOKEN=demo-api-$RUNID
   trap demo_cleanup EXIT
 }
