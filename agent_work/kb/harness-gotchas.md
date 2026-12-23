@@ -71,3 +71,15 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
   require the audit to fail, and restore it (`tamper_audit`). Stop flamed first if the
   tampered state is one the reaper sweeps (`ADMITTING`, `FINALIZING`).
 - `demo-sN.sh` can be run from a fresh worktree after `make build images` (about a minute).
+- In a Go test, `t.Context()` is already cancelled when `t.Cleanup` functions run: a
+  cleanup that kills a cgroup with it returns at once and leaves the cgroup behind
+  (found writing `internal/vmm/cgroup/guard_linux_test.go`; use a fresh
+  `context.WithTimeout(context.Background(), …)`).
+- awk's `print` of epoch seconds gives `1.76e+09`; use `printf "%.6f"` (`probe-s8.sh`).
+- The `claims` table gets a row for every claim, including ones that grant nothing:
+  counting a session's rows shows a "nothing granted" window was not vacuous.
+- On tmpfs, `fallocate`/`truncate` set free space to the byte, and the agent advertises
+  `(statvfs free − reserve) >> 20` MiB, floored at 0 (`probe-s8.sh`).
+- `demo-s4` no longer excuses the left-down a1: each attempt's guard removes its
+  directory and cgroup when the agent dies (PLAN.md 2.4), and the check runs while a1 is
+  still down.

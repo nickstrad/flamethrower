@@ -5,14 +5,16 @@ covers the rows marked `holds` and nothing else. When a demo or a slice oracle c
 change its rows in the same commit; a check weaker than the plan's sentence is a filed
 question, never a silent choice.
 
-`before` is the state at 2b8d091; `now` is after the strengthening pass of 2026-12-23. Line
-numbers are of that change. Quotes are shortened.
+`before` is the state at 2b8d091; `now` is after the strengthening pass of 2026-12-23,
+updated by the follow-up batch of the same day (`opus/followups`: slice 4's left-down
+cleanup and its cancel leg). Line numbers are of the strengthening change. Quotes are
+shortened.
 
 | Verdict | before | now |
 |---|---|---|
-| holds | 28 | 57 |
-| weaker | 26 | 3 |
-| missing | 7 | 1 |
+| holds | 28 | 59 |
+| weaker | 26 | 2 |
+| missing | 7 | 0 |
 | pending (ARM) | 4 | 4 |
 
 ## Negative legs
@@ -92,7 +94,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "cancel three jobs, one of them just as it finishes" | `demo-s4.sh:232` | holds | holds |  |
 | (demonstrable) "a killed node's work is rerun elsewhere; a restarted agent takes its node over; a frozen one is fenced and rejoins" | `demo-s4.sh:263`, `demo-s4.sh:265`, `demo-s4.sh:267` | missing | holds |  |
 | (demonstrable) "A drained node hands work back" | `demo-s4.sh:183`, `demo-s4.sh:187` | weaker | holds | Every job finished inside the drain deadline before, so nothing was ever handed back. |
-| (property) "cancel against late success ... with `flamed` killed on both sides of the result write" | - | missing | missing | Not built: STATE.md next item 1 ([deferred minors](../../agent_work/questions/2026-12-23-deferred-review-minors.md), A1). |
+| (property) "cancel against late success ... with `flamed` killed on both sides of the result write" | `internal/clustertest/cancel_crash_int_test.go` (`TestCancelCrashAtResultWrite`, in `make test-int`) | missing | holds | Real `flamed` killed by `FLAME_CRASH_AT` at `decide.after_intent` and `decide.after_result`; each crashed run must settle as the uncrashed baseline. A test, not a demo step. |
 
 ## Slice 5
 

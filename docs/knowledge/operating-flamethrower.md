@@ -79,6 +79,14 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - Every agent crash or supersession charges the attempts it held (PLAN D10) — harnesses
   that crash agents must not leave other jobs on that node.
 - Live logs: the console is sealed into a segment every 2 s and uploaded at once.
+- Each running attempt has a guard: a `/bin/sh -c 'if read -r _; …'` process in its own
+  session, a child of the agent, outside the attempt cgroup (PLAN.md section 2.4). If the
+  agent dies (SIGKILL, crash point, OOM), the guard kills the attempt cgroup, waits for it
+  to empty, and removes the attempt cgroup and `attempts/<attempt_id>/`, so a node left
+  down keeps nothing. Do not kill guards by hand: one killed while its agent lives only
+  loses that protection; one killed after its agent died leaves the state to the next
+  start's sweep. Under the systemd unit the final kill of the unit's cgroup may take them
+  too; `Restart=on-failure` then sweeps.
 
 ## Routes added beyond PLAN 2.5's core set
 - `POST /v1/blobs/uploads` also returns a signed `get` for each digest already stored

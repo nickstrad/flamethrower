@@ -15,7 +15,9 @@ handoff.
 
 ## Part A: work for an agent, one unit each, in this order
 
-1. **Slice 4 cancel leg (plan-named, owed).** No harness kills `flamed` on both sides of the
+1. ~~**Slice 4 cancel leg (plan-named, owed).**~~ Done 2026-12-23 (`opus/followups`,
+   Nick's ruling): `TestCancelCrashAtResultWrite` in `internal/clustertest` kills the real
+   `flamed` at both points; no defect found. Was: No harness kills `flamed` on both sides of the
    result write during a cancel against a late success. Add a leg armed at
    `decide.after_intent` and `decide.after_result`.
 2. **The Complete retry can hold a drain past its deadline.** `internal/agent/node.go`
