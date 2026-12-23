@@ -128,3 +128,12 @@ bound; only ARM-ineligible work remained pending. All nine cases reached in init
 trials. No verified product break; L237-1 tracks administrative damage policy.
 Final ordered replay and independent review are next. Standard scoped gate ended
 PENDING(test-int); it intentionally avoided the shared-store restart target.
+
+Independent Sonnet review of 6f5306e returned FAIL on three test oracles (not product
+findings): stale Complete error identity, cache eviction/cap pressure, exact post-loss
+charges. The initial ordered replay completed 8 PASS / 1 LEAD, but those three PASS
+claims are withdrawn pending strengthened reruns. Initial review and replay are kept
+in evidence/237/review-initial.md and v1-* files. One repair round adds exact oracles,
+same-job dual finalization crashes, ADMITTING-window submit, full GC deletion categories,
+lock reasons and explicit damage projections. New ordered replay and fresh confirmation
+must pass before closeout.

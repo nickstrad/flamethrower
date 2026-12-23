@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Final sequential replay of the reassigned lane; first fixture failure stops the chain.
+# Final sequential replay of the reassigned lane; first nonzero test exit stops the chain.
 set -uo pipefail
 cd "$(dirname "$0")/../../.."
 S=agent_work/adversarial/sol
@@ -16,7 +16,7 @@ for id in s3-repair s3-expiry s7-gc s7-pages s2-decide s2-store s2-submit s3-bac
  rc=$?
  echo "$rc" > "$RUN/advsol237-$id.exit"
  if [ "$rc" != 0 ]; then
-  printf '%s\tNOT REACHED (fixture failure; inspect log)\t%s\t%s\n' "$id" "$rc" "$sha" >> "$E/replay.tsv"
+  printf '%s\tFAIL (triage required; inspect log)\t%s\t%s\n' "$id" "$rc" "$sha" >> "$E/replay.tsv"
   tail -20 "$E/replay-$id.log"
   exit "$rc"
  fi

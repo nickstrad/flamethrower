@@ -113,6 +113,7 @@ class Proxy:
      outer.get_arrived.set()
      if not outer.get_release.wait(20):raise TimeoutError('stalled GET barrier deadline')
     if outer.block_get and self.command=='GET':
+     with outer.mu:outer.events.append({'method':'GET','path':path,'status':503,'blocked':True,'observed_at':time.monotonic()})
      self.send_response(503);self.send_header('Content-Length','0');self.end_headers();return
     conn=http.client.HTTPConnection('127.0.0.1',upstream,timeout=20)
     headers={k:v for k,v in self.headers.items() if k.lower() not in ['connection','transfer-encoding']}

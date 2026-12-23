@@ -43,10 +43,16 @@ def repair():
    time.sleep(10) # multiple real reaper ticks, longer than both TTL and lease
    outage=c.sql("select job_id,state,charged,dispatched from jobs order by job_id")
    assert c.sql("select count(*) from jobs where state='FAILED'")=='0',outage
+   assert c.sql("select count(*) from attempts where state='LOST' and not settled")=='2','outage did not reach two unsettled LOST grants'
+   blocked=[x for x in proxy.events if x.get('blocked') and x['path'].endswith('/outcome.json')];assert blocked,'reaper did not reach blocked outcome read'
    charges=c.sql('select sum(charged) from jobs');time.sleep(3);assert c.sql('select sum(charged) from jobs')==charges,'repeated loss processing double charged'
    proxy.block_get=False;c.agent('b',flags=['--vcpus','2'])
    for j,want in [(a,b'fast\n'),(b,b'sibling\n')]:assert(c.success(j,90)/'x').read_bytes()==want
-   records.append({'stage_at_agent_crash':stage,'keys_at_crash':keys,'during_outage':outage,'charges_stable':charges})
+   exact_counts=c.sql('select job_id,charged,dispatched from jobs order by job_id')
+   assert c.sql('select count(*) from jobs where charged=1 and dispatched=2')=='2',exact_counts
+   time.sleep(3)
+   assert c.sql('select job_id,charged,dispatched from jobs order by job_id')==exact_counts,'repeated loss processing charged again after recovery'
+   records.append({'reaper_blocked_outcome_reads':blocked,'exact_counts_after_recovery':exact_counts,'stage_at_agent_crash':stage,'keys_at_crash':keys,'during_outage':outage,'charges_stable':charges})
    c.stop('b')
    # One-shot HTTP submits: the client never retries or completes these jobs.
    for point in ['submit.after_intent','submit.after_spec']:
@@ -58,13 +64,15 @@ def repair():
     # Same durable job is repaired, then interrupted during finalization twice.
     restart(c,'decide.after_intent');c.agent('final')
     crashed(c,'flamed');mid=c.sql(f"select state from jobs where job_id='{j}'");assert mid=='FINALIZING',mid
-    # Publishing recovery itself crosses decide.after_result only in Decide, so use a
-    # second job for after_result if startup's publish does not hit that crash point.
+    # Startup repair republishes this SAME job, then crashes after result durability.
+    env=dict(c.env,FLAME_CRASH_AT='decide.after_result')
+    c.spawn('flamed',[str(ROOT/'bin/flamed'),'serve'],env)
+    crashed(c,'flamed')
+    mid2=c.sql(f"select state from jobs where job_id='{j}'");assert mid2=='FINALIZING',mid2
+    persisted=store(c,'get',f'jobs/{j}/result.json').stdout
     restart(c);assert(c.success(j,90)/'x').read_bytes()==b'recovered\n'
-    records.append({'point':point,'job':j,'response':response,'mid':mid,'final':c.job(j)})
-   restart(c,'decide.after_result');j,st,_=c.submit('echo result-crash > out/x');assert st==200
-   crashed(c,'flamed');restart(c);assert(c.success(j,90)/'x').read_bytes()==b'result-crash\n'
-   records.append({'point':'decide.after_result','job':j,'final':c.job(j)})
+    assert store(c,'get',f'jobs/{j}/result.json').stdout==persisted,'same-job result changed after second finalization crash'
+    records.append({'point':point,'job':j,'response':response,'after_intent':mid,'after_result':mid2,'immutable_result':json.loads(persisted),'final':c.job(j)})
    assert c.sql("select count(*) from jobs where state in ('ADMITTING','FINALIZING') or charged>max_attempts")=='0'
    audit(c);print('s3-repair checked autonomous recovery and stable charges',flush=True)
  (E/'s3-repair.json').write_text(json.dumps(records,indent=2))
@@ -83,9 +91,12 @@ def gc():
    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
     a=pool.submit(c.api,'/v1/jobs/'+j,'PUT',body);b=pool.submit(c.cmd,[str(ROOT/'bin/flamed'),'gc','--delete'],None,False)
     submit=a.result();refused=b.result()
-   assert submit[0]==200,submit;assert refused.returncode!=0,refused.stdout;assert store(c,'get',key).stdout==reused
+   assert submit[0]==200,submit;assert refused.returncode!=0 and b'maintenance lock' in refused.stderr.lower(),(refused.stdout,refused.stderr);assert store(c,'get',key).stdout==reused
    c.agent('a');c.success(j);c.stop('a')
    disposable={'blobs/sha256/'+hashlib.sha256(b'orphan').hexdigest()[:2]+'/'+hashlib.sha256(b'orphan').hexdigest():b'orphan'}
+   # A losing file under a terminal job and an old-epoch file without a current grant.
+   disposable[f'jobs/{j}/attempts/{uuid.uuid4().hex}/output.tar']=b'losing partial output'
+   disposable[f'jobs/{uuid.uuid4().hex}/attempts/{uuid.uuid4().hex}/output.tar']=b'old epoch partial output'
    for k,v in disposable.items():store(c,'put',k,v)
    # Previously issued upload remains authorized while offline maintenance holds exclusivity.
    pending,st,_=c.submit('true');assert st==200
@@ -97,7 +108,7 @@ def gc():
    inventory={x['Key']:store(c,'get',x['Key']).stdout for x in json.loads(store(c,'list','').stdout)}
    dry=c.cmd([str(ROOT/'bin/flamed'),'gc']).stdout.decode();expected=set(disposable);actual={l.strip()[13:] for l in dry.splitlines() if l.strip().startswith('would delete ')};assert actual==expected,(dry,expected)
    p=c.spawn('gc',[str(ROOT/'bin/flamed'),'gc','--delete']);wait(lambda:'maintenance lock held' in (c.w/'gc.log').read_text(),5,'exclusive lock ownership');locked=time.monotonic()
-   blocked=c.cmd([str(ROOT/'bin/flamed'),'serve'],check=False);assert blocked.returncode!=0,'serve started under exclusive maintenance'
+   blocked=c.cmd([str(ROOT/'bin/flamed'),'serve'],check=False);assert blocked.returncode!=0 and b'maintenance lock' in blocked.stderr.lower(),(blocked.stdout,blocked.stderr)
    assert p.poll() is None and signed_bytes(upload,b'authorized partial upload')==200
    first_absent=None
    while p.poll() is None:
@@ -227,7 +238,9 @@ def damage():
     print(rebuild.stdout.decode(),aud.stdout.decode(),aud.stderr.decode(),flush=True)
     # Audit must never call corrupted winner bytes healthy. Rebuild may project durable
     # metadata despite byte damage; that administrative policy is not specified.
-    if kind in ['output','outcome']:assert aud.returncode!=0,('healthy damaged winner',key,aud.stdout)
+    assert aud.returncode!=0,('healthy damaged object',key,aud.stdout)
+    if kind=='spec':assert row=='',('damaged spec projected a validated row',row)
+    if kind=='result':assert row=='PENDING|-',('damaged result projected terminal truth',row)
     if kind in ['spec','result']:assert b'unreadable' in rebuild.stdout and (key.encode() in rebuild.stdout),rebuild.stdout
     reports.append({'kind':kind,'offending_key':key,'rebuild_exit':rebuild.returncode,'rebuild':rebuild.stdout.decode(),'audit_exit':aud.returncode,'audit':aud.stdout.decode(),'audit_stderr':aud.stderr.decode(),'row':row})
     store(d,'put',key,good)

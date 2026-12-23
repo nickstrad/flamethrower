@@ -2,6 +2,7 @@
 set -euo pipefail
 case_id=$1; seed=${2:-731}; pkg=control; source=control237
 case "$case_id" in
+ s2-submit-control) test=TestSol237Submit ;;
  s2-decide) test=TestSol237Decide ;;
  s3-expiry) test=TestSol237Expiry ;;
  s7-pages) test=TestSol237Pages ;;

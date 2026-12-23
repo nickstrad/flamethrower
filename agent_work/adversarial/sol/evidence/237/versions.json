@@ -1,0 +1,18 @@
+{
+  "product_sha": "2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d",
+  "fixture_sha": "6f5306e8f8a02f910960ee2e74b5fb9bd777f964",
+  "go": "go version go1.26.8 linux/amd64",
+  "scope": "x86_64, owned PG/S3 only; no product source edits",
+  "postgres": {
+    "id": "de68bf7189587a63871240f4a7ae2271f32462cc2838582ed533a85b3f9bc6c4",
+    "image": "postgres:17",
+    "image_digest": "sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3",
+    "project": "flamethrower-adv-sol"
+  },
+  "seaweedfs": {
+    "id": "1595eb31c7ff0fceef6090bd67df24c9c9081bc0a72413cd0c5ba81820e3f7e0",
+    "image": "chrislusf/seaweedfs:4.48",
+    "image_digest": "sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d",
+    "project": "flamethrower-adv-sol"
+  }
+}

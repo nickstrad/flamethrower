@@ -1,0 +1,28 @@
+{
+  "signed_upload_expiry_unix": 1798014347.0,
+  "first_delete_unix": 1798014349.2100956,
+  "delete_events": [
+    {
+      "method": "DELETE",
+      "path": "/flamethrower-sol/sol_32524de9d794/blobs/sha256/88/88f6811ab5d8fc6d3177f9b7609ae0fcebfda187e5046b62d38bb539e88b74d7",
+      "status": 204,
+      "persisted_at": 8671486.560480118,
+      "persisted_walltime": 1798014349.2100956
+    }
+  ],
+  "reused_key": "blobs/sha256/0b/0bfc9af32f8156374181bfb543491ae2ec2fdcdd4d3877324f11a34799961673",
+  "online_gc_exit": 1,
+  "dry_run": "flamed gc: kept specs 2, results 1, manifests 1, winners 1, blobs 3\nflamed gc: deletable: 0 losing-attempt files, 0 old-epoch attempt files, 1 unreachable blobs (6 bytes)\n  would delete blobs/sha256/88/88f6811ab5d8fc6d3177f9b7609ae0fcebfda187e5046b62d38bb539e88b74d7\n",
+  "expected_deleted": [
+    "blobs/sha256/88/88f6811ab5d8fc6d3177f9b7609ae0fcebfda187e5046b62d38bb539e88b74d7"
+  ],
+  "actual_deleted": [
+    "blobs/sha256/88/88f6811ab5d8fc6d3177f9b7609ae0fcebfda187e5046b62d38bb539e88b74d7"
+  ],
+  "issued_monotonic": 8671478.881095782,
+  "lock_monotonic": 8671480.495105969,
+  "earliest_observed_deletion": 8671486.635723319,
+  "gc_log": "flamed gc: maintenance lock held; waiting 6s for signed URLs to expire\nflamed gc: kept specs 2, results 1, manifests 1, winners 1, blobs 3\nflamed gc: deletable: 0 losing-attempt files, 0 old-epoch attempt files, 1 unreachable blobs (6 bytes)\nflamed gc: deleted 1 objects\n",
+  "second_dry_run": "flamed gc: kept specs 2, results 1, manifests 1, winners 1, blobs 3\nflamed gc: deletable: 0 losing-attempt files, 0 old-epoch attempt files, 0 unreachable blobs (0 bytes)\n",
+  "protected_inventory_count": 11
+}

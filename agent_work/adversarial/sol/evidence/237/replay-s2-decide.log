@@ -1,0 +1,46 @@
+case=s2-decide seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+=== RUN   TestSol237Decide
+    adv_sol237_test.go:33: [rapid] test #1 start (seed 731)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201f3047c688be07fccdcdb2605 loser=01a2a201f2d6778e97824435bbc88cb1 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #1 OK (384.605249ms)
+    adv_sol237_test.go:33: [rapid] test #2 start (seed 732)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: false
+    adv_sol237_test.go:91: persisted-before-release=01a2a201f44f749aaba7b852bbcb3726 loser=01a2a201f48772fbb1c8c6ac124af777 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #2 OK (360.856154ms)
+    adv_sol237_test.go:33: [rapid] test #3 start (seed 734)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201f5e77b938c73f6ee9b8d1044 loser=01a2a201f5b87124a91d92a14c7890cd retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #3 OK (359.523884ms)
+    adv_sol237_test.go:33: [rapid] test #4 start (seed 737)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: false
+    adv_sol237_test.go:91: persisted-before-release=01a2a201f7307a56bb7c4566278f4ae7 loser=01a2a201f7687b6a9392963082722fe1 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #4 OK (424.822979ms)
+    adv_sol237_test.go:33: [rapid] test #5 start (seed 741)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201f94b72eabd14058962dec441 loser=01a2a201f91d7a4494828ccc1694a051 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #5 OK (466.83733ms)
+    adv_sol237_test.go:33: [rapid] test #6 start (seed 746)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201fae97bd5a54629602fb25281 loser=01a2a201fab276db9e8133cfae9644a1 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #6 OK (428.022259ms)
+    adv_sol237_test.go:33: [rapid] test #7 start (seed 752)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201fc8871d2bc39d61e45fe7033 loser=01a2a201fc5c7c0bb56b785e93e631d4 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #7 OK (396.483886ms)
+    adv_sol237_test.go:33: [rapid] test #8 start (seed 759)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a201fe09783b95fa6502309a0788 loser=01a2a201fddd71ea8384c3e76520113e retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #8 OK (357.657648ms)
+    adv_sol237_test.go:33: [rapid] test #9 start (seed 767)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: false
+    adv_sol237_test.go:91: persisted-before-release=01a2a201ff3d71aa9e5213df24bfbcfe loser=01a2a201ff6c7d07a6ba62d97d091e08 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #9 OK (361.846191ms)
+    adv_sol237_test.go:33: [rapid] test #10 start (seed 776)
+    adv_sol237_test.go:47: [rapid] draw reverse-first-proposal: true
+    adv_sol237_test.go:91: persisted-before-release=01a2a2020151748984279ef0c28d8e14 loser=01a2a202012078f9abc65386ed0ec154 retry/confirmation exact bytes
+    adv_sol237_test.go:33: [rapid] test #10 OK (496.189234ms)
+    adv_sol237_test.go:33: [rapid] OK, passed 10 tests (4.037808554s)
+--- PASS: TestSol237Decide (4.04s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	4.051s

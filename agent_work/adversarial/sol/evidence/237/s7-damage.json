@@ -1,41 +1,41 @@
 [
   {
     "kind": "output",
-    "offending_key": "jobs/8a88a6491dc4428b8840d092c59851d9/attempts/01a2a1fb3d5e7cb8ad7dbacf935427b5/output.tar",
+    "offending_key": "jobs/a0307a9893ef4c03a553166749468a5e/attempts/01a2a202d77d757c915cc415e89baf06/output.tar",
     "rebuild_exit": 0,
-    "rebuild": "flamed rebuild: epoch 01a2a1fb546d77dcb19f44352204a549 (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0\n",
+    "rebuild": "flamed rebuild: epoch 01a2a202edc372edb2c50391f7eef48d (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0\n",
     "audit_exit": 1,
-    "audit": "  FAIL 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  output.tar hashes to sha256:6f229bc0f0be3d91514262fc9e2578847f1c37a1adf06f28fb5177a4894ce244, not the outcome digest\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
+    "audit": "  FAIL a0307a9893ef4c03a553166749468a5e SUCCEEDED  output.tar hashes to sha256:6f229bc0f0be3d91514262fc9e2578847f1c37a1adf06f28fb5177a4894ce244, not the outcome digest\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
     "audit_stderr": "flame: audit failed\n",
-    "row": "SUCCEEDED|01a2a1fb3d5e7cb8ad7dbacf935427b5"
+    "row": "SUCCEEDED|01a2a202d77d757c915cc415e89baf06"
   },
   {
     "kind": "outcome",
-    "offending_key": "jobs/8a88a6491dc4428b8840d092c59851d9/attempts/01a2a1fb3d5e7cb8ad7dbacf935427b5/outcome.json",
+    "offending_key": "jobs/a0307a9893ef4c03a553166749468a5e/attempts/01a2a202d77d757c915cc415e89baf06/outcome.json",
     "rebuild_exit": 0,
-    "rebuild": "flamed rebuild: epoch 01a2a1fb6247771787043187f8f00251 (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0\n",
+    "rebuild": "flamed rebuild: epoch 01a2a202fa6e7db3af10afab16cf7e3b (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0\n",
     "audit_exit": 1,
-    "audit": "  FAIL 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  winner outcome.json invalid: validation: decode: unexpected EOF\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
+    "audit": "  FAIL a0307a9893ef4c03a553166749468a5e SUCCEEDED  winner outcome.json invalid: validation: decode: unexpected EOF\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
     "audit_stderr": "flame: audit failed\n",
-    "row": "SUCCEEDED|01a2a1fb3d5e7cb8ad7dbacf935427b5"
+    "row": "SUCCEEDED|01a2a202d77d757c915cc415e89baf06"
   },
   {
     "kind": "spec",
-    "offending_key": "jobs/8a88a6491dc4428b8840d092c59851d9/spec.json",
+    "offending_key": "jobs/a0307a9893ef4c03a553166749468a5e/spec.json",
     "rebuild_exit": 0,
-    "rebuild": "flamed rebuild: epoch 01a2a1fb71f17708af034fc9f27d869a (new: true); specs 1, rows inserted 0, decided 0, unchanged 0, unreadable 1\n  unreadable: jobs/8a88a6491dc4428b8840d092c59851d9/spec.json\n",
+    "rebuild": "flamed rebuild: epoch 01a2a20308547b429d1615337a8d73ba (new: true); specs 1, rows inserted 0, decided 0, unchanged 0, unreadable 1\n  unreadable: jobs/a0307a9893ef4c03a553166749468a5e/spec.json\n",
     "audit_exit": 1,
-    "audit": "  FAIL bucket object with no row: result 8a88a6491dc4428b8840d092c59851d9\n  FAIL bucket object with no row: spec 8a88a6491dc4428b8840d092c59851d9\n  jobs=0 specs=1 results=1\n  FAIL spec jobs/8a88a6491dc4428b8840d092c59851d9/spec.json unreadable\n  blobs read back and verified: 2 (1 failed)\nAUDIT: FAIL (3 problems)\n",
+    "audit": "  FAIL bucket object with no row: result a0307a9893ef4c03a553166749468a5e\n  FAIL bucket object with no row: spec a0307a9893ef4c03a553166749468a5e\n  jobs=0 specs=1 results=1\n  FAIL spec jobs/a0307a9893ef4c03a553166749468a5e/spec.json unreadable\n  blobs read back and verified: 2 (1 failed)\nAUDIT: FAIL (3 problems)\n",
     "audit_stderr": "flame: audit failed\n",
     "row": ""
   },
   {
     "kind": "result",
-    "offending_key": "jobs/8a88a6491dc4428b8840d092c59851d9/result.json",
+    "offending_key": "jobs/a0307a9893ef4c03a553166749468a5e/result.json",
     "rebuild_exit": 0,
-    "rebuild": "flamed rebuild: epoch 01a2a1fb80447ac6b821cf297b7584e0 (new: true); specs 1, rows inserted 1, decided 0, unchanged 0, unreadable 1\n  unreadable: jobs/8a88a6491dc4428b8840d092c59851d9/result.json\n",
+    "rebuild": "flamed rebuild: epoch 01a2a2031a437e3fb684d95336022a36 (new: true); specs 1, rows inserted 1, decided 0, unchanged 0, unreadable 1\n  unreadable: jobs/a0307a9893ef4c03a553166749468a5e/result.json\n",
     "audit_exit": 1,
-    "audit": "  FAIL 8a88a6491dc4428b8840d092c59851d9 PENDING    result.json exists for a non-terminal row\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
+    "audit": "  FAIL a0307a9893ef4c03a553166749468a5e PENDING    result.json exists for a non-terminal row\n  jobs=1 specs=1 results=1\n  blobs read back and verified: 2 (0 failed)\nAUDIT: FAIL (1 problems)\n",
     "audit_stderr": "flame: audit failed\n",
     "row": "PENDING|-"
   }

@@ -1,0 +1,6 @@
+case=s7-pages seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+=== RUN   TestSol237Pages
+    adv_sol237_test.go:317: 1000-key first page next=jobs/01a2a201cb73702d840851a94a08ce5c/attempts/01a2a201cc0c73649c4ad3a890067dfd/page-padding/0996; independent 2-row inventory; 2 rebuilds; old Complete refused; new winner=01a2a201df7574b0b6d05e78b329f5fa
+--- PASS: TestSol237Pages (8.04s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	8.050s

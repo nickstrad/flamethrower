@@ -168,6 +168,18 @@ func TestSol237Expiry(t *testing.T) {
 			if _, err := e.svc.Heartbeat(ctx, hbReq(n, seq, a.AttemptID, false)); err != nil {
 				t.Fatal(err)
 			}
+			before, _ := e.pg.GetAttempt(ctx, a.AttemptID)
+			if e.clock.Now().Before(deadline) {
+				e.clock.Advance(time.Microsecond)
+			}
+			duplicate, err := e.svc.Heartbeat(ctx, hbReq(n, seq, a.AttemptID, false))
+			if err != nil || duplicate.Accepted {
+				t.Fatalf("absolute duplicate %+v %v", duplicate, err)
+			}
+			after, _ := e.pg.GetAttempt(ctx, a.AttemptID)
+			if !after.LeaseExpiresAt.Equal(before.LeaseExpiresAt) || !after.DeadlineAt.Equal(deadline) {
+				t.Fatal("duplicate extended lease/deadline while node stayed healthy")
+			}
 		}
 		if err := e.svc.ReaperTick(ctx); err != nil {
 			t.Fatal(err)
@@ -298,12 +310,21 @@ func TestSol237Pages(t *testing.T) {
 	if err != nil || len(gs) != 1 || gs[0].AttemptID == stale || gs[0].AttemptID == noObjects {
 		t.Fatalf("fresh grant %+v %v", gs, err)
 	}
-	if _, err := svc.Complete(ctx, stale); err == nil {
-		t.Fatal("old Complete accepted")
+	e2.writeOutcome(t, ctx, unfinished, stale, n, true)
+	if _, err := svc.Complete(ctx, stale); codeOf(err) != "unknown_attempt" {
+		t.Fatalf("old Complete needs unknown_attempt, got %v", err)
+	}
+	if _, _, err := e.raw.Get(ctx, domain.ResultKey(unfinished).String(), 1<<20); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("old Complete published result: %v", err)
 	}
 	e2.writeOutcome(t, ctx, unfinished, gs[0].AttemptID, n2, true)
-	if _, err := svc.Complete(ctx, gs[0].AttemptID); err != nil {
-		t.Fatal(err)
+	answer, err := svc.Complete(ctx, gs[0].AttemptID)
+	if err != nil || answer.Result == nil || answer.Result.WinningAttempt == nil || *answer.Result.WinningAttempt != gs[0].AttemptID {
+		t.Fatalf("new winner %+v %v", answer, err)
+	}
+	storedOutput, _, err := e.raw.Get(ctx, domain.OutputKey(unfinished, gs[0].AttemptID).String(), 1<<20)
+	if err != nil || !bytes.Equal(storedOutput, outputFor(gs[0].AttemptID)) || answer.Result.OutputDigest == nil || domain.DigestOf(storedOutput) != *answer.Result.OutputDigest {
+		t.Fatal("new winner bytes/digest did not match new attempt")
 	}
 	for k, v := range inventory {
 		bb, _, err := e.raw.Get(ctx, k, 1<<20)
@@ -315,4 +336,62 @@ func TestSol237Pages(t *testing.T) {
 		t.Fatal("shared input changed")
 	}
 	t.Logf("1000-key first page next=%s; independent 2-row inventory; 2 rebuilds; old Complete refused; new winner=%s", next, gs[0].AttemptID)
+}
+
+// Submit's acknowledgement is lost inside the ADMITTING window, not after confirmation.
+func TestSol237Submit(t *testing.T) {
+	b := sol237Backend(t)
+	url := pgstoretest.URL(t)
+	rapid.Check(t, func(rt *rapid.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		e := newEnv(rt, url, b)
+		job := domain.NewJobID()
+		key := domain.SpecKey(job).String()
+		req := request(0, 3)
+		bar := e.fault.Hold(objstore.OpCreateIfAbsent, objstore.After, objstore.KeyIs(key))
+		defer bar.Release()
+		e.fault.LoseResponses(objstore.OpCreateIfAbsent, objstore.KeyIs(key), 1)
+		initial := make(chan error, 1)
+		go func() { _, err := e.svc.Submit(ctx, job, req); initial <- err }()
+		if err := bar.WaitArrived(ctx, 1); err != nil {
+			rt.Fatal(err)
+		}
+		stored := readStable(rt, ctx, e.raw, key, 1)
+		original, err := domain.DecodeSpec(stored)
+		if err != nil || e.imageGen(original.Image) != "m1" {
+			rt.Fatalf("original pin %+v %v", original, err)
+		}
+		row, err := e.pg.GetJob(ctx, job)
+		if err != nil || row.State != domain.JobAdmitting {
+			rt.Fatalf("missing ADMITTING barrier: %+v %v", row, err)
+		}
+		if err := e.moveTag(ctx); err != nil {
+			rt.Fatal(err)
+		}
+		peer := e.peer(rt, ctx, e.clock.Now())
+		var equivalent domain.Spec
+		var equalErr, changedErr error
+		together([]func(){func() { equivalent, equalErr = peer.svc.Submit(ctx, job, req.Normalize()) }, func() { _, changedErr = peer.svc.Submit(ctx, job, request(1, 3)) }}, drawDelays(rt, 2))
+		if equalErr != nil || !bytes.Equal(domain.Encode(equivalent), stored) || codeOf(changedErr) != "job_id_conflict" {
+			rt.Fatalf("ADMITTING replay equal=%v changed=%v", equalErr, changedErr)
+		}
+		bar.Release()
+		if err := <-initial; !errors.Is(err, domain.ErrInfrastructure) {
+			rt.Fatalf("first acknowledgement was not lost: %v", err)
+		}
+		row, err = e.pg.GetJob(ctx, job)
+		if err != nil || row.State != domain.JobPending || !bytes.Equal(row.Spec, stored) {
+			rt.Fatalf("replayed row %+v %v", row, err)
+		}
+		keys := listKeys(rt, ctx, e.raw, domain.JobPrefix(job))
+		if len(keys) != 1 || keys[0] != key {
+			rt.Fatalf("one spec required: %v", keys)
+		}
+		atts, err := e.pg.JobAttempts(ctx, job)
+		if err != nil || len(atts) != 0 {
+			rt.Fatalf("submit minted attempts %v %v", atts, err)
+		}
+		rt.Logf("ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant")
+	})
 }

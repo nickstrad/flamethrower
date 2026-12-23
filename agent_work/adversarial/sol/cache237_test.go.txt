@@ -6,6 +6,7 @@ package agent_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"github.com/nickstrad/flamethrower/internal/agent"
 	"github.com/nickstrad/flamethrower/internal/domain"
@@ -19,9 +20,9 @@ import (
 )
 
 func TestSol237Cache(t *testing.T) {
-	bodies := [][]byte{bytes.Repeat([]byte("p"), 16), bytes.Repeat([]byte("a"), 40), bytes.Repeat([]byte("b"), 40)}
+	bodies := [][]byte{bytes.Repeat([]byte("p"), 16), bytes.Repeat([]byte("a"), 40), bytes.Repeat([]byte("b"), 40), bytes.Repeat([]byte("c"), 16), bytes.Repeat([]byte("d"), 40)}
 	var mu sync.Mutex
-	calls := [3]int{}
+	calls := [5]int{}
 	arrived := make(chan int, 2)
 	release := make(chan struct{})
 	defer func() {
@@ -40,7 +41,7 @@ func TestSol237Cache(t *testing.T) {
 		mu.Unlock()
 		body := bodies[i]
 		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
-		if i > 0 && n == 1 {
+		if i > 0 && i < 3 && n == 1 {
 			w.Write(body[:20])
 			w.(http.Flusher).Flush()
 			arrived <- i
@@ -61,7 +62,7 @@ func TestSol237Cache(t *testing.T) {
 		}
 		srv.Close()
 	}()
-	refs := make([]agent.BlobRef, 3)
+	refs := make([]agent.BlobRef, len(bodies))
 	for i, b := range bodies {
 		refs[i] = agent.BlobRef{Digest: domain.DigestOf(b), Size: int64(len(b)), Get: agent.SignedURL{URL: fmt.Sprintf("%s/%d", srv.URL, i), Method: "GET"}}
 	}
@@ -107,6 +108,18 @@ func TestSol237Cache(t *testing.T) {
 	if disk > used {
 		t.Fatalf("disk=%d reserved=%d", disk, used)
 	}
+	pressure, stop := context.WithTimeout(ctx, 60*time.Millisecond)
+	err = c.Acquire(pressure, refs[3])
+	stop()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("over-cap acquire beside pin and reservations: %v", err)
+	}
+	if u, _, _ := c.Stats(); u != 96 {
+		t.Fatalf("pressure changed reservations: %d", u)
+	}
+	if b, err := os.ReadFile(c.Path(refs[0].Digest)); err != nil || !bytes.Equal(b, bodies[0]) {
+		t.Fatal("pressure evicted pinned entry")
+	}
 	close(release)
 	for i := 0; i < 2; i++ {
 		v := <-done
@@ -126,7 +139,7 @@ func TestSol237Cache(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("short fill became cache hit: %d calls", count)
 	}
-	for i, ref := range refs {
+	for i, ref := range refs[:3] {
 		b, err := os.ReadFile(c.Path(ref.Digest))
 		if err != nil || !bytes.Equal(b, bodies[i]) {
 			t.Fatalf("pinned/intact %d %v", i, err)
@@ -136,5 +149,21 @@ func TestSol237Cache(t *testing.T) {
 	if used != 96 {
 		t.Fatalf("final cap %d", used)
 	}
-	t.Logf("HTTP fills overlap: 96/96 reserved; pinned 16 bytes survived; truncated fill absent, intact retry performed second GET")
+	c.Release(refs[2].Digest)
+	if err := c.Acquire(ctx, refs[4]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(c.Path(refs[2].Digest)); !os.IsNotExist(err) {
+		t.Fatal("released entry was not evicted under pressure")
+	}
+	for _, i := range []int{0, 1, 4} {
+		b, err := os.ReadFile(c.Path(refs[i].Digest))
+		if err != nil || !bytes.Equal(b, bodies[i]) {
+			t.Fatalf("pinned entry %d lost under eviction pressure: %v", i, err)
+		}
+	}
+	if u, _, _ := c.Stats(); u != 96 {
+		t.Fatalf("eviction cap=%d", u)
+	}
+	t.Logf("HTTP fills overlap: 96/96 reserved; over-cap acquisition timed out; pinned 16 bytes survived eviction pressure; truncated fill absent, intact retry performed second GET")
 }

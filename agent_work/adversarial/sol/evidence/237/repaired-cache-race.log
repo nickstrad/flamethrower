@@ -1,0 +1,5 @@
+=== RUN   TestSol237Cache
+    adv_sol237_test.go:168: HTTP fills overlap: 96/96 reserved; over-cap acquisition timed out; pinned 16 bytes survived eviction pressure; truncated fill absent, intact retry performed second GET
+--- PASS: TestSol237Cache (0.08s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	1.120s
