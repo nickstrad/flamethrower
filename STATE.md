@@ -5,30 +5,32 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23).** Plan final. Fable wrote v1, Astra critiqued it, Fable revised it
-with last say (Nick's ruling). No product code exists. Next is slice 0.
+**Status (2026-12-23, Opus build run).** Slices 0 and 1 built on branch `opus/build`,
+harnesses `VERDICT: PASS` (`make demo-s0`, `make demo-s1`); not yet reviewed (Fable reviews
+Opus builds) or merged to `main`. Slice 2 is next.
 
 ## Done
 
-- Plan v1, coding approach, agent files and `agent_work/` scaffolding (2e4e09f, 2dee03d,
-  0ddbe54, b44632d).
-- Astra's critique: 7 blocking, 13 should-fix, 3 nits. All 23 accepted, six of them by a
-  different mechanism than the one proposed. Dispositions: PLAN.md section 12; reasons:
-  `/root/runs/flamethrower-2026-12-22/plan-final-response.md`. Commit 30704ed.
-- vm-1 reality check: KVM usable. Firecracker v1.17.0 boots (`agent_work/scripts/kvm-smoke.sh`,
-  `VERDICT: PASS`); Firecracker v1.19.0 with guest kernel 6.1.155 boots and exits cleanly
-  (lab-tools smoke test, `/opt/lab-firecracker`). The plan builds on the v1.19.0 pair.
+- Plan final (2e4e09f … 30704ed); dispositions in PLAN.md section 12.
+- Slice 0: skeleton, compose, Makefile budgets, pins and image recipe, slot locks, cgroups,
+  `flame preflight`, gate and import check. Launcher decision: SDK default, config-file
+  fallback (`docs/knowledge/launcher-qualification.md`).
+- Slice 1: flame-init, guestio, both runners, runner contract suite, `flame run-local`,
+  `scripts/demo-s1.sh`. Emulated ARM leg: `PENDING` (no qemu).
+- Written ahead, not yet exercised against services: `internal/pgstore`, `internal/control`,
+  `internal/httpapi`, `internal/agent` node loop.
 
 ## In progress
 
-- Nothing.
+- Slice 2 (first distributed job): `cmd/flamed`, `cmd/flame-agent`, pgstore/control
+  integration tests, `scripts/demo-s2.sh`. Progress rows:
+  `/root/runs/flamethrower-2026-12-22/build-progress.md`.
 
 ## Next, in order
 
-1. Slice 0 (ground truth and skeleton, PLAN.md section 8): one fresh builder agent in its
-   own worktree. It can start now; nothing in it waits on Nick.
-2. Slices 1 to 4 in order, one fresh agent each, each reviewed before landing.
-3. Slices 5 and 6 in parallel after 4; then 7; then 8.
+1. Slice 2, then 3 and 4 on `opus/build`.
+2. Fable review of `opus/build`; merge to `main` only on PASS.
+3. Slices 5 and 6 (slice 5's Pi leg stays `PENDING` while the Pis are down).
 
 ## Open decisions and blockers
 
@@ -42,11 +44,11 @@ with last say (Nick's ruling). No product code exists. Next is slice 0.
 - Fable (reviewer): lab-tools branch `feat/firecracker-host-setup` (33d9482, a5734db) has
   not had its review. Flamethrower uses its install at `/opt/lab-firecracker` read-only by
   path and digest; if the review fails it, slice 0 installs the same pinned release.
-- Slice 0 decides Go SDK versus config-file launcher by the qualification in PLAN.md 6.1.
 
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- No background run belongs to this project right now. Run records for the planning round
+- Build branch `opus/build` in `/root/Software/flamethrower`. The build run is
+  `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.

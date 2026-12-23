@@ -7,11 +7,9 @@ who added it and when. Update the "last run" note when you use one. Broken scrip
 fixed or deleted. Go tools, when there are any, live in their own module in this folder so
 the product module's dependency rules are unaffected.
 
-Planned by slice 0, not yet present: `gate.sh` (the standard gate) and `check-imports.sh`
-(the package boundary check, including `cmd/flame-init`'s allowed imports). See
-CODING-APPROACH.md section 9. Slice 0's `flame preflight` wraps and then replaces
-`kvm-smoke.sh`; until then that script tests the old v1.17.0 install, not the v1.19.0
-pair the plan builds on.
+`flame preflight` (slice 0, `make preflight`, `scripts/demo-s0.sh`) replaces `kvm-smoke.sh`
+for the v1.19.0 pair; `kvm-smoke.sh` still tests only the old v1.17.0 install. Product demo
+drivers live in `scripts/demo-sN.sh`, not here.
 
 ## Index
 
@@ -28,3 +26,11 @@ pair the plan builds on.
   Last run: 2026-12-23, `--all` on the first commit: OK; also failed as intended on a work
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
+- `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
+  `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
+  host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Last run: vm-1,
+  2026-12-23, slices 0–1 commit. Added by Opus 5.5, build, 2026-12-23.
+- `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
+  `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
+  `guestio` and `x/sys`; rapid only in tests and `*test` helper packages. Fails if
+  `go list` fails. Last run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.

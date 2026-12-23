@@ -1,12 +1,11 @@
-// Command flame — see PLAN.md section 2. Built slice by slice (PLAN.md section 8).
+// Command flame is the Flamethrower CLI: preflight, run-local, image push, job and node
+// commands. See `flame --help`.
 package main
 
 import (
-	"fmt"
 	"os"
+
+	"github.com/nickstrad/flamethrower/internal/cli"
 )
 
-func main() {
-	fmt.Fprintln(os.Stderr, "flame: not built yet")
-	os.Exit(1)
-}
+func main() { os.Exit(cli.Main(os.Args[1:], os.Stdout, os.Stderr)) }

@@ -179,7 +179,9 @@ func pathNode(r *http.Request) (domain.NodeID, error) {
 	return id, nil
 }
 
-func signedDTO(s control.Signed) SignedDTO { return SignedDTO{Method: s.Method, URL: s.URL, Headers: s.Headers} }
+func signedDTO(s control.Signed) SignedDTO {
+	return SignedDTO{Method: s.Method, URL: s.URL, Headers: s.Headers}
+}
 
 // ---- CLI routes ----
 

@@ -71,3 +71,23 @@ func TestFirecrackerRunnerContract(t *testing.T) {
 	img := FirecrackerImage(t)
 	Run(t, r, img, time.Second)
 }
+
+// TestFirecrackerSDKRunnerContract runs the same contract through the Go SDK launcher
+// (the slice 0 qualification's second candidate).
+func TestFirecrackerSDKRunnerContract(t *testing.T) {
+	_ = NewFirecracker(t) // skips unless FLAME_TEST_KVM=1
+	root, err := cgroup.Open(filepath.Join(cgroup.DefaultRoot, "test-sdk-"+filepath.Base(t.TempDir())))
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(root.Path) })
+	bin := os.Getenv("FLAME_FIRECRACKER")
+	if bin == "" {
+		bin = "/opt/lab-firecracker/bin/firecracker"
+	}
+	r, err := firecracker.NewSDK(firecracker.Config{Binary: bin, Cgroups: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	Run(t, r, FirecrackerImage(t), time.Second)
+}

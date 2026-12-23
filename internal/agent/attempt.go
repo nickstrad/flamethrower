@@ -136,6 +136,14 @@ func BuildInputDrive(plan AttemptPlan, path string) error {
 // from and then remove.
 func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (AttemptReport, error) {
 	var rep AttemptReport
+	// Launchers may change directory: every path they see is absolute.
+	for _, p := range []*string{&plan.Dir, &plan.Image.Kernel, &plan.Image.Rootfs} {
+		abs, err := filepath.Abs(*p)
+		if err != nil {
+			return rep, err
+		}
+		*p = abs
+	}
 	if err := os.MkdirAll(plan.Dir, 0o700); err != nil {
 		return rep, err
 	}

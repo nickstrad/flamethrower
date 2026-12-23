@@ -70,6 +70,12 @@ func Cases(timeoutScale time.Duration) []Case {
 			Res: small, RunTimeout: 30 * timeoutScale,
 			Want: domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
 			WantFiles: map[string]string{"d.txt": "done\n"}, WantLog: "spawned"},
+		{Name: "isolation", Command: []string{"/bin/sh", "-c",
+			"if touch /rootfs-write-probe 2>/dev/null; then echo rootfs-writable; exit 9; fi; " +
+				"ls /sys/class/net > /work/out/net.txt; [ \"$(cat /work/out/net.txt)\" = lo ] || exit 8; echo isolated"},
+			Res: small, RunTimeout: 30 * timeoutScale,
+			Want: domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
+			WantFiles: map[string]string{"net.txt": "lo\n"}, WantLog: "isolated"},
 		{Name: "log_cap", Command: []string{"/bin/sh", "-c", "yes chatty-guest-line | head -c 200000; echo"}, Res: small,
 			RunTimeout: 60 * timeoutScale,
 			Want:       domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
@@ -96,6 +102,8 @@ func ScriptFor() vmmtest.Script {
 			return vmmtest.Behaviour{Overflow: true}
 		case strings.Contains(cmd, "spawned"):
 			return vmmtest.Behaviour{Console: []byte("spawned\n"), Files: map[string][]byte{"d.txt": []byte("done\n")}}
+		case strings.Contains(cmd, "rootfs-write-probe"):
+			return vmmtest.Behaviour{Console: []byte("isolated\n"), Files: map[string][]byte{"net.txt": []byte("lo\n")}}
 		case strings.Contains(cmd, "chatty"):
 			return vmmtest.Behaviour{Console: bytes.Repeat([]byte("chatty-guest-line\n"), 200000/18)}
 		}
