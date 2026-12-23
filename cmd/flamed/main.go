@@ -1,7 +1,7 @@
 // Command flamed is the control plane (PLAN.md section 2): the HTTP API, the reaper and
 // the epoch, over Postgres (live and cached data) and the object store (the durable record).
 //
-//	flamed serve    [--listen ADDR] [--reaper-every D]   (default subcommand)
+//	flamed serve    [--listen ADDR] [--metrics-listen ADDR] [--reaper-every D]   (default subcommand)
 //	flamed migrate
 //
 // Configuration comes from the environment; secrets from the environment or a 0600 file
@@ -15,6 +15,7 @@
 //	FLAME_JOIN_TOKEN              agents present it (secret; empty disables, dev only)
 //	FLAME_API_TOKEN               the CLI presents it (secret; empty disables, dev only)
 //	FLAME_LEASE, FLAME_SESSION_TTL, FLAME_HEARTBEAT, FLAME_ADMIT_TIMEOUT   durations (harnesses shorten them)
+//	FLAME_METRICS_LISTEN          GET /metrics address (default 127.0.0.1:27790; set empty to disable)
 //	FLAME_EVENTS_RETENTION        how long a terminal job keeps its job_events (default 168h; 0 drops the age bound)
 //	FLAME_CRASH_AT                crash points (internal/crashpoint)
 package main
@@ -96,6 +97,11 @@ func run(args []string) error {
 	}
 	fs := flag.NewFlagSet("flamed "+sub, flag.ContinueOnError)
 	listen := fs.String("listen", envOr("FLAME_LISTEN", "127.0.0.1:7700"), "listen address")
+	metricsDef, set := os.LookupEnv("FLAME_METRICS_LISTEN") // set and empty disables
+	if !set {
+		metricsDef = "127.0.0.1:27790"
+	}
+	metricsListen := fs.String("metrics-listen", metricsDef, "address of GET /metrics; empty disables")
 	reaperEvery := fs.Duration("reaper-every", time.Second, "reaper tick")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -182,6 +188,7 @@ func run(args []string) error {
 		return err
 	}
 	log.Info("flamed serving", "listen", ln.Addr().String(), "epoch", svc.Epoch().String(), "pid", os.Getpid())
+	defer startMetrics(*metricsListen, svc, log)()
 	go svc.RunReaper(ctx, *reaperEvery)
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

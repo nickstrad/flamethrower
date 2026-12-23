@@ -31,6 +31,8 @@ while read -r pkg imports; do
         case "$rel" in internal/objstore*) ;; *) breach "$rel" "$imp" "S3 SDK only in internal/objstore" ;; esac ;;
       github.com/firecracker-microvm/*)
         case "$rel" in internal/vmm/firecracker*) ;; *) breach "$rel" "$imp" "Firecracker SDK only in internal/vmm/firecracker" ;; esac ;;
+      go.opentelemetry.io/*|github.com/prometheus/*)
+        case "$rel" in internal/telemetry*|cmd/*) ;; *) breach "$rel" "$imp" "telemetry libraries only in internal/telemetry and cmd/" ;; esac ;;
       github.com/spf13/*)
         case "$rel" in internal/cli*|cmd/*) ;; *) breach "$rel" "$imp" "cobra only in internal/cli and cmd/" ;; esac ;;
     esac

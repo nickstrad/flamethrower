@@ -590,7 +590,7 @@ allows and get no interface and no fake.
 | Retry | `github.com/cenkalti/backoff/v5` | adapters and `internal/agent` |
 | Logs | `log/slog` (standard library) | everywhere, injected |
 | HTTP | `net/http` (standard library, Go 1.22 route patterns) | `internal/httpapi` |
-| Telemetry | The OpenTelemetry Go SDK and one exporter, named and added with its row when slice 6 lands | a telemetry adapter package |
+| Telemetry | The OpenTelemetry Go SDK (`go.opentelemetry.io/otel`, `otel/metric`, `otel/sdk/metric`, v1.48.0) and its Prometheus exporter (`go.opentelemetry.io/otel/exporters/prometheus` v0.70.0, over `github.com/prometheus/client_golang` v1.25.0 for the registry and the `/metrics` handler). All Apache-2.0; released 2026-12-03 (client_golang 2026-10-08) and actively developed (134 and 80 open issues on 2026-12-23) | `internal/telemetry` and `cmd/` (enforced by `check-imports.sh`) |
 
 Local services, by Docker Compose: `postgres:17` and `chrislusf/seaweedfs:4.48`, the images
 already in use on vm-1, on Flamethrower's own ports, SeaweedFS on a persistent volume.

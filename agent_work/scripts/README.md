@@ -32,5 +32,6 @@ drivers live in `scripts/demo-sN.sh`, not here.
   2026-12-23, slices 0–1 commit. Added by Opus 5.5, build, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
-  `guestio` and `x/sys`; rapid only in tests and `*test` helper packages. Fails if
-  `go list` fails. Last run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
+  `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
+  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
+  run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.

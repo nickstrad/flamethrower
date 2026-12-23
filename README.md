@@ -34,3 +34,11 @@ Flags: `--launcher sdk|config-file`, `--timeout`, `--vcpus`, `--mem-mib`, `--scr
 `make deps-up`), `make test-vm` (boots VMs). Gate: `agent_work/scripts/gate.sh <base>`.
 
 Each slice in the plan adds a row here.
+
+## Watching a cluster
+
+`bin/flame top` (with `FLAME_URL` and `FLAME_API_TOKEN`) shows nodes, queue depth, queue age and running attempts,
+refreshing every 2 s; `--once` prints one frame and `--json` the status (`GET /v1/status`) once. `flamed` serves
+Prometheus metrics at `http://127.0.0.1:27790/metrics` (`--metrics-listen`, env `FLAME_METRICS_LISTEN`; empty
+disables). The endpoint has no token, so keep it on a private address. `job_events` are kept for 7 days after a
+job ends (env `FLAME_EVENTS_RETENTION`).
