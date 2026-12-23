@@ -46,6 +46,10 @@ func Host(o Options) Report {
 	var uts unix.Utsname
 	_ = unix.Uname(&uts)
 	rep := Report{Host: hn, Arch: runtime.GOARCH}
+	if runtime.GOARCH != "amd64" {
+		// The platform is x86_64 only (PLAN.md D26). No row on amd64, so its report is unchanged.
+		rep.add("arch", Fail, fmt.Sprintf("%s; Flamethrower runs on x86_64 hosts only", runtime.GOARCH))
+	}
 	rep.add("host", Info, fmt.Sprintf("%s, kernel %s, page size %d, uid %d", unix.ByteSliceToString(uts.Machine[:]),
 		unix.ByteSliceToString(uts.Release[:]), os.Getpagesize(), os.Getuid()))
 	if os.Getpagesize() != 4096 {

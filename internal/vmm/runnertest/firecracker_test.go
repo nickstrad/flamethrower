@@ -11,7 +11,7 @@
 // The jailed variants (slice 8) run the same cases with Firecracker under the jailer
 // (chroot, uid 64000, default seccomp), for both launchers; jail_test.go proves the
 // confinement itself and the launcher-kill case.
-// What they do not prove: arm64 guests (emulated leg, section 9).
+// What they do not prove: anything beyond the x86_64 image (the platform is x86_64 only, PLAN.md D26).
 package runnertest
 
 import (
@@ -31,8 +31,10 @@ import (
 // FirecrackerImage loads images/out/<arch>/image.json, skipping the test if absent.
 func FirecrackerImage(t testing.TB) agent.Image {
 	t.Helper()
-	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
-	dir := filepath.Join("..", "..", "..", "images", "out", arch)
+	if runtime.GOARCH != "amd64" {
+		t.Skipf("Firecracker images are x86_64 only, host is %s", runtime.GOARCH)
+	}
+	dir := filepath.Join("..", "..", "..", "images", "out", "x86_64")
 	b, err := os.ReadFile(filepath.Join(dir, "image.json"))
 	if err != nil {
 		t.Skipf("no image (run images/build-images.sh): %v", err)

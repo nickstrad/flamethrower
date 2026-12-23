@@ -55,11 +55,13 @@ func envOr(k, def string) string {
 	return def
 }
 
-func goArch() string {
-	if runtime.GOARCH == "arm64" {
-		return "arm64"
+// hostArch is the node's architecture. The platform is x86_64 only (PLAN.md D26): an
+// agent built for anything else refuses to start rather than register.
+func hostArch() (string, error) {
+	if runtime.GOARCH != "amd64" {
+		return "", fmt.Errorf("flame-agent runs on x86_64 (amd64) hosts only, not %s", runtime.GOARCH)
 	}
-	return "amd64"
+	return "amd64", nil
 }
 
 func run(args []string) error {
@@ -83,6 +85,10 @@ func run(args []string) error {
 		"cgroup v2 directory this agent creates its children in; \"self\" = the agent's own (systemd Delegate=yes) cgroup (env FLAME_CGROUP_ROOT)")
 	allowNoVM := fs.Bool("allow-no-vm", os.Getenv("FLAME_ALLOW_NO_VM") == "1", "start without KVM/Firecracker; register with no firecracker capability, PLAN.md 6.2 (env FLAME_ALLOW_NO_VM=1)")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	arch, err := hostArch()
+	if err != nil {
 		return err
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})).With("node", *name)
@@ -135,7 +141,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	cfg := agent.Config{StateDir: *stateDir, Name: *name, Arch: goArch(), FCVersion: *fcVersion, Capabilities: caps,
+	cfg := agent.Config{StateDir: *stateDir, Name: *name, Arch: arch, FCVersion: *fcVersion, Capabilities: caps,
 		Capacity:   agent.Capacity{VCPUs: *vcpus, MemMiB: *mem, DiskMiB: *disk},
 		CacheBytes: *cacheMiB << 20, DiskReserve: *reserveMiB << 20,
 		// If this process dies mid-attempt, the guard removes that attempt's directory
