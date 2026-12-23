@@ -30,7 +30,7 @@ Branch: `opus/build`. The jailer half of slice 8 is a separate helper branch
 
 ## Pain points
 
-`agent_work/pain-points/2026-12-23-edited-running-demo-script.md` (new). Otherwise none new as files — the three surprises (agent drain on TERM holding the harness, cache
+`agent_work/pain-points/2026-12-23-edited-running-demo-script.md` and `agent_work/pain-points/2026-12-23-go-cache-cleaned-mid-gate.md` (new). Otherwise none new as files — the three surprises (agent drain on TERM holding the harness, cache
 size, submit validation) are harness knowledge, written in `agent_work/kb/harness-gotchas.md`.
 
 ## Scripts
