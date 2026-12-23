@@ -15,3 +15,5 @@ win.
   cost, and the model gotchas (non-atomic Complete, lost result replies).
 - [harness-gotchas.md](harness-gotchas.md) — writing `scripts/demo-sN.sh`: the shared
   library, charging on agent crashes, store readiness, guest timestamps.
+- [jailer-gotchas.md](jailer-gotchas.md) — Firecracker's jailer: Pdeathsig cleared by the
+  uid drop, inherited fds closed, cgroup flags to avoid, socket path length, SDK validation.

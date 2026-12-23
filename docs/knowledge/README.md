@@ -14,3 +14,5 @@ what was verified, how, when and by whom. Working notes and gotchas belong in
   codes, deterministic output tars.
 - [operating-flamethrower.md](operating-flamethrower.md) — flamed/flame-agent configuration,
   crash points, the maintenance lock, rebuild, extra routes, CLI retry and the audit oracle.
+- [jailer.md](jailer.md) — the opt-in jailer (slice 8): chroot layout, uid 64000, seccomp,
+  cgroup unchanged, the watchdog that replaces Pdeathsig, the slot holder.

@@ -74,6 +74,9 @@ func run(args []string) error {
 	reserveMiB := fs.Int64("disk-reserve-mib", int64(envInt("FLAME_DISK_RESERVE_MIB", 1024)), "free disk kept back, MiB (env FLAME_DISK_RESERVE_MIB)")
 	launcher := fs.String("launcher", envOr("FLAME_LAUNCHER", "sdk"), "sdk or config-file, PLAN.md 6.1 (env FLAME_LAUNCHER)")
 	fcBin := fs.String("firecracker", envOr("FLAME_FIRECRACKER", "/opt/lab-firecracker/bin/firecracker"), "firecracker binary (env FLAME_FIRECRACKER)")
+	jailer := fs.String("jailer", os.Getenv("FLAME_JAILER"), "run Firecracker under this jailer binary (chroot, dropped privileges, seccomp), e.g. /opt/lab-firecracker/bin/jailer; empty = off (env FLAME_JAILER)")
+	jailUID := fs.Int("jail-uid", envInt("FLAME_JAIL_UID", 0), "uid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_UID)")
+	jailGID := fs.Int("jail-gid", envInt("FLAME_JAIL_GID", 0), "gid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_GID)")
 	fcVersion := fs.String("firecracker-version", envOr("FLAME_FIRECRACKER_VERSION", "v1.19.0"), "reported Firecracker version")
 	cgRoot := fs.String("cgroup-root", envOr("FLAME_CGROUP_ROOT", cgroup.DefaultRoot),
 		"cgroup v2 directory this agent creates its children in; \"self\" = the agent's own (systemd Delegate=yes) cgroup (env FLAME_CGROUP_ROOT)")
@@ -108,7 +111,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	fc := firecracker.Config{Binary: *fcBin, Cgroups: root}
+	fc := firecracker.Config{Binary: *fcBin, Cgroups: root, Jail: firecracker.Jail{Binary: *jailer, UID: *jailUID, GID: *jailGID}}
 	var runner vmm.Runner
 	if *launcher == "config-file" {
 		runner, err = firecracker.New(fc)
@@ -129,7 +132,7 @@ func run(args []string) error {
 	n := agent.NewNode(httpapi.NewClient(*url, token), tr, runner, cache, cfg, log, crashpoint.Hit, root.Sweep)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("flame-agent starting", "pid", os.Getpid(), "url", *url, "launcher", *launcher, "state_dir", *stateDir)
+	log.Info("flame-agent starting", "pid", os.Getpid(), "url", *url, "launcher", *launcher, "jailer", *jailer, "state_dir", *stateDir)
 	start := time.Now()
 	err = n.Run(ctx)
 	log.Info("flame-agent stopped", "after", time.Since(start).Round(time.Millisecond).String(), "err", fmt.Sprint(err))

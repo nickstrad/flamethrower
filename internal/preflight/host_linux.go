@@ -30,7 +30,11 @@ type Options struct {
 	CgroupRoot                     string
 	SlotDir                        string
 	SkipVM                         bool
-	Services                       func(r *Report) // optional Postgres / object-store rows
+	// Jailed adds the qualification rows for the SDK launcher under the jailer (slice 8),
+	// as uid/gid JailUID/JailGID (0 = firecracker.DefaultJailID).
+	Jailed           bool
+	JailUID, JailGID int
+	Services         func(r *Report) // optional Postgres / object-store rows
 }
 
 const kvmGetAPIVersion = 0xAE00
@@ -114,7 +118,10 @@ func Host(o Options) Report {
 		rep.add("launcher qualification", Fail, "needs KVM, a cgroup root, a kernel and a rootfs")
 	default:
 		for _, l := range []string{"sdk", "config-file"} {
-			qualify(&rep, l, o, root)
+			qualify(&rep, l, o, root, firecracker.Jail{})
+		}
+		if o.Jailed {
+			qualify(&rep, "sdk", o, root, firecracker.Jail{Binary: o.Jailer, UID: o.JailUID, GID: o.JailGID})
 		}
 	}
 	if o.Services != nil {
@@ -132,8 +139,8 @@ type qcase struct {
 	check func(agent.AttemptReport, string) error
 }
 
-func qualify(rep *Report, launcher string, o Options, root *cgroup.Root) {
-	cfg := firecracker.Config{Binary: o.Firecracker, Cgroups: root, SlotDir: o.SlotDir}
+func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail firecracker.Jail) {
+	cfg := firecracker.Config{Binary: o.Firecracker, Cgroups: root, SlotDir: o.SlotDir, Jail: jail}
 	var runner vmm.Runner
 	var err error
 	if launcher == "sdk" {
@@ -141,8 +148,12 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root) {
 	} else {
 		runner, err = firecracker.New(cfg)
 	}
+	label := launcher
+	if jail.Enabled() {
+		label = launcher + " (jailer)"
+	}
 	if err != nil {
-		rep.add(launcher+": construct", Fail, err.Error())
+		rep.add(label+": construct", Fail, err.Error())
 		return
 	}
 	img := agent.Image{Kernel: o.Kernel, Rootfs: o.Rootfs, BootArgs: o.BootArgs}
@@ -187,7 +198,7 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root) {
 		{row: "kill on timeout", cmd: []string{"/bin/sleep", "600"}, tmo: 3 * time.Second, check: ok(domain.AttemptTimedOut)},
 	}
 	for _, c := range cases {
-		name := launcher + ": " + c.row
+		name := label + ": " + c.row
 		dir, err := os.MkdirTemp("", "flamethrower-preflight-")
 		if err != nil {
 			rep.add(name, Fail, err.Error())
@@ -222,6 +233,12 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root) {
 		}
 		_ = os.RemoveAll(dir)
 	}
-	rep.add(launcher+": launch inside a per-attempt cgroup", Pass,
+	if jail.Enabled() {
+		uid, gid := jail.IDs()
+		rep.add(label+": launch inside a per-attempt cgroup", Pass,
+			fmt.Sprintf("every jailed VMM above was born in %s/attempt-<id> (clone3) and started by the jailer with --uid %d --gid %d, a chroot under its attempt directory and Firecracker's default seccomp filter", root.Path, uid, gid))
+		return
+	}
+	rep.add(label+": launch inside a per-attempt cgroup", Pass,
 		fmt.Sprintf("every VMM above was born in %s/attempt-<id> (clone3) as uid %d; a dedicated service user is set up with the systemd packaging (slice 5)", root.Path, os.Getuid()))
 }

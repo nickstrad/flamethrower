@@ -31,6 +31,7 @@ type Config struct {
 	KillWait  time.Duration
 	InitPath  string // default /sbin/flame-init
 	ExtraBoot string // appended to the boot args (e.g. flame.debug=1)
+	Jail      Jail   // run under the jailer; zero value = off
 }
 
 // Runner is the config-file launcher.
@@ -58,6 +59,9 @@ func New(cfg Config) (*Runner, error) {
 	}
 	if cfg.InitPath == "" {
 		cfg.InitPath = "/sbin/flame-init"
+	}
+	if err := cfg.Jail.validate(); err != nil {
+		return nil, err
 	}
 	return &Runner{cfg: cfg}, nil
 }
@@ -95,43 +99,81 @@ func BootArgs(base, initPath, attemptID, extra string) string {
 	return s
 }
 
-func (r *Runner) writeConfig(spec vmm.Spec) (string, string, error) {
+// vmPaths are the paths Firecracker itself opens: host paths without the jailer,
+// in-chroot paths with it.
+type vmPaths struct{ kernel, rootfs, input, output, log string }
+
+func hostPaths(spec vmm.Spec) vmPaths {
+	return vmPaths{spec.Kernel, spec.Rootfs, spec.InputDrive, spec.OutputDrive, filepath.Join(spec.Dir, "firecracker.log")}
+}
+
+func (r *Runner) writeConfig(spec vmm.Spec, vp vmPaths) (string, error) {
 	var c fcConfig
-	c.BootSource.KernelImagePath = spec.Kernel
+	c.BootSource.KernelImagePath = vp.kernel
 	c.BootSource.BootArgs = BootArgs(spec.BootArgs, r.cfg.InitPath, spec.AttemptID, r.cfg.ExtraBoot)
 	c.Drives = []fcDrive{
-		{DriveID: "rootfs", PathOnHost: spec.Rootfs, IsRootDevice: true, IsReadOnly: true},
-		{DriveID: "input", PathOnHost: spec.InputDrive, IsReadOnly: true},
-		{DriveID: "output", PathOnHost: spec.OutputDrive, IsReadOnly: false},
+		{DriveID: "rootfs", PathOnHost: vp.rootfs, IsRootDevice: true, IsReadOnly: true},
+		{DriveID: "input", PathOnHost: vp.input, IsReadOnly: true},
+		{DriveID: "output", PathOnHost: vp.output, IsReadOnly: false},
 	}
 	c.MachineConfig.VCPUCount = spec.VCPUs
 	c.MachineConfig.MemSizeMiB = spec.MemMiB
-	logPath := filepath.Join(spec.Dir, "firecracker.log")
-	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
-		return "", "", fmt.Errorf("firecracker: create log: %w", err)
-	}
-	c.Logger.LogPath = logPath
+	c.Logger.LogPath = vp.log
 	c.Logger.Level = "Warning"
 	b, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
 	p := filepath.Join(spec.Dir, "vm.json")
 	if err := os.WriteFile(p, b, 0o600); err != nil {
-		return "", "", fmt.Errorf("firecracker: write config: %w", err)
+		return "", fmt.Errorf("firecracker: write config: %w", err)
 	}
-	return p, logPath, nil
+	return p, nil
+}
+
+// createLog makes the empty Firecracker log file in the attempt directory (Firecracker
+// requires it to exist).
+func createLog(spec vmm.Spec) (string, error) {
+	logPath := filepath.Join(spec.Dir, "firecracker.log")
+	if err := os.WriteFile(logPath, nil, 0o600); err != nil {
+		return "", fmt.Errorf("firecracker: create log: %w", err)
+	}
+	return logPath, nil
+}
+
+// jailedLaunch is what Run needs from the jailer, set up after the cgroup exists.
+type jailedLaunch struct {
+	jail *jailed
+	dog  *watchdog
+}
+
+// setupJail prepares the chroot and starts the parent-death watchdog in grp. The
+// returned cleanup reaps the watchdog and removes the chroot; it is safe on a partial
+// setup.
+func setupJail(cfg Config, spec vmm.Spec, grp *cgroup.Group, slot *slots.Slot) (*jailedLaunch, func() error, error) {
+	jl := &jailedLaunch{}
+	cleanup := func() error {
+		jl.dog.stop()
+		return jl.jail.cleanup()
+	}
+	logPath, err := createLog(spec)
+	if err != nil {
+		return nil, cleanup, err
+	}
+	if jl.jail, err = prepareJail(cfg.Binary, cfg.Jail, spec, logPath); err != nil {
+		return nil, cleanup, err
+	}
+	if jl.dog, err = startWatchdog(grp, slot); err != nil {
+		return nil, cleanup, err
+	}
+	return jl, cleanup, nil
 }
 
 // Run boots the VM and returns once every process of it has exited.
-func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
-	res := vmm.Result{VMMExit: -1}
+func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (res vmm.Result, err error) {
+	res = vmm.Result{VMMExit: -1}
 	if spec.VCPUs < 1 || spec.MemMiB < 64 {
 		return res, fmt.Errorf("firecracker: bad machine size %d vCPU / %d MiB", spec.VCPUs, spec.MemMiB)
-	}
-	cfgPath, _, err := r.writeConfig(spec)
-	if err != nil {
-		return res, err
 	}
 	var slot *slots.Slot
 	if !r.cfg.NoSlots {
@@ -153,7 +195,42 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 		}
 	}()
 
-	cmd := exec.Command(r.cfg.Binary, "--no-api", "--config-file", cfgPath, "--level", "Warning")
+	var cmd *exec.Cmd
+	if r.cfg.Jail.Enabled() {
+		jl, cleanup, jerr := setupJail(r.cfg, spec, grp, slot)
+		defer func() {
+			if cerr := cleanup(); cerr != nil && err == nil {
+				err = cerr
+			}
+		}()
+		if jerr != nil {
+			return res, jerr
+		}
+		p := jl.jail
+		cfgPath, werr := r.writeConfig(spec, vmPaths{p.kernel, p.rootfs, p.input, p.output, p.log})
+		if werr != nil {
+			return res, werr
+		}
+		if err = os.Link(cfgPath, p.HostPath("/vm.json")); err != nil {
+			return res, fmt.Errorf("firecracker: jailer: %w", err)
+		}
+		if err = os.Chown(p.HostPath("/vm.json"), p.uid, p.gid); err != nil {
+			return res, fmt.Errorf("firecracker: jailer: %w", err)
+		}
+		cmd = p.command(r.cfg.Jail, r.cfg.Binary, spec.AttemptID, "--no-api", "--config-file", "/vm.json", "--level", "Warning")
+	} else {
+		if _, err = createLog(spec); err != nil {
+			return res, err
+		}
+		cfgPath, werr := r.writeConfig(spec, hostPaths(spec))
+		if werr != nil {
+			return res, werr
+		}
+		cmd = exec.Command(r.cfg.Binary, "--no-api", "--config-file", cfgPath, "--level", "Warning")
+		if slot != nil {
+			cmd.ExtraFiles = []*os.File{slot.File}
+		}
+	}
 	cmd.Dir = spec.Dir
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
@@ -165,9 +242,6 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 	}
 	defer errf.Close() //nolint:errcheck
 	cmd.Stderr = errf
-	if slot != nil {
-		cmd.ExtraFiles = []*os.File{slot.File}
-	}
 	if err = spawn.Start(cmd, grp.FD()); err != nil {
 		return res, err
 	}

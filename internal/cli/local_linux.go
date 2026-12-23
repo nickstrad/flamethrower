@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -57,7 +58,7 @@ Output (--json): {host, arch, rows[{name,status,evidence,leg}], verdict, elapsed
 			}
 			def(&o.Firecracker, prefix+"/bin/firecracker")
 			def(&o.FirecrackerSHA256, p["FC_BIN_SHA256_"+up])
-			def(&o.Jailer, prefix+"/bin/jailer")
+			def(&o.Jailer, envOr("FLAME_JAILER", prefix+"/bin/jailer"))
 			def(&o.JailerSHA256, p["JAILER_BIN_SHA256_"+up])
 			def(&o.KernelSHA256, p["KERNEL_SHA256_"+up])
 			if imageDir != "" {
@@ -116,6 +117,9 @@ Output (--json): {host, arch, rows[{name,status,evidence,leg}], verdict, elapsed
 	f.StringVar(&o.Rootfs, "rootfs", "", "guest rootfs path")
 	f.StringVar(&o.RootfsSHA256, "rootfs-sha256", "", "expected rootfs digest (hex)")
 	f.BoolVar(&o.SkipVM, "skip-vm", false, "skip the launcher qualification (reported PENDING)")
+	f.BoolVar(&o.Jailed, "jailed", os.Getenv("FLAME_JAILER") != "", "also qualify the sdk launcher under the jailer (default on when FLAME_JAILER is set)")
+	f.IntVar(&o.JailUID, "jail-uid", envIntOr("FLAME_JAIL_UID", 0), "uid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_UID)")
+	f.IntVar(&o.JailGID, "jail-gid", envIntOr("FLAME_JAIL_GID", 0), "gid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_GID)")
 	f.BoolVar(&remote, "remote", false, "also check flamed and the object store as a node sees them")
 	f.BoolVar(&noServices, "no-services", false, "skip the Postgres and object-store rows")
 	return c
@@ -157,6 +161,7 @@ func remoteRows(env *Env, r *preflight.Report) {
 
 func runLocalCmd(env *Env) *cobra.Command {
 	var imageDir, out, launcher string
+	var jail firecracker.Jail
 	var inputs []string
 	var res agent.Resources
 	var timeout time.Duration
@@ -184,7 +189,7 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 				return err
 			}
 			defer os.Remove(root.Path)
-			fc := firecracker.Config{Binary: envOr("FLAME_FIRECRACKER", prefix+"/bin/firecracker"), Cgroups: root}
+			fc := firecracker.Config{Binary: envOr("FLAME_FIRECRACKER", prefix+"/bin/firecracker"), Cgroups: root, Jail: jail}
 			var runner vmm.Runner
 			if launcher == "config-file" {
 				runner, err = firecracker.New(fc)
@@ -212,7 +217,11 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 				Command: args, Inputs: ins, Resources: res, RunTimeout: timeout, Dir: filepath.Join(work, "attempt")}
 			if !env.JSON {
 				plan.Console = env.Out
-				fmt.Fprintf(env.Err, "flame: attempt %s booting (%s launcher)\n", plan.AttemptID, launcher)
+				jailed := ""
+				if jail.Enabled() {
+					jailed = ", jailed"
+				}
+				fmt.Fprintf(env.Err, "flame: attempt %s booting (%s launcher%s)\n", plan.AttemptID, launcher, jailed)
 			}
 			ctx, cancel := context.WithCancelCause(cmd.Context())
 			defer cancel(nil)
@@ -263,6 +272,9 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 	f.StringArrayVar(&inputs, "input", nil, "input NAME=PATH (repeatable)")
 	f.StringVar(&out, "out", "", "unpack the verified output here")
 	f.StringVar(&launcher, "launcher", "sdk", "sdk or config-file")
+	f.StringVar(&jail.Binary, "jailer", os.Getenv("FLAME_JAILER"), "run Firecracker under this jailer binary, e.g. /opt/lab-firecracker/bin/jailer; empty = off (env FLAME_JAILER)")
+	f.IntVar(&jail.UID, "jail-uid", envIntOr("FLAME_JAIL_UID", 0), "uid of the jailed VMM; 0 = 64000 (env FLAME_JAIL_UID)")
+	f.IntVar(&jail.GID, "jail-gid", envIntOr("FLAME_JAIL_GID", 0), "gid of the jailed VMM; 0 = 64000 (env FLAME_JAIL_GID)")
 	f.DurationVar(&timeout, "timeout", 60*time.Second, "run timeout")
 	f.IntVar(&res.VCPUs, "vcpus", 1, "vCPUs")
 	f.IntVar(&res.MemMiB, "mem-mib", 256, "guest memory MiB")
@@ -277,4 +289,12 @@ func digestOrEmpty(d domain.Digest) string {
 		return ""
 	}
 	return d.String()
+}
+
+// envIntOr reads an integer environment variable; unset or unparsable gives def.
+func envIntOr(k string, def int) int {
+	if n, err := strconv.Atoi(os.Getenv(k)); err == nil {
+		return n
+	}
+	return def
 }

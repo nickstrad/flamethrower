@@ -12,6 +12,8 @@ type Options struct {
 	CgroupRoot                     string
 	SlotDir                        string
 	SkipVM                         bool
+	Jailed                         bool
+	JailUID, JailGID               int
 	Services                       func(r *Report)
 }
 

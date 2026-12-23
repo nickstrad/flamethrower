@@ -8,7 +8,10 @@
 // each case no process is left in the attempt's cgroup.
 // How they probe: real VMs, one at a time (FLAME_TEST_KVM=1, `make test-vm`); images from
 // images/build-images.sh.
-// What they do not prove: arm64 guests (emulated leg, section 9) or the jailer (slice 8).
+// The jailed variants (slice 8) run the same cases with Firecracker under the jailer
+// (chroot, uid 64000, default seccomp), for both launchers; jail_test.go proves the
+// confinement itself and the launcher-kill case.
+// What they do not prove: arm64 guests (emulated leg, section 9).
 package runnertest
 
 import (
@@ -20,6 +23,7 @@ import (
 	"time"
 
 	"github.com/nickstrad/flamethrower/internal/agent"
+	"github.com/nickstrad/flamethrower/internal/vmm"
 	"github.com/nickstrad/flamethrower/internal/vmm/cgroup"
 	"github.com/nickstrad/flamethrower/internal/vmm/firecracker"
 )
@@ -89,5 +93,59 @@ func TestFirecrackerSDKRunnerContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	Run(t, r, FirecrackerImage(t), time.Second)
+}
+
+// jailCfg returns the jailer settings for the jailed variants, skipping when the jailer
+// binary is absent. FLAME_JAILER overrides the path.
+func jailCfg(t testing.TB) firecracker.Jail {
+	t.Helper()
+	bin := os.Getenv("FLAME_JAILER")
+	if bin == "" {
+		bin = "/opt/lab-firecracker/bin/jailer"
+	}
+	if _, err := os.Stat(bin); err != nil {
+		t.Skipf("no jailer: %v", err)
+	}
+	return firecracker.Jail{Binary: bin}
+}
+
+// newJailed builds a jailed runner of either launcher with its own cgroup root.
+func newJailed(t testing.TB, sdkLauncher bool) (vmm.Runner, *cgroup.Root) {
+	t.Helper()
+	_ = NewFirecracker(t) // skips unless FLAME_TEST_KVM=1
+	root, err := cgroup.Open(filepath.Join(cgroup.DefaultRoot, "test-jail-"+filepath.Base(t.TempDir())))
+	if err != nil {
+		t.Skip(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(root.Path) })
+	bin := os.Getenv("FLAME_FIRECRACKER")
+	if bin == "" {
+		bin = "/opt/lab-firecracker/bin/firecracker"
+	}
+	cfg := firecracker.Config{Binary: bin, Cgroups: root, Jail: jailCfg(t)}
+	var r vmm.Runner
+	if sdkLauncher {
+		r, err = firecracker.NewSDK(cfg)
+	} else {
+		r, err = firecracker.New(cfg)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, root
+}
+
+// TestFirecrackerJailedRunnerContract runs the contract with the config-file launcher
+// under the jailer (slice 8).
+func TestFirecrackerJailedRunnerContract(t *testing.T) {
+	r, _ := newJailed(t, false)
+	Run(t, r, FirecrackerImage(t), time.Second)
+}
+
+// TestFirecrackerSDKJailedRunnerContract runs the contract with the SDK launcher (the
+// default) under the jailer.
+func TestFirecrackerSDKJailedRunnerContract(t *testing.T) {
+	r, _ := newJailed(t, true)
 	Run(t, r, FirecrackerImage(t), time.Second)
 }
