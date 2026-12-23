@@ -5,11 +5,11 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, after the repair round).** Slices 0–8 built on branch `opus/build`.
-Fable's build review (FAIL, findings 1–7) is repaired: the full gate passes and every demo
-prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM legs).
-Waiting for Fable's re-review; not merged to `main`. Nick's rulings on PLAN.md section 11
-questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
+**Status (2026-12-23, after the re-review).** Slices 0–8 are on `main`: Fable's re-review
+of the repair round passed and `opus/build` was merged (the merge commit is the tip of
+`main` at that point; `git log --merges -1 main`). The full gate passes and every demo
+prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM legs). Slice
+9 is planned and not built. The repository has no CI; the gate run is the verification.
 
 ## Done
 
@@ -37,20 +37,25 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
   catching tests, minors fixed or deferred with reasons. Commits 2d1f6e6 … a98492c;
   report `/root/runs/flamethrower-2026-12-22/build-repair-report.md`; gate `PASS` at
   a98492c; demos rerun on a store emptied by `scripts/clean-demo-store.sh`.
+- Re-review (Fable, PASS, 2026-12-23) at 9a1488b: gate `PASS`, the mutation checks for
+  findings 1 and 2 rerun, `demo-s3`, `demo-s4` and `demo-s7` `PASS` on an emptied store.
+  Report `/root/runs/flamethrower-2026-12-22/build-rereview-report.md`; work log
+  `agent_work/worklog/2026-12-23-build-rereview-fable.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
 ## In progress
 
-- Nothing. `opus/build` waits for Fable's re-review of the repair round.
+- Nothing.
 
 ## Next, in order
 
-1. Fable re-review of `opus/build` (repair round); merge to `main` only on PASS. The
-   deferred minors are listed in the repair report; the ones that would change the plan's
-   settled tables (stage-failure reason, invalid-output commit, auth error kind) are for
-   the planner. Known and unbuilt: the blob cache trusts any file named by a digest after
-   a restart (PLAN.md slice 9).
+1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md`. First: the slice 4
+   cancel leg with `flamed` killed on both sides of the result write (plan-named, still
+   owed), then the Complete retry that can hold a drain past its deadline. Known and
+   unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
+   slice 9).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
 3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
@@ -61,6 +66,8 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 
 ## Open decisions and blockers
 
+- Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
+  reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
@@ -78,7 +85,7 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- Build branch `opus/build` in `/root/Software/flamethrower`. The build run is
+- `opus/build` is merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.

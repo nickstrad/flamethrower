@@ -60,7 +60,7 @@ test-seeds:
 	  -run '^TestRebuildAndGCProperty_I10_I14$$' -rapid.seed=9700381385910583831
 
 # The acknowledged-write-survives-a-restart contract (slice 2). Restarts the shared
-# SeaweedFS container, so it is not part of test-int; the gate and demo-s2 run it.
+# SeaweedFS container, so it is not part of test-int; the gate runs it.
 test-s3-restart:
 	$(INT_ENV) FLAME_TEST_INT=1 FLAME_TEST_S3_RESTART=1 $(GO) test -count=1 -v -timeout 5m \
 	  -run '^TestS3WriteSurvivesRestart$$' ./internal/objstore/
