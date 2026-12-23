@@ -29,7 +29,9 @@ Branch / commits: `opus/build`, 2d1f6e6 … (see `git log e8d35f8..opus/build`);
   store Fable hit, now fixed and documented).
 - `agent_work/pain-points/resolved/2026-12-23-seaweedfs-restart-not-ready.md` (resolved by
   the compose health check).
-- No new pain point for this round's own friction: the one surprise (demo-s4's identity
+- `agent_work/pain-points/2026-12-23-go-test-flag-order-rapid-seed.md` (new; a gate run lost
+  to flag order in `make test-seeds`).
+- The other surprise (demo-s4's identity
   copy now stopped by the new cgroup lock before it logs) is a consequence of a fix and is
   recorded in `agent_work/kb/harness-gotchas.md`.
 

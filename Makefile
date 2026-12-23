@@ -53,9 +53,11 @@ test-int:
 	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m $(TESTFLAGS) ./...
 
 # Seeds that once failed, rerun on the generator that found them (the gate runs this).
+# The package comes first: go test hands everything after an unknown flag such as
+# -rapid.seed to the test binary.
 test-seeds:
-	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v -run '^TestRebuildAndGCProperty_I10_I14$$' \
-	  -rapid.seed=9700381385910583831 ./internal/control/
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/control/ \
+	  -run '^TestRebuildAndGCProperty_I10_I14$$' -rapid.seed=9700381385910583831
 
 # The acknowledged-write-survives-a-restart contract (slice 2). Restarts the shared
 # SeaweedFS container, so it is not part of test-int; the gate and demo-s2 run it.
