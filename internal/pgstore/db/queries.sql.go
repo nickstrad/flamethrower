@@ -1261,7 +1261,7 @@ const pendingCandidates = `-- name: PendingCandidates :many
 SELECT job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires, vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches, charged, dispatched, executions, decision, reason, winner, exit_code, decided_at, wait_reason FROM jobs
 WHERE state = 'PENDING'
   AND $1::text = ANY (archs)
-  AND requires <@ $2::text[]
+  AND requires <@ coalesce($2::text[], ARRAY[]::text[])
   AND vcpus <= $3 AND mem_mib <= $4 AND disk_mib <= $5
 ORDER BY accepted_at, job_id
 LIMIT $6

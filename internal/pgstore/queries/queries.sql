@@ -64,7 +64,7 @@ SELECT * FROM jobs WHERE state = 'FINALIZING' ORDER BY job_id LIMIT $1;
 SELECT * FROM jobs
 WHERE state = 'PENDING'
   AND sqlc.arg(arch)::text = ANY (archs)
-  AND requires <@ sqlc.arg(caps)::text[]
+  AND requires <@ coalesce(sqlc.arg(caps)::text[], ARRAY[]::text[])
   AND vcpus <= sqlc.arg(cap_vcpus) AND mem_mib <= sqlc.arg(cap_mem) AND disk_mib <= sqlc.arg(cap_disk)
 ORDER BY accepted_at, job_id
 LIMIT sqlc.arg(lim)
