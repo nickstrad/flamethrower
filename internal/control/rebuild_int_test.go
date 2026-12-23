@@ -56,7 +56,7 @@ func projection(rows []control.JobRow) map[domain.JobID]projRow {
 }
 
 // expectedFromBucket computes the projection from the bucket alone.
-func expectedFromBucket(t *rapid.T, ctx context.Context, st objstore.Store) map[domain.JobID]projRow {
+func expectedFromBucket(t pgstoretest.T, ctx context.Context, st objstore.Store) map[domain.JobID]projRow {
 	m := map[domain.JobID]projRow{}
 	for _, k := range listKeys(t, ctx, st, "jobs/") {
 		pk, err := domain.ParseKey(k)
@@ -91,7 +91,7 @@ func expectedFromBucket(t *rapid.T, ctx context.Context, st objstore.Store) map[
 	return m
 }
 
-func allRows(t *rapid.T, ctx context.Context, svc *control.Service) []control.JobRow {
+func allRows(t pgstoretest.T, ctx context.Context, svc *control.Service) []control.JobRow {
 	rows, err := svc.ListJobs(ctx, "", 1000)
 	if err != nil {
 		t.Fatalf("ListJobs: %v", err)
@@ -111,177 +111,199 @@ const (
 
 func TestRebuildAndGCProperty_I10_I14(t *testing.T) {
 	url := pgstoretest.URL(t)
-	b := memoryBackend
 	rapid.Check(t, func(t *rapid.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-		defer cancel()
-		e := newEnv(t, url, b)
-		n := e.register(t, ctx)
-		fates := rapid.SliceOfN(rapid.IntRange(0, fateCount-1), 1, 6).Draw(t, "fates")
-		claimOne := func() domain.AttemptID {
-			gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
-			if err != nil || len(gs) != 1 {
-				t.Fatalf("Claim: %d grants, %v", len(gs), err)
-			}
-			return gs[0].AttemptID
-		}
-		var pending []int
-		for i, f := range fates {
-			if f == fatePending {
-				pending = append(pending, i)
-				continue
-			}
-			id := domain.NewJobID()
-			max := 1
-			if f == fateFailThenSucceed || f == fateLostNoObjects {
-				max = 2
-			}
-			if _, err := e.svc.Submit(ctx, id, request(i, max)); err != nil {
-				t.Fatalf("Submit: %v", err)
-			}
-			a := claimOne()
-			switch f {
-			case fateSucceed:
-				e.writeOutcome(t, ctx, id, a, n, true)
-				mustComplete(t, ctx, e, a)
-			case fateFailThenSucceed:
-				e.writeOutcome(t, ctx, id, a, n, false)
-				mustComplete(t, ctx, e, a)
-				a2 := claimOne()
-				e.writeOutcome(t, ctx, id, a2, n, true)
-				mustComplete(t, ctx, e, a2)
-			case fateFail:
-				e.writeOutcome(t, ctx, id, a, n, false)
-				mustComplete(t, ctx, e, a)
-			case fateLostNoObjects:
-				// The lease lapses with nothing uploaded; the job goes back to PENDING and
-				// its second attempt succeeds.
-				e.clock.Advance(e.cfg.Limits.Lease + time.Second)
-				if err := e.svc.ReaperTick(ctx); err != nil {
-					t.Fatalf("ReaperTick: %v", err)
-				}
-				a2 := claimOne()
-				e.writeOutcome(t, ctx, id, a2, n, true)
-				mustComplete(t, ctx, e, a2)
-			case fateCancelRunning:
-				if _, err := e.svc.Cancel(ctx, id); err != nil {
-					t.Fatalf("Cancel: %v", err)
-				}
-			}
-		}
-		for _, i := range pending {
-			if _, err := e.svc.Submit(ctx, domain.NewJobID(), request(100+i, 1)); err != nil {
-				t.Fatalf("Submit: %v", err)
-			}
-		}
-		// An unreachable blob (an input uploaded by a submit that never happened).
-		orphan := []byte("orphan input " + domain.NewJobID().String())
-		if err := e.raw.Put(ctx, domain.BlobKey(domain.DigestOf(orphan)).String(), orphan); err != nil {
-			t.Fatal(err)
-		}
-
-		// Drop the database: a fresh schema, a new Service on the same bucket.
-		want := expectedFromBucket(t, ctx, e.raw)
-		pg2 := pgstoretest.Open(t, url)
-		svc2 := control.New(pg2, objstore.ForControl{S: e.raw}, e.clock, e.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
-		r1, err := svc2.Rebuild(ctx)
-		if err != nil || !r1.NewEpoch || r1.Epoch == e.svc.Epoch() {
-			t.Fatalf("first Rebuild: %+v, %v (want a new epoch)", r1, err)
-		}
-		got1 := projection(allRows(t, ctx, svc2))
-		if len(got1) != len(want) {
-			t.Fatalf("I10: %d rows rebuilt, bucket holds %d specs", len(got1), len(want))
-		}
-		for id, w := range want {
-			g, ok := got1[id]
-			if !ok || g.state != w.state || g.reason != w.reason || g.winner != w.winner || g.exit != w.exit ||
-				!g.decided.Equal(w.decided) || !bytes.Equal(g.decision, w.decision) || g.reqSHA != w.reqSHA || !g.accepted.Equal(w.accepted) {
-				t.Fatalf("I10: job %s rebuilt as %+v, projection is %+v", id, g, w)
-			}
-		}
-		for _, r := range allRows(t, ctx, svc2) {
-			if r.State == domain.JobPending && (r.Charged+r.Dispatched+r.Executions != 0) {
-				t.Fatalf("I10: pending job %s has counts", r.JobID)
-			}
-		}
-		r2, err := svc2.Rebuild(ctx)
-		if err != nil || r2.NewEpoch || r2.Inserted != 0 || r2.Decided != 0 {
-			t.Fatalf("I10: second Rebuild changed something: %+v, %v", r2, err)
-		}
-		got2 := projection(allRows(t, ctx, svc2))
-		for id, g := range got1 {
-			if fmt.Sprint(got2[id]) != fmt.Sprint(g) {
-				t.Fatalf("I10: second Rebuild changed job %s", id)
-			}
-		}
-
-		// I14: plan and run GC, then everything that must survive is still there.
-		plan, err := svc2.PlanGC(ctx)
-		if err != nil {
-			t.Fatalf("PlanGC: %v", err)
-		}
-		mustKeep := map[string]bool{}
-		for _, k := range listKeys(t, ctx, e.raw, "images/") {
-			mustKeep[k] = true
-		}
-		reach := map[string]bool{}
-		for id, w := range want {
-			mustKeep[domain.SpecKey(id).String()] = true
-			if w.decision != nil {
-				mustKeep[domain.ResultKey(id).String()] = true
-			}
-			if w.winner != "" {
-				aid, _ := domain.ParseAttemptID(w.winner)
-				mustKeep[domain.OutcomeKey(id, aid).String()] = true
-				mustKeep[domain.OutputKey(id, aid).String()] = true
-			}
-			sb, _, _ := e.raw.Get(ctx, domain.SpecKey(id).String(), domain.MaxSpecBytes)
-			sp, _ := domain.DecodeSpec(sb)
-			for _, x := range sp.Image.Archs {
-				reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
-			}
-		}
-		// m2's blobs are uploaded but m2 was never tagged: reachable only if a spec pinned it.
-		for _, x := range e.m1.Archs {
-			reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
-		}
-		for k := range reach {
-			mustKeep[k] = true
-		}
-		for _, k := range plan.Keys() {
-			if mustKeep[k] {
-				t.Fatalf("I14: GC planned to delete %s", k)
-			}
-		}
-		orphanKey := domain.BlobKey(domain.DigestOf(orphan)).String()
-		found := false
-		for _, k := range plan.Blobs {
-			found = found || k == orphanKey
-		}
-		if !found {
-			t.Fatalf("GC missed the unreachable blob %s (plan %v)", orphanKey, plan.Blobs)
-		}
-		if _, err := control.RunGC(ctx, e.raw, plan); err != nil {
-			t.Fatalf("RunGC: %v", err)
-		}
-		var keys []string
-		for k := range mustKeep {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
-			if _, err := e.raw.Head(ctx, k); err != nil {
-				t.Fatalf("I14: %s gone after GC: %v", k, err)
-			}
-		}
-		again, err := svc2.PlanGC(ctx)
-		if err != nil || len(again.Keys()) != 0 {
-			t.Fatalf("GC left %v (%v)", again.Keys(), err)
-		}
+		rebuildGCCase(t, url, rapid.SliceOfN(rapid.IntRange(0, fateCount-1), 1, 6).Draw(t, "fates"))
 	})
 }
 
-func mustComplete(t *rapid.T, ctx context.Context, e *env, a domain.AttemptID) {
+// Regression: rapid seed 9700381385910583831 drew fates [5 5 5 5 1]. The driver used to
+// cancel a running attempt and never stop it, so four cancelled attempts kept their
+// reservations on the test node's four vCPUs and the fifth Claim got nothing (a driver
+// defect: a cancelled attempt keeps its reservation until the agent reports it stopped
+// or its lease lapses, PLAN.md section 2.3). The gate also reruns the property with that
+// seed.
+func TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831(t *testing.T) {
+	rebuildGCCase(t, pgstoretest.URL(t), []int{fateCancelRunning, fateCancelRunning, fateCancelRunning, fateCancelRunning, fateSucceed})
+}
+
+// rebuildGCCase runs one history of the property: one job per fate.
+func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
+	b := memoryBackend
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	e := newEnv(t, url, b)
+	n := e.register(t, ctx)
+	var seq int64
+	claimOne := func() domain.AttemptID {
+		gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+		if err != nil || len(gs) != 1 {
+			t.Fatalf("Claim: %d grants, %v", len(gs), err)
+		}
+		return gs[0].AttemptID
+	}
+	var pending []int
+	for i, f := range fates {
+		if f == fatePending {
+			pending = append(pending, i)
+			continue
+		}
+		id := domain.NewJobID()
+		max := 1
+		if f == fateFailThenSucceed || f == fateLostNoObjects {
+			max = 2
+		}
+		if _, err := e.svc.Submit(ctx, id, request(i, max)); err != nil {
+			t.Fatalf("Submit: %v", err)
+		}
+		a := claimOne()
+		switch f {
+		case fateSucceed:
+			e.writeOutcome(t, ctx, id, a, n, true)
+			mustComplete(t, ctx, e, a)
+		case fateFailThenSucceed:
+			e.writeOutcome(t, ctx, id, a, n, false)
+			mustComplete(t, ctx, e, a)
+			a2 := claimOne()
+			e.writeOutcome(t, ctx, id, a2, n, true)
+			mustComplete(t, ctx, e, a2)
+		case fateFail:
+			e.writeOutcome(t, ctx, id, a, n, false)
+			mustComplete(t, ctx, e, a)
+		case fateLostNoObjects:
+			// The lease lapses with nothing uploaded; the job goes back to PENDING and
+			// its second attempt succeeds.
+			e.clock.Advance(e.cfg.Limits.Lease + time.Second)
+			if err := e.svc.ReaperTick(ctx); err != nil {
+				t.Fatalf("ReaperTick: %v", err)
+			}
+			a2 := claimOne()
+			e.writeOutcome(t, ctx, id, a2, n, true)
+			mustComplete(t, ctx, e, a2)
+		case fateCancelRunning:
+			if _, err := e.svc.Cancel(ctx, id); err != nil {
+				t.Fatalf("Cancel: %v", err)
+			}
+			// The agent learns of the cancel, kills the VM and reports it stopped,
+			// which frees the reservation.
+			seq++
+			if _, err := e.svc.Heartbeat(ctx, control.HeartbeatReq{SessionID: n.sid, Seq: seq,
+				Stopped: []control.StoppedAttempt{{AttemptID: a, Reason: domain.ReasonStopped}}}); err != nil {
+				t.Fatalf("Heartbeat stopped: %v", err)
+			}
+		}
+	}
+	for _, i := range pending {
+		if _, err := e.svc.Submit(ctx, domain.NewJobID(), request(100+i, 1)); err != nil {
+			t.Fatalf("Submit: %v", err)
+		}
+	}
+	// An unreachable blob (an input uploaded by a submit that never happened).
+	orphan := []byte("orphan input " + domain.NewJobID().String())
+	if err := e.raw.Put(ctx, domain.BlobKey(domain.DigestOf(orphan)).String(), orphan); err != nil {
+		t.Fatalf("put orphan: %v", err)
+	}
+
+	// Drop the database: a fresh schema, a new Service on the same bucket.
+	want := expectedFromBucket(t, ctx, e.raw)
+	pg2 := pgstoretest.Open(t, url)
+	svc2 := control.New(pg2, objstore.ForControl{S: e.raw}, e.clock, e.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	r1, err := svc2.Rebuild(ctx)
+	if err != nil || !r1.NewEpoch || r1.Epoch == e.svc.Epoch() {
+		t.Fatalf("first Rebuild: %+v, %v (want a new epoch)", r1, err)
+	}
+	got1 := projection(allRows(t, ctx, svc2))
+	if len(got1) != len(want) {
+		t.Fatalf("I10: %d rows rebuilt, bucket holds %d specs", len(got1), len(want))
+	}
+	for id, w := range want {
+		g, ok := got1[id]
+		if !ok || g.state != w.state || g.reason != w.reason || g.winner != w.winner || g.exit != w.exit ||
+			!g.decided.Equal(w.decided) || !bytes.Equal(g.decision, w.decision) || g.reqSHA != w.reqSHA || !g.accepted.Equal(w.accepted) {
+			t.Fatalf("I10: job %s rebuilt as %+v, projection is %+v", id, g, w)
+		}
+	}
+	for _, r := range allRows(t, ctx, svc2) {
+		if r.State == domain.JobPending && (r.Charged+r.Dispatched+r.Executions != 0) {
+			t.Fatalf("I10: pending job %s has counts", r.JobID)
+		}
+	}
+	r2, err := svc2.Rebuild(ctx)
+	if err != nil || r2.NewEpoch || r2.Inserted != 0 || r2.Decided != 0 {
+		t.Fatalf("I10: second Rebuild changed something: %+v, %v", r2, err)
+	}
+	got2 := projection(allRows(t, ctx, svc2))
+	for id, g := range got1 {
+		if fmt.Sprint(got2[id]) != fmt.Sprint(g) {
+			t.Fatalf("I10: second Rebuild changed job %s", id)
+		}
+	}
+
+	// I14: plan and run GC, then everything that must survive is still there.
+	plan, err := svc2.PlanGC(ctx)
+	if err != nil {
+		t.Fatalf("PlanGC: %v", err)
+	}
+	mustKeep := map[string]bool{}
+	for _, k := range listKeys(t, ctx, e.raw, "images/") {
+		mustKeep[k] = true
+	}
+	reach := map[string]bool{}
+	for id, w := range want {
+		mustKeep[domain.SpecKey(id).String()] = true
+		if w.decision != nil {
+			mustKeep[domain.ResultKey(id).String()] = true
+		}
+		if w.winner != "" {
+			aid, _ := domain.ParseAttemptID(w.winner)
+			mustKeep[domain.OutcomeKey(id, aid).String()] = true
+			mustKeep[domain.OutputKey(id, aid).String()] = true
+		}
+		sb, _, _ := e.raw.Get(ctx, domain.SpecKey(id).String(), domain.MaxSpecBytes)
+		sp, _ := domain.DecodeSpec(sb)
+		for _, x := range sp.Image.Archs {
+			reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
+		}
+	}
+	// m2's blobs are uploaded but m2 was never tagged: reachable only if a spec pinned it.
+	for _, x := range e.m1.Archs {
+		reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
+	}
+	for k := range reach {
+		mustKeep[k] = true
+	}
+	for _, k := range plan.Keys() {
+		if mustKeep[k] {
+			t.Fatalf("I14: GC planned to delete %s", k)
+		}
+	}
+	orphanKey := domain.BlobKey(domain.DigestOf(orphan)).String()
+	found := false
+	for _, k := range plan.Blobs {
+		found = found || k == orphanKey
+	}
+	if !found {
+		t.Fatalf("GC missed the unreachable blob %s (plan %v)", orphanKey, plan.Blobs)
+	}
+	if _, err := control.RunGC(ctx, e.raw, plan); err != nil {
+		t.Fatalf("RunGC: %v", err)
+	}
+	var keys []string
+	for k := range mustKeep {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if _, err := e.raw.Head(ctx, k); err != nil {
+			t.Fatalf("I14: %s gone after GC: %v", k, err)
+		}
+	}
+	again, err := svc2.PlanGC(ctx)
+	if err != nil || len(again.Keys()) != 0 {
+		t.Fatalf("GC left %v (%v)", again.Keys(), err)
+	}
+}
+
+func mustComplete(t pgstoretest.T, ctx context.Context, e *env, a domain.AttemptID) {
 	if _, err := e.svc.Complete(ctx, a); err != nil {
 		t.Fatalf("Complete %s: %v", a, err)
 	}

@@ -1,6 +1,6 @@
 # `TestRebuildAndGCProperty_I10_I14` fails when four running jobs are cancelled before a claim
 
-Owner: agent (the next builder on `opus/build`). Status: open. Raised by Fable 5.2 (rulings
+Owner: agent (the next builder on `opus/build`). Status: answered 2026-12-23 (Opus 5.5, repair round). Raised by Fable 5.2 (rulings
 pass), 2026-12-23.
 
 **Question.** Is this a defect in the test's driver or in `Claim`/`Cancel`?
@@ -36,3 +36,12 @@ checks of this property, so a later unit of work can be blocked by it.
 **What would settle it.** Read section 2.3 and 2.4 of PLAN.md on what a cancel does to the
 live attempt's reservation, then fix the driver or the code, and keep the seed as a
 regression case.
+
+**Answer (Opus 5.5, repair round, 2026-12-23; confirmed by Fable's review finding 2).** A
+driver defect. PLAN.md section 2.3 ("Cancel versus late success") keeps a cancelled
+attempt's reservation until the agent confirms the stop or the lease lapses, and
+`NodeReservations` counts `LEASED` and `RUNNING`, so the product is right. The driver now
+heartbeats as the node with `stopped: [a]` after each cancel, as an agent would.
+`TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831` replays fates `[5 5 5 5 1]` as a
+plain test (fails without the stop heartbeat: `Claim: 0 grants`), and the gate reruns the
+property with `-rapid.seed=9700381385910583831`.
