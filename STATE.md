@@ -106,20 +106,20 @@ Goal/spec: run the nine cases in /root/runs/flamethrower-2026-12-22/adv-plan.md 
 landed product `2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d`, without product edits.
 
 Status: all nine reached; repaired evidence is 8 PASS / 1 LEAD / no verified product
-breaks. Owned integration validation and fresh independent confirmation remain.
+breaks. Owned integration passed; fresh independent confirmation remains.
 
 Done: main merged at 97f000c; fixtures strengthened after Sonnet's initial fixture
 FAIL at 5a10fbf; repaired ordered replay passed with all Go overlays under -race,
 10 rapid checks each (lease boundaries separately). Real same-job ADMITTING supplement
-at c9d5b5b passed. Effective per-case revisions: agent_work/adversarial/sol/evidence/237/replay.tsv.
+at d416533 passed (including independent fixture/tar/result digest equality). Effective per-case revisions: agent_work/adversarial/sol/evidence/237/replay.tsv.
 Single-revision replay: ordered-replay.tsv beside it. Initial review and invalid trials
 are preserved separately and do not support final PASS claims. No product source diff.
 
-In progress: validate237.sh uses only the owned Compose project flamethrower-adv-sol,
+Validation: validate237.sh passed using only owned Compose project flamethrower-adv-sol,
 ports 35432/38333. Its output is evidence/237/owned-validation.log and owned-integration.log.
 The standard gate's log remains explicitly PENDING(test-int), avoiding its shared restart.
 
-Next: fresh cross-family confirmation; record owned validation; clean owned fixtures and
+Next: fresh cross-family confirmation; clean owned fixtures and
 review worktrees; write adv-report-sol-237.md, push sol/adversarial and write advsol237.done.
 No merge to main is authorized or planned.
 

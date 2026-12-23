@@ -1,7 +1,7 @@
 {
-  "job": "f6cac558b5294b268b4016a55d307bef",
-  "winner": "01a2a209a0307c4b9a696917a2fc75c2",
-  "prefix": "sol_16a684421fb1",
+  "job": "1a42b0898e6c403688d61eeb1e9587ac",
+  "winner": "01a2a20ea7c47d28a21ebad66f8f7a26",
+  "prefix": "sol_83a186adb02d",
   "expected_fixture_digest": "sha256:d4b260eb3442510d699f93562a62c187ce36269ba73ad526b0c12ede276d1065",
   "retrieved_output_digest": "sha256:d4b260eb3442510d699f93562a62c187ce36269ba73ad526b0c12ede276d1065",
   "result_digest": "sha256:d4b260eb3442510d699f93562a62c187ce36269ba73ad526b0c12ede276d1065",

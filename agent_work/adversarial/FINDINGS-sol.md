@@ -92,7 +92,7 @@ Do not share that private endpoint while running the case.
 The repaired ordered replay used fixture commit
 `5a10fbf555f1e8769a88a76088867c23dc22e812`, with `SOL237_RACE=1` for all Go overlays.
 A final same-job real ADMITTING-window supplement reran s2-submit at
-`c9d5b5b` (full SHA in replay.tsv); other case code is identical to 5a10fbf.
+`d416533` (full SHA in replay.tsv; includes the independent original-fixture hash check); other case code is identical to 5a10fbf.
 `ordered-replay.tsv` preserves the single-revision run; `replay.tsv` records the
 strongest executed revision per case. Product SHA is identical throughout.
 
@@ -124,7 +124,8 @@ a nonzero rebuild exit and whether serving a partial projection is allowed.
 Initial invalid proxy/read-limit/backlog trials and the first independent review's
 fixture FAIL are preserved. The first replay's affected PASS assertions were withdrawn,
 then strengthened and rerun; only the repaired evidence above supports final verdicts.
-The independent confirmation is recorded separately at closeout. No product defect was
+The independent confirmation is recorded separately at closeout.
+L237-1 is filed in agent_work/questions/2026-12-23-sol237-corrupt-rebuild-policy.md. No product defect was
 inferred from an invalid trial. No product repairs, Pis, power actions, reboots, host
 disk filling, shared-service restarts or deterministic simulation testing. Tests use
 real PG/S3/HTTP/files/processes; injected clocks inspect SQL time predicates only.
