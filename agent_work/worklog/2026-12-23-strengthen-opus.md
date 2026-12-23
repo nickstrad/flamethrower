@@ -28,6 +28,10 @@ Branch / commits: `opus/strengthen` from `main` 2b8d091; SHAs in
 - Integration: steps 3 and 5 came from subagents. Their merge needed demo-s3 to crash at
   the two new agent crash points (112c7cd). The final gate then failed once on
   agentprop's self-fence oracle, which is fixed in the test (2af798c; see the kb entry).
+  The gate after that failed under `-race` in `TestServeLockLossIsDetected_I14`, which
+  is unchanged from main: it called `Lock.Check` while its own `Watch` goroutine used the
+  same pgx connection. On main's code, 20 runs under `-race` report races. The test now checks before
+  and after `Watch`, never during, as flamed does. No product change.
 
 ## Model changes
 
