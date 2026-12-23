@@ -33,8 +33,11 @@ Fable 5.2, plan, 2026-12-23. Every line was observed on vm-1 on that date.
   launch VMs.
 - Capacity: 4 shared vCPUs, 7 GiB RAM, 27 GiB free disk (84% used). `/dev/net/tun` exists
   (not needed: guests have no network in v1).
-- Not installed: `qemu-system-aarch64` (needed for the slice 1 ARM image check), `sqlc`.
-  Installed: Go 1.26.8, Docker, `psql`, `mkfs.ext4`, `duckdb`.
+- Not installed: `sqlc`. Installed: Go 1.26.8, Docker, `psql`, `mkfs.ext4`, `duckdb`, and
+  since 2026-12-23 `qemu-system-aarch64` 8.2.2 (`qemu-system-arm`, no recommended packages,
+  so no network ROMs: pass `-nic none`). The pinned arm64 kernel has no PL011 driver; use
+  `-device pci-serial` and `console=ttyS0` (`docs/knowledge/arm64-legs.md`,
+  `agent_work/scripts/qemu-arm64-probe.sh`).
 - Ports taken by other projects' containers: 5432 (tsdb Postgres), 8080, 8333, 8888, 9333
   (tsdb SeaweedFS), 18333 (sqlite-internals SeaweedFS).
 - `github.com/firecracker-microvm/firecracker-go-sdk`: `go list -m …@latest` gives v1.0.0,

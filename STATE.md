@@ -7,8 +7,9 @@ Agent rules: [AGENTS.md](AGENTS.md).
 
 **Status (2026-12-23, Opus build run).** Slices 0–8 built on branch `opus/build`; every
 harness `VERDICT: PASS` except slice 5 (`PENDING`: emulated and native ARM legs) and the
-slice 1 ARM leg (`PENDING`: no qemu). Not yet reviewed (Fable reviews Opus builds) or
-merged to `main`.
+slice 1 ARM leg (`PENDING`: qemu is installed, the driver is not written). Not yet reviewed
+(Fable reviews Opus builds) or merged to `main`. Nick's rulings on PLAN.md section 11
+questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 
 ## Done
 
@@ -28,6 +29,10 @@ merged to `main`.
   ([docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `demo-s8` with jailed agents.
 - Model properties for slices 3–5 (merge 11a29b0): `TestModelControlPlane`, six
   concurrent families, I5 liveness; three control/pgstore bugs fixed.
+- Rulings pass (Fable, 2026-12-23): PLAN.md section 11 questions 4, 5 and 10 settled; D24
+  (no simulation for power loss), D25 (qemu installed), I15 and slice 9 added; the emulated
+  ARM profile corrected and booted ([docs/knowledge/arm64-legs.md](docs/knowledge/arm64-legs.md)).
+  Report: `/root/runs/flamethrower-2026-12-22/fable-rulings-report.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
@@ -38,26 +43,35 @@ merged to `main`.
 
 ## Next, in order
 
-1. Fable review of `opus/build`; merge to `main` only on PASS.
+1. Fable review of `opus/build`; merge to `main` only on PASS. The review should weigh one
+   defect already found by reading: the blob cache trusts any file named by a digest after
+   a restart (PLAN.md slice 9, "Built").
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
-3. ARM legs once Nick answers PLAN.md section 11 q5 and a Pi is back.
+3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
+   in PLAN.md section 9, check the output and commit record). Small; it turns the emulated
+   ARM leg of slices 1 and 5 from `PENDING` into a result.
+4. Slice 9 (power loss without pulling power; I15).
+5. The native ARM leg, only if Nick provides arm64 hardware with a GIC.
 
 ## Open decisions and blockers
 
+- Builder: the gate fails at random on `opus/build`. `TestRebuildAndGCProperty_I10_I14`
+  fails from seed 9700381385910583831 (four cancelled running jobs, then a claim that gets
+  no grant): `agent_work/questions/2026-12-23-rebuild-property-fails-on-four-cancels.md`.
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
-- Nick: the ten questions in PLAN.md section 11. The ones that could change the design are
-  1 (is "work" batch jobs?) and 2 (do guests need network?). Question 5 (install
-  `qemu-system-aarch64` on vm-1) gates the emulated ARM leg of slice 1; without it that
-  leg reports `PENDING`.
-- Nick: the Pi cluster (pi-01..pi-04) is offline. The native ARM result stays `PENDING`
-  until one Pi passes the runbook in PLAN.md section 9. Kernel changes and power-pull
-  tests on a Pi need his word.
-- Fable (reviewer): lab-tools branch `feat/firecracker-host-setup` (33d9482, a5734db) has
-  not had its review. Flamethrower uses its install at `/opt/lab-firecracker` read-only by
-  path and digest; if the review fails it, slice 0 installs the same pinned release.
+- Nick: the questions still open in PLAN.md section 11 (4, 5 and 10 are settled). The ones
+  that could change the design are 1 (is "work" batch jobs?) and 2 (do guests need
+  network?).
+- Nick: the Pi cluster is four Pi 3 Model B boards, which cannot run Firecracker, and is
+  powered off. The native ARM result stays `PENDING` until he provides arm64 hardware with
+  a GIC (PLAN.md section 9). No Pi is power-pulled.
+- lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
+  Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
+  its README is wrong about the Pis. Neither affects the binaries Flamethrower uses at
+  `/opt/lab-firecracker`, so nothing here waits on the repair (PLAN.md section 6.1).
 
 ## Resume
 

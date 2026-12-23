@@ -14,5 +14,8 @@ what was verified, how, when and by whom. Working notes and gotchas belong in
   codes, deterministic output tars.
 - [operating-flamethrower.md](operating-flamethrower.md) — flamed/flame-agent configuration,
   crash points, the maintenance lock, rebuild, extra routes, CLI retry and the audit oracle.
+- [arm64-legs.md](arm64-legs.md) — the Pis are Pi 3 boards and cannot run Firecracker (no
+  GIC); the QEMU profile that boots the pinned arm64 guest on vm-1, and why its console is a
+  PCI serial port.
 - [jailer.md](jailer.md) — the opt-in jailer (slice 8): chroot layout, uid 64000, seccomp,
   cgroup unchanged, the watchdog that replaces Pdeathsig, the slot holder.

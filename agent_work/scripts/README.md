@@ -30,6 +30,13 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
   host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Last run: vm-1,
   2026-12-23, slices 0–1 commit. Added by Opus 5.5, build, 2026-12-23.
+- `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
+  under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
+  no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
+  the guest restarted with QEMU exit 0. It attaches no job drives: it checks the profile,
+  not the guest protocol. Prints `VERDICT: PENDING` if QEMU is absent. Last run: vm-1,
+  2026-12-23, `VERDICT: PASS` in about 3 s (QEMU 8.2.2, image from `opus/build`). Added by
+  Fable 5.2, rulings pass, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry

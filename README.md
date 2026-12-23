@@ -5,7 +5,7 @@ while work runs. Object storage is the durable record; Postgres holds the live a
 data.
 
 **Status: slices 0–8 built on branch `opus/build`** (awaiting review; slice 5's ARM legs
-are `PENDING` until a Pi or qemu is available). Read
+are `PENDING`: the emulated leg needs its driver, and the Pis cannot run Firecracker). Read
 [PLAN.md](PLAN.md) for the design and the order it is built in, and [STATE.md](STATE.md) for
 where things stand.
 
@@ -22,7 +22,7 @@ where things stand.
 |---|---|---|
 | Slice 0: preflight | Static per-arch artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
 | Slice 1: one job, one microVM | `flame run-local` classification cases, children left running, launcher killed mid-run leaves no VMM | `make demo-s1` |
-| Slice 1, emulated ARM | Reports `PENDING` until qemu-system-aarch64 is installed (PLAN.md 11 q5) | `make demo-s1-arm64` |
+| Slice 1, emulated ARM | Reports `PENDING`: qemu-system-aarch64 is installed and the arm64 guest boots under it (`agent_work/scripts/qemu-arm64-probe.sh`), but the driver that runs a job is not written (PLAN.md section 9) | `make demo-s1-arm64` |
 | Slice 2: the first distributed job | `flamed` + one agent: image push, five jobs (one failing), bucket tree, rows, the audit oracle; the object-store contract table on SeaweedFS | `make demo-s2` |
 | Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
 | Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node | `make demo-s4` |
