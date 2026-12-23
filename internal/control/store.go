@@ -246,7 +246,8 @@ type Store interface {
 	UnsettledLost(ctx context.Context, limit int) ([]AttemptRow, error)
 	// SettleFailure charges a LOST/FAILED attempt and returns the job to PENDING, or
 	// reports that the budget is spent (the caller then proposes a failure decision).
-	SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, now time.Time) (spent string, job JobRow, err error)
+	// commandStarted (from the outcome) counts the execution if no heartbeat reported it.
+	SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (spent string, job JobRow, err error)
 	OrphanRunning(ctx context.Context, now time.Time, limit int) ([]domain.JobID, error)
 
 	// Decide (PLAN.md section 2.3, "Deciding a terminal state").

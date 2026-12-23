@@ -113,6 +113,10 @@ WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
 UPDATE attempts SET state = 'RUNNING', command_started = true
 WHERE attempt_id = $1 AND session_id = $2 AND state = 'LEASED';
 
+-- name: MarkCommandStarted :execrows
+-- An outcome says the command started; counted once (the heartbeat may have missed it).
+UPDATE attempts SET command_started = true WHERE attempt_id = $1 AND NOT command_started;
+
 -- name: ExpireLeases :many
 -- Expiry: the opposite side of RenewLease's comparison, so exactly one of them matches.
 UPDATE attempts SET state = 'LOST', reason = 'lease_expired', ended_at = sqlc.arg(now)::timestamptz

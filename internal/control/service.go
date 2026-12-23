@@ -499,7 +499,8 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 		}
 	}
 	s.crash("loss.before_charge")
-	spent, _, err := s.store.SettleFailure(ctx, a.AttemptID, domain.AttemptLost, "lost", nil, s.clock.Now())
+	started := o != nil && o.CommandStarted
+	spent, _, err := s.store.SettleFailure(ctx, a.AttemptID, domain.AttemptLost, "lost", nil, started, s.clock.Now())
 	if err != nil {
 		return err
 	}
@@ -555,7 +556,7 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 		ans.Recorded = false
 	} else {
 		st := o.State
-		spent, _, err := s.store.SettleFailure(ctx, aid, st, o.Reason, o.ExitCode, s.clock.Now())
+		spent, _, err := s.store.SettleFailure(ctx, aid, st, o.Reason, o.ExitCode, o.CommandStarted, s.clock.Now())
 		if err != nil {
 			return CompleteAnswer{}, err
 		}

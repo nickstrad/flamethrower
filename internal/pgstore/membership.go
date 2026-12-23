@@ -505,7 +505,7 @@ func (s *Store) UnsettledLost(ctx context.Context, limit int) ([]control.Attempt
 // SettleFailure charges an attempt (D10) and either returns its job to PENDING or reports
 // which budget is spent. state is LOST for the loss path (the attempt is already LOST) or
 // FAILED / TIMED_OUT for a failure outcome reported through Complete.
-func (s *Store) SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, now time.Time) (string, control.JobRow, error) {
+func (s *Store) SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (string, control.JobRow, error) {
 	var spent string
 	var job control.JobRow
 	err := s.tx(ctx, func(q *db.Queries) error {
@@ -523,6 +523,19 @@ func (s *Store) SettleFailure(ctx context.Context, aid domain.AttemptID, state d
 			return err
 		}
 		job = jobRow(j)
+		if commandStarted && !a.CommandStarted {
+			k, err := q.MarkCommandStarted(ctx, a.AttemptID)
+			if err != nil {
+				return err
+			}
+			if k == 1 {
+				if err := q.CountExecution(ctx, a.JobID); err != nil {
+					return err
+				}
+				j.Executions++
+				job.Executions++
+			}
+		}
 		if a.Settled {
 			return nil // already charged: a late failure changes nothing (D11)
 		}

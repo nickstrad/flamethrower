@@ -1191,6 +1191,19 @@ func (q *Queries) LoseAttempt(ctx context.Context, arg LoseAttemptParams) (Attem
 	return i, err
 }
 
+const markCommandStarted = `-- name: MarkCommandStarted :execrows
+UPDATE attempts SET command_started = true WHERE attempt_id = $1 AND NOT command_started
+`
+
+// An outcome says the command started; counted once (the heartbeat may have missed it).
+func (q *Queries) MarkCommandStarted(ctx context.Context, attemptID string) (int64, error) {
+	result, err := q.db.Exec(ctx, markCommandStarted, attemptID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const markStarted = `-- name: MarkStarted :execrows
 UPDATE attempts SET state = 'RUNNING', command_started = true
 WHERE attempt_id = $1 AND session_id = $2 AND state = 'LEASED'
