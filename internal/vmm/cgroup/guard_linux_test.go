@@ -24,6 +24,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,11 +35,22 @@ import (
 	"time"
 )
 
-const helperEnv = "FLAME_GUARD_TEST_HELPER"
+const (
+	helperEnv = "FLAME_GUARD_TEST_HELPER"
+	// hogEnv makes this binary a VMM stand-in that is slow to die, as a real Firecracker
+	// is: HogMiB of touched memory spread over several threads. After cgroup.kill it
+	// leaves cgroup.procs (its thread group is dying) well before it has finished
+	// exiting, so the cgroup is still populated and rmdir fails with EBUSY for a while.
+	hogEnv = "FLAME_GUARD_TEST_HOG_MIB"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(helperEnv) != "" {
 		guardHelper()
+		return
+	}
+	if v := os.Getenv(hogEnv); v != "" {
+		hog(v)
 		return
 	}
 	os.Exit(m.Run())
@@ -69,11 +81,68 @@ func guardHelper() {
 	// guard's cgroup.kill can end it.
 	vm := exec.Command("sleep", "300")
 	vm.SysProcAttr = &syscall.SysProcAttr{Setsid: true, UseCgroupFD: true, CgroupFD: grp.FD()}
+	if mib := os.Getenv("GUARD_HOG_MIB"); mib != "" {
+		vm = exec.Command(os.Args[0], "-test.run=^$")
+		// Not this helper's environment: with helperEnv set it would be another helper.
+		vm.Env = []string{"PATH=" + os.Getenv("PATH"), hogEnv + "=" + mib}
+		// As the real launchers start a VMM: it dies with its parent, so it is already
+		// exiting when the guard reads EOF.
+		vm.SysProcAttr = &syscall.SysProcAttr{Setsid: true, UseCgroupFD: true, CgroupFD: grp.FD(), Pdeathsig: syscall.SIGKILL}
+	}
 	if err := vm.Start(); err != nil {
 		fail(err)
 	}
+	if mib, _ := strconv.Atoi(os.Getenv("GUARD_HOG_MIB")); mib > 0 {
+		// Ready only once the stand-in holds most of its memory: a kill before that would
+		// not exercise a slow exit.
+		for rssMiB(vm.Process.Pid) < mib*9/10 {
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	fmt.Printf("ready %d %d\n", vm.Process.Pid, g.PID())
 	select {}
+}
+
+// hog touches mib MiB from several goroutines, so the memory is spread over threads that
+// all must exit, then blocks until killed.
+func hog(mib string) {
+	n, err := strconv.Atoi(mib)
+	if err != nil || n <= 0 {
+		os.Exit(2)
+	}
+	const workers = 8
+	bufs := make([][]byte, workers)
+	done := make(chan struct{})
+	for w := range workers {
+		go func() {
+			b := make([]byte, n<<20/workers)
+			for i := 0; i < len(b); i += 4096 {
+				b[i] = 1
+			}
+			bufs[w] = b
+			done <- struct{}{}
+			select {}
+		}()
+	}
+	for range workers {
+		<-done
+	}
+	select {}
+}
+
+// rssMiB is a process's resident set in MiB (0 if it cannot be read).
+func rssMiB(pid int) int {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && f[0] == "VmRSS:" {
+			kb, _ := strconv.Atoi(f[1])
+			return kb >> 10
+		}
+	}
+	return 0
 }
 
 func needCgroups(t *testing.T) *Root {
@@ -110,10 +179,12 @@ func alive(pid int) bool {
 func exists(p string) bool { _, err := os.Stat(p); return !errors.Is(err, os.ErrNotExist) }
 
 // startOwner starts the helper and returns it with the PIDs of its VMM stand-in and guard.
-func startOwner(t *testing.T, r *Root, name, dir string) (*exec.Cmd, int, int) {
+// env adds variables for the helper (GUARD_HOG_MIB=<n>: a slow-dying stand-in, see hog).
+func startOwner(t *testing.T, r *Root, name, dir string, env ...string) (*exec.Cmd, int, int) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^$")
 	cmd.Env = append(os.Environ(), helperEnv+"=1", "GUARD_ROOT="+r.Path, "GUARD_NAME="+name, "GUARD_DIR="+dir)
+	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -174,6 +245,31 @@ func TestGuardRemovesAttemptStateWhenOwnerDies(t *testing.T) {
 	}
 }
 
+// F1 (2026-12-23 review): a real VMM is slow to die. After cgroup.kill its thread group
+// leaves cgroup.procs while its threads are still exiting, so the cgroup is still
+// populated and the first rmdir fails with EBUSY. A guard that took an empty
+// cgroup.procs for an empty cgroup, or gave up after one rmdir, left the cgroup behind.
+func TestGuardRemovesCgroupOfASlowDyingVMM(t *testing.T) {
+	r := needCgroups(t)
+	for i := range 5 {
+		id := fmt.Sprintf("%04d", 10+i)
+		name, dir := AttemptName(id), filepath.Join(t.TempDir(), "attempts", id)
+		owner, vm, guard := startOwner(t, r, name, dir, "GUARD_HOG_MIB=256")
+		killOwner(t, owner)
+		waitGone(t, "the guard", func() bool { return !alive(guard) })
+		// The guard has finished: whatever it left is what a node left down keeps.
+		if exists(filepath.Join(r.Path, name)) {
+			t.Fatalf("trial %d: the guard exited and left the attempt cgroup %s", i, name)
+		}
+		if exists(dir) {
+			t.Fatalf("trial %d: the guard exited and left the attempt directory", i)
+		}
+		if alive(vm) {
+			t.Fatalf("trial %d: the VMM stand-in %d is still alive", i, vm)
+		}
+	}
+}
+
 func TestReleasedGuardTouchesNothing(t *testing.T) {
 	r := needCgroups(t)
 	name, dir := AttemptName("0003"), filepath.Join(t.TempDir(), "0003")
@@ -227,5 +323,118 @@ func TestStartGuardRefusesBadPaths(t *testing.T) {
 		if _, err := r.StartGuard(c.name, c.dir); err == nil {
 			t.Errorf("StartGuard(%q, %q) accepted", c.name, c.dir)
 		}
+	}
+}
+
+// startHog starts the slow-dying stand-in in grp and waits until it holds its memory.
+func startHog(t *testing.T, grp *Group, mib int) *exec.Cmd {
+	t.Helper()
+	vm := exec.Command(os.Args[0], "-test.run=^$")
+	vm.Env = []string{"PATH=" + os.Getenv("PATH"), hogEnv + "=" + strconv.Itoa(mib)}
+	vm.SysProcAttr = &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: grp.FD()}
+	if err := vm.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for rssMiB(vm.Process.Pid) < mib*9/10 {
+		if time.Now().After(deadline) {
+			_ = vm.Process.Kill()
+			_ = vm.Wait()
+			t.Fatal("the stand-in never reached its memory")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return vm
+}
+
+// The same mistake on the Go side (F1): Group.Remove and Root.Sweep must not conclude from
+// an empty cgroup.procs, nor give up on the first EBUSY. Here the stand-in is already dying
+// when Remove starts, as a VMM is when the launcher or a startup sweep cleans up after it.
+func TestRemoveWaitsOutASlowDyingProcess(t *testing.T) {
+	r := needCgroups(t)
+	for i := range 5 {
+		grp, err := r.Create(AttemptName(fmt.Sprintf("r%d", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		vm := startHog(t, grp, 256)
+		_ = vm.Process.Signal(syscall.SIGKILL) // our own child, by its PID
+		if err := grp.Remove(t.Context()); err != nil {
+			t.Fatalf("trial %d: Remove: %v", i, err)
+		}
+		_ = vm.Wait()
+		if exists(grp.Path) {
+			t.Fatalf("trial %d: Remove returned nil and left %s", i, grp.Path)
+		}
+	}
+	for i := range 5 {
+		grp, err := r.Create(AttemptName(fmt.Sprintf("s%d", i)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		vm := startHog(t, grp, 256)
+		_ = vm.Process.Signal(syscall.SIGKILL)
+		if _, err := r.Sweep(t.Context()); err != nil {
+			t.Fatalf("trial %d: Sweep: %v", i, err)
+		}
+		_ = vm.Wait()
+		if exists(grp.Path) {
+			t.Fatalf("trial %d: Sweep returned nil and left %s", i, grp.Path)
+		}
+	}
+}
+
+// A cgroup that cannot be removed (here: it has a child cgroup, so rmdir is EBUSY for
+// good) is an error, not silence: Remove returns it, and the guard reports it on stderr
+// and exits 1, after still removing the attempt directory.
+func TestCgroupThatCannotBeRemovedIsReported(t *testing.T) {
+	r := needCgroups(t)
+	grp, err := r.Create(AttemptName("busy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := filepath.Join(grp.Path, "child")
+	if err := os.Mkdir(child, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Remove(child); _ = os.Remove(grp.Path) })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := grp.Remove(ctx); err == nil || !strings.Contains(err.Error(), "still busy") {
+		t.Fatalf("Remove of a cgroup that stays busy: got %v, want a 'still busy' error", err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "busy")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pr, pw, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := os.Stderr
+	os.Stderr = pw // startGuard hands the guard os.Stderr
+	g, err := startGuard(grp.Path, dir, 300*time.Millisecond)
+	os.Stderr = saved
+	pw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.w.Close() // the owner dies without standing the guard down
+	werr := g.cmd.Wait()
+	msg, _ := io.ReadAll(pr)
+	var ee *exec.ExitError
+	if !errors.As(werr, &ee) || ee.ExitCode() != 1 {
+		t.Fatalf("guard exit: got %v, want exit status 1", werr)
+	}
+	if !strings.Contains(string(msg), "cannot remove cgroup "+grp.Path) {
+		t.Fatalf("guard stderr: %q, want a report naming %s", msg, grp.Path)
+	}
+	if exists(dir) {
+		t.Fatal("the guard left the attempt directory")
+	}
+	if !exists(grp.Path) {
+		t.Fatal("invalid trial: the busy cgroup was removed")
 	}
 }
