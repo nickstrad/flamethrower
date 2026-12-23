@@ -1,0 +1,322 @@
+// Story: the database is a cache of the bucket. Whatever state jobs were left in —
+// pending, succeeded after a failed attempt, failed, lost mid-run with no objects,
+// cancelled — dropping Postgres and running Rebuild on an empty schema yields exactly the
+// PLAN.md section 3.2 projection of the bucket (I10), and a second Rebuild changes
+// nothing. Offline GC never deletes a spec, a result, an image manifest, a winning
+// attempt's files or a blob a spec or manifest reaches (I14), and the maintenance lock
+// keeps a destructive GC and a serving flamed apart.
+// How: rapid draws a history per job, driven through the real Service on real Postgres
+// and the in-memory store with the fake agent; the expected projection is computed here
+// from the bucket alone, not from the old database. What it does not prove: rebuild on
+// SeaweedFS (demo-s7 does that with the real binaries).
+package control_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"sort"
+	"testing"
+	"time"
+
+	"pgregory.net/rapid"
+
+	"github.com/nickstrad/flamethrower/internal/control"
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/objstore"
+	"github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest"
+)
+
+type projRow struct {
+	state, reason, winner string
+	exit                  string
+	decided               time.Time
+	decision              []byte
+	reqSHA                string
+	accepted              time.Time
+}
+
+func projection(rows []control.JobRow) map[domain.JobID]projRow {
+	m := map[domain.JobID]projRow{}
+	for _, r := range rows {
+		ex := ""
+		if r.ExitCode != nil {
+			ex = fmt.Sprint(*r.ExitCode)
+		}
+		var dec time.Time
+		if r.DecidedAt != nil {
+			dec = r.DecidedAt.UTC().Truncate(time.Microsecond)
+		}
+		m[r.JobID] = projRow{state: string(r.State), reason: r.Reason, winner: r.Winner, exit: ex, decided: dec,
+			decision: r.Decision, reqSHA: r.RequestSHA256, accepted: r.AcceptedAt.UTC().Truncate(time.Microsecond)}
+	}
+	return m
+}
+
+// expectedFromBucket computes the projection from the bucket alone.
+func expectedFromBucket(t *rapid.T, ctx context.Context, st objstore.Store) map[domain.JobID]projRow {
+	m := map[domain.JobID]projRow{}
+	for _, k := range listKeys(t, ctx, st, "jobs/") {
+		pk, err := domain.ParseKey(k)
+		if err != nil || pk.Kind != domain.KeySpec {
+			continue
+		}
+		b, _, err := st.Get(ctx, k, domain.MaxSpecBytes)
+		if err != nil {
+			t.Fatalf("get %s: %v", k, err)
+		}
+		sp, err := domain.DecodeSpec(b)
+		if err != nil {
+			t.Fatalf("decode %s: %v", k, err)
+		}
+		row := projRow{state: string(domain.JobPending), reqSHA: sp.RequestSHA256, accepted: sp.AcceptedAt.UTC().Truncate(time.Microsecond)}
+		if rb, _, err := st.Get(ctx, domain.ResultKey(pk.Job).String(), 1<<20); err == nil {
+			r, err := domain.DecodeResult(rb)
+			if err != nil {
+				t.Fatalf("decode result: %v", err)
+			}
+			row.state, row.reason, row.decision = string(r.State), r.Reason, rb
+			row.decided = r.DecidedAt.UTC().Truncate(time.Microsecond)
+			if r.WinningAttempt != nil {
+				row.winner = r.WinningAttempt.String()
+			}
+			if r.ExitCode != nil {
+				row.exit = fmt.Sprint(*r.ExitCode)
+			}
+		}
+		m[pk.Job] = row
+	}
+	return m
+}
+
+func allRows(t *rapid.T, ctx context.Context, svc *control.Service) []control.JobRow {
+	rows, err := svc.ListJobs(ctx, "", 1000)
+	if err != nil {
+		t.Fatalf("ListJobs: %v", err)
+	}
+	return rows
+}
+
+const (
+	fatePending = iota
+	fateSucceed
+	fateFailThenSucceed
+	fateFail
+	fateLostNoObjects
+	fateCancelRunning
+	fateCount
+)
+
+func TestRebuildAndGCProperty_I10_I14(t *testing.T) {
+	url := pgstoretest.URL(t)
+	b := memoryBackend
+	rapid.Check(t, func(t *rapid.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		e := newEnv(t, url, b)
+		n := e.register(t, ctx)
+		fates := rapid.SliceOfN(rapid.IntRange(0, fateCount-1), 1, 6).Draw(t, "fates")
+		claimOne := func() domain.AttemptID {
+			gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+			if err != nil || len(gs) != 1 {
+				t.Fatalf("Claim: %d grants, %v", len(gs), err)
+			}
+			return gs[0].AttemptID
+		}
+		var pending []int
+		for i, f := range fates {
+			if f == fatePending {
+				pending = append(pending, i)
+				continue
+			}
+			id := domain.NewJobID()
+			max := 1
+			if f == fateFailThenSucceed || f == fateLostNoObjects {
+				max = 2
+			}
+			if _, err := e.svc.Submit(ctx, id, request(i, max)); err != nil {
+				t.Fatalf("Submit: %v", err)
+			}
+			a := claimOne()
+			switch f {
+			case fateSucceed:
+				e.writeOutcome(t, ctx, id, a, n, true)
+				mustComplete(t, ctx, e, a)
+			case fateFailThenSucceed:
+				e.writeOutcome(t, ctx, id, a, n, false)
+				mustComplete(t, ctx, e, a)
+				a2 := claimOne()
+				e.writeOutcome(t, ctx, id, a2, n, true)
+				mustComplete(t, ctx, e, a2)
+			case fateFail:
+				e.writeOutcome(t, ctx, id, a, n, false)
+				mustComplete(t, ctx, e, a)
+			case fateLostNoObjects:
+				// The lease lapses with nothing uploaded; the job goes back to PENDING and
+				// its second attempt succeeds.
+				e.clock.Advance(e.cfg.Limits.Lease + time.Second)
+				if err := e.svc.ReaperTick(ctx); err != nil {
+					t.Fatalf("ReaperTick: %v", err)
+				}
+				a2 := claimOne()
+				e.writeOutcome(t, ctx, id, a2, n, true)
+				mustComplete(t, ctx, e, a2)
+			case fateCancelRunning:
+				if _, err := e.svc.Cancel(ctx, id); err != nil {
+					t.Fatalf("Cancel: %v", err)
+				}
+			}
+		}
+		for _, i := range pending {
+			if _, err := e.svc.Submit(ctx, domain.NewJobID(), request(100+i, 1)); err != nil {
+				t.Fatalf("Submit: %v", err)
+			}
+		}
+		// An unreachable blob (an input uploaded by a submit that never happened).
+		orphan := []byte("orphan input " + domain.NewJobID().String())
+		if err := e.raw.Put(ctx, domain.BlobKey(domain.DigestOf(orphan)).String(), orphan); err != nil {
+			t.Fatal(err)
+		}
+
+		// Drop the database: a fresh schema, a new Service on the same bucket.
+		want := expectedFromBucket(t, ctx, e.raw)
+		pg2 := pgstoretest.Open(t, url)
+		svc2 := control.New(pg2, objstore.ForControl{S: e.raw}, e.clock, e.cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+		r1, err := svc2.Rebuild(ctx)
+		if err != nil || !r1.NewEpoch || r1.Epoch == e.svc.Epoch() {
+			t.Fatalf("first Rebuild: %+v, %v (want a new epoch)", r1, err)
+		}
+		got1 := projection(allRows(t, ctx, svc2))
+		if len(got1) != len(want) {
+			t.Fatalf("I10: %d rows rebuilt, bucket holds %d specs", len(got1), len(want))
+		}
+		for id, w := range want {
+			g, ok := got1[id]
+			if !ok || g.state != w.state || g.reason != w.reason || g.winner != w.winner || g.exit != w.exit ||
+				!g.decided.Equal(w.decided) || !bytes.Equal(g.decision, w.decision) || g.reqSHA != w.reqSHA || !g.accepted.Equal(w.accepted) {
+				t.Fatalf("I10: job %s rebuilt as %+v, projection is %+v", id, g, w)
+			}
+		}
+		for _, r := range allRows(t, ctx, svc2) {
+			if r.State == domain.JobPending && (r.Charged+r.Dispatched+r.Executions != 0) {
+				t.Fatalf("I10: pending job %s has counts", r.JobID)
+			}
+		}
+		r2, err := svc2.Rebuild(ctx)
+		if err != nil || r2.NewEpoch || r2.Inserted != 0 || r2.Decided != 0 {
+			t.Fatalf("I10: second Rebuild changed something: %+v, %v", r2, err)
+		}
+		got2 := projection(allRows(t, ctx, svc2))
+		for id, g := range got1 {
+			if fmt.Sprint(got2[id]) != fmt.Sprint(g) {
+				t.Fatalf("I10: second Rebuild changed job %s", id)
+			}
+		}
+
+		// I14: plan and run GC, then everything that must survive is still there.
+		plan, err := svc2.PlanGC(ctx)
+		if err != nil {
+			t.Fatalf("PlanGC: %v", err)
+		}
+		mustKeep := map[string]bool{}
+		for _, k := range listKeys(t, ctx, e.raw, "images/") {
+			mustKeep[k] = true
+		}
+		reach := map[string]bool{}
+		for id, w := range want {
+			mustKeep[domain.SpecKey(id).String()] = true
+			if w.decision != nil {
+				mustKeep[domain.ResultKey(id).String()] = true
+			}
+			if w.winner != "" {
+				aid, _ := domain.ParseAttemptID(w.winner)
+				mustKeep[domain.OutcomeKey(id, aid).String()] = true
+				mustKeep[domain.OutputKey(id, aid).String()] = true
+			}
+			sb, _, _ := e.raw.Get(ctx, domain.SpecKey(id).String(), domain.MaxSpecBytes)
+			sp, _ := domain.DecodeSpec(sb)
+			for _, x := range sp.Image.Archs {
+				reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
+			}
+		}
+		// m2's blobs are uploaded but m2 was never tagged: reachable only if a spec pinned it.
+		for _, x := range e.m1.Archs {
+			reach[domain.BlobKey(x.Kernel).String()], reach[domain.BlobKey(x.Rootfs).String()] = true, true
+		}
+		for k := range reach {
+			mustKeep[k] = true
+		}
+		for _, k := range plan.Keys() {
+			if mustKeep[k] {
+				t.Fatalf("I14: GC planned to delete %s", k)
+			}
+		}
+		orphanKey := domain.BlobKey(domain.DigestOf(orphan)).String()
+		found := false
+		for _, k := range plan.Blobs {
+			found = found || k == orphanKey
+		}
+		if !found {
+			t.Fatalf("GC missed the unreachable blob %s (plan %v)", orphanKey, plan.Blobs)
+		}
+		if _, err := control.RunGC(ctx, e.raw, plan); err != nil {
+			t.Fatalf("RunGC: %v", err)
+		}
+		var keys []string
+		for k := range mustKeep {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			if _, err := e.raw.Head(ctx, k); err != nil {
+				t.Fatalf("I14: %s gone after GC: %v", k, err)
+			}
+		}
+		again, err := svc2.PlanGC(ctx)
+		if err != nil || len(again.Keys()) != 0 {
+			t.Fatalf("GC left %v (%v)", again.Keys(), err)
+		}
+	})
+}
+
+func mustComplete(t *rapid.T, ctx context.Context, e *env, a domain.AttemptID) {
+	if _, err := e.svc.Complete(ctx, a); err != nil {
+		t.Fatalf("Complete %s: %v", a, err)
+	}
+}
+
+// The maintenance lock: a destructive GC cannot start beside a serving flamed, and a
+// flamed cannot start while GC holds it (the old-blob race is refused, not raced).
+func TestMaintenanceLockExcludesServe_I14(t *testing.T) {
+	url := pgstoretest.URL(t)
+	ctx := context.Background()
+	pg := pgstoretest.Open(t, url)
+	unserve, err := pg.HoldServeLock(ctx)
+	if err != nil {
+		t.Fatalf("serve lock: %v", err)
+	}
+	unserve2, err := pg.HoldServeLock(ctx)
+	if err != nil {
+		t.Fatalf("a second flamed may serve beside the first: %v", err)
+	}
+	if _, err := pg.HoldMaintenanceLock(ctx); err == nil {
+		t.Fatal("gc --delete took the lock while flamed serves")
+	}
+	unserve()
+	unserve2()
+	ungc, err := pg.HoldMaintenanceLock(ctx)
+	if err != nil {
+		t.Fatalf("maintenance lock with no flamed serving: %v", err)
+	}
+	if _, err := pg.HoldServeLock(ctx); err == nil {
+		t.Fatal("flamed started while gc --delete holds the lock")
+	}
+	ungc()
+	rel, err := pg.HoldServeLock(ctx)
+	if err != nil {
+		t.Fatalf("serve after gc: %v", err)
+	}
+	rel()
+}

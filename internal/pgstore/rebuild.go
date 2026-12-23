@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -68,8 +69,12 @@ func (s *Store) holdLock(ctx context.Context, fn string) (func(), error) {
 
 func releaser(conn *pgxpool.Conn) func() {
 	return func() {
-		// Closing the session releases every advisory lock it holds.
-		_ = conn.Conn().Close(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := conn.Exec(ctx, "SELECT pg_advisory_unlock_all()"); err != nil {
+			// Closing the session releases every advisory lock it holds.
+			_ = conn.Conn().Close(ctx)
+		}
 		conn.Release()
 	}
 }
