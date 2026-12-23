@@ -22,7 +22,10 @@ architecture-aware placement and agent packaging).
   `demo-s5` now ends in PASS: a 4-vCPU job on a 2-vCPU node replaces the arm64 pin as the
   `no_eligible_node` case, and `--arch riscv64` replaces the arm64 pin as the refusal.
   `demo-s7`'s orphan-blob submit is refused by `--vcpus 64` instead of an arm64 pin.
-- Verification: gate and every demo on this branch; results in the report.
+- Verification: `agent_work/scripts/gate.sh main` → `GATE: PASS` (coverage 31/31, 15/15,
+  15/15) on the second run; the first failed because the arch-narrowing migration bumped
+  the schema version, so it was dropped. `run-demos.sh` over demo-s0 … demo-s8 and
+  probe-s8 from an emptied demo bucket: all ten `VERDICT: PASS`.
 
 ## Model changes
 
