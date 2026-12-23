@@ -46,6 +46,6 @@ machine store has the qemu install as an environment fact.
 
 ## Questions
 
-Added `agent_work/questions/2026-12-23-rebuild-property-fails-on-four-cancels.md`.
+Added `agent_work/questions/answered/2026-12-23-rebuild-property-fails-on-four-cancels.md`.
 `agent_work/questions/2026-12-23-release-after-lease-expiry.md` is still open with the
 planner; it was outside this pass.
