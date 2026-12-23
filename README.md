@@ -20,17 +20,22 @@ where things stand.
 
 | Demo | Shows | Run |
 |---|---|---|
-| Slice 0: preflight | Static per-arch artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
+| Slice 0: preflight | Static per-arch artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes; `preflight --remote` against this run's flamed; wrong digests must FAIL | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
 | Slice 1: one job, one microVM | `flame run-local` classification cases, children left running, launcher killed mid-run leaves no VMM | `make demo-s1` |
 | Slice 1, emulated ARM | Reports `PENDING`: qemu-system-aarch64 is installed and the arm64 guest boots under it (`agent_work/scripts/qemu-arm64-probe.sh`), but the driver that runs a job is not written (PLAN.md section 9) | `make demo-s1-arm64` |
 | Slice 2: the first distributed job | `flamed` + one agent: image push, five jobs (one failing), bucket tree, rows, the audit oracle; the object-store contract table on SeaweedFS | `make demo-s2` |
 | Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
-| Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node | `make demo-s4` |
+| Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node; then a drain that hands a running job back | `make demo-s4` |
 | Slice 5: mixed architectures | Cross-build and aarch64 image (PASS), emulated and native ARM legs `PENDING`; arch-aware placement and refusal on vm-1; the agent as a `Delegate=yes` systemd unit | `make demo-s5` |
-| Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s); `flame top`; `/metrics` | `make demo-s6` |
+| Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s), byte for byte equal to the segments the harness concatenates itself; `flame top`; `/metrics` | `make demo-s6` |
 | Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
-| Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed) |
+| Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed and ends `PENDING (jailer)`) |
+
+What each demo checks, against the plan's own sentences, and where a check is weaker than
+the plan (slice 4's left-down node, its upload kill, and the cancel leg
+with `flamed` killed): [docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md).
+Output lines marked `negative leg` are cases that must fail, run to show the check can.
 
 Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They
 need `make deps-up images build` first and run as root (KVM, cgroups). Each run uses its
@@ -69,7 +74,8 @@ chroot, uid `--jail-uid`/`--jail-gid`, default 64000, Firecracker's seccomp filt
 (restarts the shared SeaweedFS: an acknowledged write survives it), `make test-vm` (boots
 VMs). Gate: `agent_work/scripts/gate.sh <base>`; it runs test-int, test-seeds and
 test-s3-restart and fails when an integration test skips outside
-`agent_work/scripts/gate-skip-allowlist.txt`.
+`agent_work/scripts/gate-skip-allowlist.txt`. `agent_work/scripts/gate-selftest.sh` shows,
+in about a second, that the gate's log checks and `check-agent-work.sh` reject bad input.
 
 
 ## Watching a cluster

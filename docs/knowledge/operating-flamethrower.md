@@ -76,5 +76,9 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - `flame job submit` prints `job_id` to stderr before sending and resends the same request
   on infrastructure errors and on 429 overload, up to 30 times with growing pauses
   (idempotent by job ID, I11).
-- `flame debug audit [--expect FILE] [--blobs]` and `flame debug bucket-ls` read Postgres
-  and the bucket directly with flamed's environment: the harness oracle.
+- `flame debug audit [--expect FILE] [--blobs]`, `flame debug bucket-ls [PREFIX]` and
+  `flame debug bucket-cat KEY` read Postgres and the bucket directly with flamed's
+  environment: the harness oracle. The audit compares each row's spec columns with
+  `spec.json` and, for a terminal row, state, reason, winner, exit code, `decided_at` and
+  the decision bytes with `result.json`. What each demo checks against the plan:
+  [demo-oracles.md](demo-oracles.md).

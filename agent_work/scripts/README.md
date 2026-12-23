@@ -44,6 +44,15 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
   and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
   run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
+- `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
+  tests ran, pinned seed, SeaweedFS restart); `gate.sh` sources it, it is not run by itself.
+  Change a check here and add its negative case to `gate-selftest.sh`. Last run: 2026-12-23,
+  through `gate-selftest.sh`. Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
+- `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
+  `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
+  reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
+  run: vm-1, 2026-12-23, `VERDICT: PASS` (15 cases). Added by Sonnet 5.6, strengthen step 5,
+  2026-12-23.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.

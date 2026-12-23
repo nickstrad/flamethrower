@@ -5,9 +5,13 @@
 # it from another process while it runs. For each line the harness prints the delay
 # between the guest printing it (guest wall clock from adjtimex, which tracks the host's)
 # and the follower showing it. Oracle: the bytes the follower showed equal the
-# concatenation of the uploaded segments (read back after the job ends with
-# `flame job logs`), byte for byte. Also prints `flame top --once` and the exported
-# metrics while the job runs. Prints VERDICT: PASS / FAIL.
+# concatenation of the uploaded segments, byte for byte: the harness reads the segment
+# objects from the bucket itself (`flame debug bucket-cat`) and concatenates them in
+# sequence order, so a reader that drops or reorders segments cannot agree with itself.
+# `flame job logs` after the end must give the same bytes. Also prints `flame top --once`
+# (which must show the node and the running job) and the exported metrics while the job
+# runs. Negative leg: the concatenation without the last segment does not match.
+# Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -29,7 +33,9 @@ echo "  job $J prints $LINES lines, one a second"
 FPID=$!
 sleep 15
 echo "-- flame top --once (while the job runs):"
-$FLAME top --once 2>&1 | sed 's/^/  | /'
+TOP=$($FLAME top --once 2>&1); sed 's/^/  | /' <<<"$TOP"
+grep -q "$RUNID-a1" <<<"$TOP" && grep -q "$J" <<<"$TOP" && grep -qE 'running 1$' <<<"$(head -1 <<<"$TOP")" \
+  && echo "  PASS flame top shows the node, the running job and running 1" || { echo "  FAIL flame top does not show the node and the running job"; FAIL=1; }
 echo "-- /metrics (flamethrower series):"
 M=$(curl -s "http://$FLAME_METRICS_LISTEN/metrics")
 echo "$M" | grep '^flame' | grep -v '_bucket' | head -12 | sed 's/^/  | /'
@@ -48,13 +54,23 @@ fi
 first=$(head -1 "$W/follow.timed" | awk '{print $1}'); last=$(tail -1 "$W/follow.timed" | awk '{print $1}')
 [ -n "$first" ] && echo "  lines arrived over $(awk -v a="$first" -v b="$last" 'BEGIN{printf "%.1f", b-a}') s (live, not all at the end)"
 [ "$n" = "$LINES" ] && echo "  PASS every line was shown" || { echo "  FAIL $n of $LINES lines shown"; FAIL=1; }
-if cmp -s "$W/follow.raw" "$W/final.raw"; then
-  echo "  PASS follower bytes ($(wc -c < "$W/follow.raw")) = concatenation of the uploaded segments"
+$FLAME debug bucket-ls "jobs/$J/" | awk '$2 ~ /\/log\/[0-9]+\.log$/ {print $2}' | sort > "$W/segments"
+segs=$(wc -l < "$W/segments")
+attempts=$(sed 's#/log/.*##' "$W/segments" | sort -u | wc -l)
+echo "  segments in the bucket: $segs, from $attempts attempt(s)"
+concat() { local k; while read -r k; do $FLAME debug bucket-cat "$k" || return 1; done; }
+concat < "$W/segments" > "$W/segments.raw" || { echo "  FAIL cannot read the segments"; FAIL=1; }
+head -n -1 "$W/segments" | concat > "$W/segments-short.raw"
+if [ "$attempts" = 1 ] && [ -s "$W/segments.raw" ] && cmp -s "$W/follow.raw" "$W/segments.raw"; then
+  echo "  PASS follower bytes ($(wc -c < "$W/follow.raw")) = concatenation of the $segs uploaded segments"
 else
-  echo "  FAIL follower bytes differ from the uploaded segments ($(wc -c < "$W/follow.raw") vs $(wc -c < "$W/final.raw"))"; FAIL=1
+  echo "  FAIL follower bytes differ from the uploaded segments ($(wc -c < "$W/follow.raw") vs $(wc -c < "$W/segments.raw"), $attempts attempts)"; FAIL=1
 fi
-segs=$($FLAME debug bucket-ls "jobs/$J/" | grep -c '/log/')
-echo "  segments in the bucket: $segs"
+cmp -s "$W/follow.raw" "$W/final.raw" && echo "  PASS flame job logs after the end gives the same bytes" \
+  || { echo "  FAIL flame job logs differs from what was followed"; FAIL=1; }
+[ "$segs" -ge 2 ] && ! cmp -s "$W/follow.raw" "$W/segments-short.raw" \
+  && neg_ok "the concatenation without the last segment does not match ($(wc -c < "$W/segments-short.raw") bytes)" \
+  || neg_bad "dropping the last of $segs segments went unnoticed"
 # Live means the first line arrived long before the job ended.
 end=$(date +%s.%N)
 awk -v a="$first" -v b="$end" -v l="$LINES" 'BEGIN{exit !(b-a > l/2)}' && echo "  PASS the first line arrived $(awk -v a="$first" -v b="$end" 'BEGIN{printf "%.0f", b-a}') s before the end" \

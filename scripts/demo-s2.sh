@@ -6,7 +6,10 @@
 # Postgres and the bucket directly): every job has result.json; its winner's outcome.json
 # matches it; output.tar hashes to the outcome's digest and to the fixture; the row agrees
 # with the bucket. Then the object-store contract suite runs against SeaweedFS and prints
-# its table. Prints VERDICT: PASS / FAIL.
+# its table (both contract tests must have run and passed, not merely not failed).
+# Negative legs: the audit must fail on a wrong fixture digest, a wrong expected state, an
+# expected job with no row, and a row whose winner, exit code, reason, decision or
+# request hash has been changed. Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -56,13 +59,36 @@ psql "$FLAME_PG_URL" -qAt -F' | ' -c "select job_id, ordinal, attempt_id, state,
 echo "-- oracle (flame debug audit, reads Postgres and the bucket directly):"
 $FLAME debug audit --expect "$W/expect" || FAIL=1
 
+echo "-- negative legs: the oracle must fail when the fixture or the row is wrong"
+ZERO=sha256:$(printf '0%.0s' $(seq 1 64))
+awk -v id="${SUB[sum-a]}" -v z="$ZERO" '$1==id{$3=z} {print}' "$W/expect" > "$W/expect-wrong-sha"
+expect_fail "a fixture digest that differs from output.tar" "output digest differs" $FLAME debug audit --expect "$W/expect-wrong-sha"
+awk -v id="${SUB[fails]}" '$1==id{$2="SUCCEEDED"} {print}' "$W/expect" > "$W/expect-wrong-state"
+expect_fail "an expected state the job did not reach" "state FAILED, expected SUCCEEDED" $FLAME debug audit --expect "$W/expect-wrong-state"
+{ cat "$W/expect"; echo "$(printf 'a%.0s' $(seq 1 32)) SUCCEEDED -"; } > "$W/expect-missing"
+expect_fail "an expected job that has no row" "expected job has no row" $FLAME debug audit --expect "$W/expect-missing"
+tamper_audit "a row naming another winner" "${SUB[sum-a]}" winner "'$(printf 'b%.0s' $(seq 1 32))'" "row winner"
+tamper_audit "a row with another exit code" "${SUB[fails]}" exit_code 9 "row exit_code"
+tamper_audit "a row with another reason" "${SUB[fails]}" reason "'ok'" "row reason"
+tamper_audit "a row whose decision differs from result.json" "${SUB[sum-b]}" decision "decision || '\\x20'::bytea" "differ from the recorded decision"
+tamper_audit "a row whose request hash differs from spec.json" "${SUB[tree]}" request_sha256 "repeat('c', 64)" "row request_sha256"
+$FLAME debug audit --expect "$W/expect" >/dev/null && neg_ok "the audit passes again once every tampered column is restored" || neg_bad "audit fails after restoring the rows"
+
 echo "-- object-store contract suite on SeaweedFS:"
 OUT=$(cd "$REPO" && FLAME_TEST_S3_ENDPOINT=$FLAME_S3_ENDPOINT FLAME_TEST_S3_ACCESS_KEY=$FLAME_S3_ACCESS_KEY \
   FLAME_TEST_S3_SECRET_KEY=$FLAME_S3_SECRET_KEY FLAME_TEST_S3_BUCKET=flamethrower-test \
   go test -count=1 -v -run 'TestS3Contract|TestS3ObservedBehaviour' ./internal/objstore/ 2>&1)
 echo "$OUT" | grep -E '^ +--- (PASS|FAIL|SKIP): TestS3Contract/' | sed -E 's/^ +--- (PASS|FAIL|SKIP): TestS3Contract\/([^ ]+) \((.*)\)/  \1  \2 (\3)/'
 echo "$OUT" | grep -E '^--- (PASS|FAIL|SKIP): TestS3ObservedBehaviour' | sed 's/^--- /  /'
-echo "$OUT" | grep -qE -- '--- (FAIL|SKIP)' && { echo "  contract suite: FAIL or SKIP"; FAIL=1; }
-echo "$OUT" | grep -qE '^ok ' || FAIL=1
+# A renamed or filtered-out test would leave "ok ... [no tests to run]": require both tests
+# to have run and passed.
+contract_ok() { # OUTPUT
+  ! grep -qE -- '--- (FAIL|SKIP)' <<<"$1" && grep -qE '^ok ' <<<"$1" \
+    && grep -q -- '^--- PASS: TestS3Contract ' <<<"$1" && grep -q -- '^--- PASS: TestS3ObservedBehaviour ' <<<"$1"
+}
+contract_ok "$OUT" || { echo "  contract suite: a test failed, skipped or did not run"; FAIL=1; }
+contract_ok "ok  github.com/x/objstore 0.01s [no tests to run]" \
+  && neg_bad "output with no test run was accepted as the contract suite" \
+  || neg_ok "output where no contract test ran is not accepted"
 verdict $FAIL
 exit $FAIL

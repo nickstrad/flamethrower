@@ -15,7 +15,13 @@
 # Every agent runs Firecracker under the jailer (DEMO_JAILER, default
 # /opt/lab-firecracker/bin/jailer; set it empty to run unjailed): while a long job runs,
 # its VMM is checked to run as the jail uid with no capabilities, NoNewPrivs and seccomp
-# mode 2, inside its own mount namespace. Prints VERDICT: PASS / FAIL.
+# mode 2, inside its own mount namespace; unjailed, the jailer leg is PENDING, never PASS.
+# "Finished correctly" means output.tar hashes to the fixture the job was written to
+# produce. The full node must be ACTIVE and heartbeating while it is offered no work, and a
+# job must be running when the flood starts.
+# Negative legs: this shell does not pass the confinement check; a planted process is seen
+# by the leftover check; an accepted submit is found by the queries that show refused ones
+# left no row and no spec.json. Prints VERDICT: PASS / FAIL (PENDING (jailer) unjailed).
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -44,6 +50,16 @@ cleanup8() {
   demo_cleanup
 }
 trap cleanup8 EXIT
+# vmm_confined PID: the confinement the jailer gives (uid 64000, no capabilities,
+# NoNewPrivs, seccomp filter mode, its own mount namespace). Prints what it read.
+vmm_confined() {
+  local st=/proc/$1/status uid capeff nnp sec mnt
+  uid=$(awk '/^Uid:/ {print $2 "," $3 "," $4 "," $5}' "$st"); capeff=$(awk '/^CapEff:/ {print $2}' "$st")
+  nnp=$(awk '/^NoNewPrivs:/ {print $2}' "$st"); sec=$(awk '/^Seccomp:/ {print $2}' "$st")
+  mnt=$([ "$(readlink "/proc/$1/ns/mnt")" != "$(readlink /proc/self/ns/mnt)" ] && echo own || echo host)
+  echo "uid $uid, CapEff $capeff, NoNewPrivs $nnp, Seccomp $sec, $mnt mount namespace"
+  [ "$uid" = 64000,64000,64000,64000 ] && [ "$capeff" = 0000000000000000 ] && [ "$nnp" = 1 ] && [ "$sec" = 2 ] && [ "$mnt" = own ]
+}
 echo "== demo-s8: hardening (schema/prefix $RUNID)"
 docker compose up -d --wait >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
@@ -59,8 +75,17 @@ avail() { df -B1M --output=avail "$MNT" | tail -1 | tr -d ' '; }
 FILL=$(( $(avail) - RES - 8 ))
 dd if=/dev/zero of="$MNT/fill" bs=1M count=$FILL status=none
 note "filled $FILL MiB: $(avail) MiB free, reserve $RES MiB"
+EXPECT=$W/expect; : > "$EXPECT"
 J=$(sub --image demo:v1 -- sh -c 'echo disk-ok > out/d')
+echo "$J SUCCEEDED $(tree_sha d disk-ok)" >> "$EXPECT"
+NODE=$(cat "$MNT/node_id")
+beat_at() { sql "select extract(epoch from last_heartbeat_at)::bigint from nodes where node_id='$NODE'"; }
+B0=$(beat_at)
 sleep 8
+B1=$(beat_at)
+ns=$(sql "select state from nodes where node_id='$NODE'")
+[ "$ns" = ACTIVE ] && [ $(( B1 - B0 )) -ge 5 ] && alive a3 && ok "the full node stayed ACTIVE and heartbeating ($(( B1 - B0 )) s in 8 s)" \
+  || no "the full node is $ns, heartbeat advanced $(( B1 - B0 )) s: no work offered would prove nothing"
 s=$(state "$J"); g=$(sql "select count(*) from attempts where job_id='$J'")
 [ "$s" = PENDING ] && [ "$g" = 0 ] && ok "no work offered to the full node (job $s, $g attempts, 8 s)" || no "full node: job $s with $g attempts"
 rm -f "$MNT/fill"
@@ -78,10 +103,14 @@ case $s in FAILED*) ok "fork bomb contained: $s";; *) no "fork bomb: $s";; esac
 alive a3 && ok "agent a3 still up" || no "agent a3 died"
 cg=$(find /sys/fs/cgroup -maxdepth 4 -type d -name "agent-$RUNID-a3" 2>/dev/null | head -1)
 if [ -n "$cg" ]; then
-  n=$(find "$cg" -name cgroup.procs -exec cat {} + 2>/dev/null | wc -l)
+  n=$(cg_procs "$cg")
   [ "$n" = 0 ] && ok "no attempt cgroup still holds a process" || no "$n processes left in attempt cgroups"
+  cg_canary "$cg" "$cg"
+else
+  no "agent a3 has no cgroup root: the leftover-process check did not run"
 fi
 A=$(sub --image demo:v1 -- sh -c 'echo after-bombs > out/a')
+echo "$A SUCCEEDED $(tree_sha a after-bombs)" >> "$EXPECT"
 wait_done "$A" 300 && [ "$(state "$A")" = SUCCEEDED ] && ok "a3 ran the next job correctly" || no "next job: $(state "$A")"
 stop_proc a3
 umount "$MNT"
@@ -89,9 +118,14 @@ umount "$MNT"
 echo "-- 3. submit flood"
 start_agent a1 "${JAIL[@]}" --vcpus 1 --mem-mib 512
 start_agent a2 "${JAIL[@]}" --vcpus 1 --mem-mib 512
-for i in 1 2 3 4; do sub --image demo:v1 -- sh -c "sleep 6; echo long-$i > out/l" >> "$W/long"; done
+for i in 1 2 3 4; do
+  L=$(sub --image demo:v1 -- sh -c "sleep 6; echo long-$i > out/l"); echo "$L" >> "$W/long"
+  echo "$L SUCCEEDED $(tree_sha l "long-$i")" >> "$EXPECT"
+done
 for _ in $(seq 1 300); do [ "$(sql "select count(*) from jobs where state='RUNNING'")" -ge 2 ] && break; sleep 0.1; done
-note "$(sql "select count(*) from jobs where state='RUNNING'") long jobs running; flooding"
+n=$(sql "select count(*) from jobs where state='RUNNING'")
+[ "$n" -ge 1 ] || no "no long job was running when the flood started"
+note "$n long jobs running; flooding"
 if [ -n "$JAILER" ]; then
   # A running VMM of a1: find it through a1's cgroup, then read its credentials.
   vm=""; for _ in $(seq 1 50); do
@@ -99,14 +133,12 @@ if [ -n "$JAILER" ]; then
       [ "$(readlink /proc/$p/exe 2>/dev/null | xargs -r basename)" = firecracker ] && vm=$p
     done; [ -n "$vm" ] && break; sleep 0.1; done
   if [ -z "$vm" ]; then no "no running VMM found under a1's cgroup"; else
-    st=/proc/$vm/status
-    uid=$(awk '/^Uid:/ {print $2 "," $3 "," $4 "," $5}' $st); capeff=$(awk '/^CapEff:/ {print $2}' $st)
-    nnp=$(awk '/^NoNewPrivs:/ {print $2}' $st); sec=$(awk '/^Seccomp:/ {print $2}' $st)
-    mnt=$([ "$(readlink /proc/$vm/ns/mnt)" != "$(readlink /proc/self/ns/mnt)" ] && echo own || echo host)
-    if [ "$uid" = 64000,64000,64000,64000 ] && [ "$capeff" = 0000000000000000 ] && [ "$nnp" = 1 ] && [ "$sec" = 2 ] && [ "$mnt" = own ]; then
-      ok "jailed VMM pid $vm: uid $uid, CapEff $capeff, NoNewPrivs $nnp, Seccomp $sec, $mnt mount namespace"
-    else no "VMM pid $vm not confined: uid $uid CapEff $capeff NoNewPrivs $nnp Seccomp $sec mnt $mnt"; fi
+    if d=$(vmm_confined "$vm"); then ok "jailed VMM pid $vm: $d"; else no "VMM pid $vm not confined: $d"; fi
   fi
+  if d=$(vmm_confined $$); then neg_bad "this unconfined shell passed the confinement check: $d"
+  else neg_ok "the confinement check rejects an unjailed process (this shell: $d)"; fi
+else
+  echo "  PENDING jailer: DEMO_JAILER is empty, so no VMM was run or checked under the jailer"
 fi
 N=400
 for _ in $(seq 1 $N); do uuidgen | tr -d '-' ; done > "$W/flood-ids"
@@ -130,11 +162,17 @@ p99=$(awk '$2==429 {print $3}' "$W/flood.txt" | sort -n | awk '{a[NR]=$1} END {p
 noretry=0; for id in $(awk '$2==429 {print $1}' "$W/flood.txt"); do grep -qi '^retry-after:' "$W/hdr-$id" || noretry=$((noretry + 1)); done
 [ "$noretry" = 0 ] && ok "every 429 carried Retry-After" || no "$noretry refusals without Retry-After"
 awk '$2==429 {print $1}' "$W/flood.txt" | sort > "$W/rejected"
-rows=$(sql "select job_id from jobs" | sort | comm -12 - "$W/rejected" | wc -l)
+rows_for() { sql "select job_id from jobs" | sort | comm -12 - "$1" | wc -l; }
+rows=$(rows_for "$W/rejected")
 [ "$rows" = 0 ] && ok "no jobs row for any refused submit" || no "$rows refused submits have rows"
 $FLAME debug bucket-ls jobs/ | grep '/spec.json$' | sed 's#.*jobs/\([0-9a-f]*\)/spec.json#\1#' | sort > "$W/specs"
-specs=$(comm -12 "$W/specs" "$W/rejected" | wc -l)
+specs_for() { comm -12 "$W/specs" "$1" | wc -l; }
+specs=$(specs_for "$W/rejected")
 [ "$specs" = 0 ] && ok "no spec.json for any refused submit" || no "$specs refused submits have spec.json"
+{ cat "$W/rejected"; awk '$2==200 {print $1; exit}' "$W/flood.txt"; } | sort > "$W/rejected-plus-one"
+[ "$(rows_for "$W/rejected-plus-one")" = 1 ] && [ "$(specs_for "$W/rejected-plus-one")" = 1 ] \
+  && neg_ok "an accepted submit added to the refused list is found in the rows and the specs" \
+  || neg_bad "the refused-submit queries did not find an accepted submit added to the list"
 for j in $(cat "$W/long"); do wait_done "$j" 600; done
 n=0; for j in $(cat "$W/long"); do [ "$(state "$j")" = SUCCEEDED ] && n=$((n + 1)); done
 [ "$n" = 4 ] && ok "the 4 long jobs running through the flood SUCCEEDED" || no "long jobs: $n/4 SUCCEEDED"
@@ -144,6 +182,7 @@ for a in a1 a2; do
 done
 for _ in $(seq 1 1800); do [ "$(sql "select count(*) from jobs where state not in ('SUCCEEDED','FAILED','TIMED_OUT','CANCELLED')")" = 0 ] && break; sleep 0.1; done
 note "all $(sql "select count(*) from jobs") jobs terminal"
-$FLAME debug audit > "$W/audit.txt" && ok "audit: every job terminal, every winner verified" || { no "audit"; grep FAIL "$W/audit.txt" | head; }
+$FLAME debug audit --expect "$EXPECT" > "$W/audit.txt" && ok "audit: every job terminal, every winner verified; the $(wc -l < "$EXPECT") fixture jobs have their expected output" || { no "audit"; grep FAIL "$W/audit.txt" | head; }
+if [ $FAIL = 0 ] && [ -z "$JAILER" ]; then echo "VERDICT: PENDING (jailer)"; exit 0; fi
 verdict $FAIL
 exit $FAIL

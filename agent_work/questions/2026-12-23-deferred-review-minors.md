@@ -42,8 +42,9 @@ handoff.
 13. `internal/agent/node.go` has tests for drain and self-fence only; there is no fuzz
     target for HTTP bodies, no model-store/Postgres contract suite, and the gate's `-race`
     step omits dependents.
-14. `demo-s4` checks grants from `attempts`, not `job_events`; its "kill during upload" is
-    a crash point, not a SIGKILL.
+14. `demo-s4`'s "kill during upload" is a crash point, not a SIGKILL
+    (`agent_work/questions/2026-12-23-demo-s4-upload-kill.md`). The other half, grants
+    read from `job_events`, was done in the 2026-12-23 strengthening pass.
 15. CLI downloads still buffer the whole output in memory (bounded by the output cap).
 
 ## Part B: needs a plan change first (planner)

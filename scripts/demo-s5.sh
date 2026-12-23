@@ -10,7 +10,12 @@
 # pinned to an architecture the image lacks is refused at submit; the arm64 artifacts and
 # image are ARM code built without executing any. The emulated leg needs
 # qemu-system-aarch64 (PLAN.md 11 q5) and the native leg a Pi (section 9): until then each
-# prints PENDING and the verdict is PENDING, never PASS.
+# prints PENDING and the verdict is PENDING, never PASS. A FAIL from the emulated leg's
+# script is a FAIL here. The refused job must be refused for its architecture and leave no
+# row and no spec (section 2.1); the waiting job must have no attempt.
+# Negative legs: an x86 binary does not pass the aarch64 check; a planted wrong-arch attempt
+# is counted by the arch query; the listing that shows the refused job absent does show an
+# accepted one.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -24,8 +29,10 @@ echo "== demo-s5: mixed architectures (schema/prefix $RUNID)"
 
 echo "-- ARM leg 1: cross-build"
 make -s cross >/dev/null || no "make cross"
+arm64_static() { file "$1" | grep -q 'ARM aarch64.*statically linked'; }
+arm64_static dist/flame-linux-amd64 && neg_bad "an x86 binary passed the aarch64 check" || neg_ok "the aarch64 check rejects dist/flame-linux-amd64"
 for a in flame flame-agent flame-init flamed; do
-  file "dist/$a-linux-arm64" | grep -q 'ARM aarch64.*statically linked' && ok "dist/$a-linux-arm64 is static aarch64" || no "dist/$a-linux-arm64"
+  arm64_static "dist/$a-linux-arm64" && ok "dist/$a-linux-arm64 is static aarch64" || no "dist/$a-linux-arm64"
 done
 [ -f images/out/aarch64/image.json ] || images/build-images.sh aarch64 >/dev/null
 file images/out/aarch64/vmlinux | grep -q 'ARM64' && ok "aarch64 guest kernel (pinned digest checked by build-images.sh)" || no "aarch64 kernel"
@@ -34,7 +41,12 @@ echo "$init_type" | grep -q aarch64 && ok "flame-init inside the aarch64 rootfs:
 
 echo "-- ARM leg 2: emulated guest"
 if command -v qemu-system-aarch64 >/dev/null; then
-  bash scripts/demo-s1-arm64.sh | sed 's/^/  /'; PENDING+=("emulated arm64")
+  leg=$(bash scripts/demo-s1-arm64.sh); rc=$?; sed 's/^/  /' <<<"$leg"
+  case "$leg" in
+    *"VERDICT: FAIL"*) no "emulated arm64 leg" ;;
+    *"VERDICT: PASS"*) [ $rc = 0 ] || no "emulated arm64 leg exited $rc" ;;
+    *) PENDING+=("emulated arm64") ;;
+  esac
 else
   echo "  PENDING qemu-system-aarch64 not installed (PLAN.md 11 q5)"; PENDING+=("emulated arm64")
 fi
@@ -63,7 +75,9 @@ J_ANY=$(sub --image demo:multi -- sh -c 'uname -m > out/arch')
 J_AMD=$(sub --image demo:multi --arch amd64 -- sh -c 'uname -m > out/arch')
 J_ARM=$(sub --image demo:multi --arch arm64 -- sh -c 'uname -m > out/arch')
 if out=$($FLAME job submit --image demo:x86 --arch arm64 -- true 2>&1); then no "x86-only image accepted an arm64 job"
-else ok "job pinned to arm64 on an x86-only image refused at submit: $(echo "$out" | tail -1)"; fi
+elif tail -1 <<<"$out" | grep -q 'no arm64 build'; then ok "job pinned to arm64 on an x86-only image refused at submit: $(echo "$out" | tail -1)"
+else no "refused, but not for its architecture: $(tail -1 <<<"$out")"; fi
+J_REF=$(sed -n 's/^job_id //p' <<<"$out" | head -1)
 for j in $J_ANY $J_AMD; do timeout 120 $FLAME job wait "$j" >/dev/null 2>&1; done
 for j in $J_ANY $J_AMD; do
   $FLAME job result "$j" --extract "$W/out-$j" >/dev/null 2>&1
@@ -74,8 +88,25 @@ done
 sleep 3
 w=$($FLAME job get "$J_ARM" 2>&1 | head -1)
 echo "$w" | grep -q 'PENDING (no_eligible_node)' && ok "arm64-pinned job waits: $w" || no "arm64 job: $w"
-n=$(sql "select count(*) from attempts a join nodes n using (node_id) join jobs j using (job_id) where not (n.arch = any (j.archs))")
-[ "$n" = 0 ] && ok "every attempt ran on a node whose arch is in the job's effective set" || no "$n attempts on a wrong-arch node"
+# The refusal wrote nothing (no row, no spec.json).
+BUCKET=$($FLAME debug bucket-ls jobs/)
+[ -n "$J_REF" ] && [ "$(sql "select count(*) from jobs where job_id='$J_REF'")" = 0 ] && ! grep -q "jobs/$J_REF/" <<<"$BUCKET" \
+  && ok "the refused job $J_REF has no row and no spec.json" || no "the refused job '$J_REF' left something"
+grep -q "jobs/$J_ANY/spec.json" <<<"$BUCKET" && neg_ok "the same listing does show an accepted job" || neg_bad "the listing does not show accepted job $J_ANY"
+n=$(sql "select count(*) from attempts where job_id='$J_ARM'")
+[ "$n" = 0 ] && ok "the arm64-pinned job was never dispatched" || no "$n attempts for the arm64-pinned job"
+ARCH_Q="select count(*) from attempts a join nodes n using (node_id) join jobs j using (job_id) where not (n.arch = any (j.archs))"
+na=$(sql "select count(*) from attempts"); n=$(sql "$ARCH_Q")
+[ "$n" = 0 ] && [ "$na" -ge 2 ] && ok "every attempt ($na) ran on a node whose arch is in the job's effective set" || no "$n of $na attempts on a wrong-arch node"
+bad=$(psql "$FLAME_PG_URL" -qAt <<SQL 2>&1 | grep -v '^SET$'
+set search_path=$RUNID;
+begin;
+update jobs set archs = '{arm64}' where job_id = '$J_ANY';
+$ARCH_Q;
+rollback;
+SQL
+)
+[ "$bad" -ge 1 ] && neg_ok "an attempt on a node outside the job's arch set is counted" || neg_bad "the arch query missed a planted wrong-arch attempt ($bad)"
 $FLAME job cancel "$J_ARM" >/dev/null 2>&1
 CG=$(systemctl show -p ControlGroup --value "$UNIT")
 ls -d /sys/fs/cgroup$CG/agent-* >/dev/null 2>&1 && ok "attempt cgroups were created under the unit's delegated cgroup $CG" || no "no agent cgroup under $CG"
