@@ -623,8 +623,9 @@ type mrun struct {
 	// GetJob's wait reason for every pending job (I5) after it.
 	membership bool
 	// disruption (model_disrupt_int_test.go): pending is drawn by the disrupt action and
-	// consumed by the next real call; lenient is set once a disrupted call ran, so the
-	// retry's reply and state are checked against the model only after recovery;
+	// consumed by the next real call; lenient is set once a disruption happened (a crash
+	// point was reached or a fault fired), so the retry's reply and state are checked
+	// against the model only after recovery;
 	// firstKind is the disrupted call's own reply.
 	pending   *disruption
 	lenient   bool

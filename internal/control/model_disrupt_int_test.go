@@ -106,6 +106,11 @@ var disruptWeight = map[string]int{
 	"cancel": 2, "release": 1, "evict": 1, "evict-busy": 6, "deregister": 1, "reaper": 3, "restart": 2,
 }
 
+// duplicateDiffers are the calls whose plain duplicate is answered differently from one
+// call by design, so an undisturbed first try still relaxes the retry's reply check:
+// a heartbeat repeated with the same seq is stale (PLAN.md section 2.4).
+var duplicateDiffers = []string{"heartbeat"}
+
 // lossPathCalls are the calls that run the loss path (settleLost) for LOST attempts.
 var lossPathCalls = []string{"register", "heartbeat", "evict", "evict-busy", "deregister", "reaper"}
 
@@ -253,7 +258,11 @@ func (r *mrun) disrupt(call func() error) {
 		r.firstKind = errKind(err)
 		r.stats["disrupt: fault did not fire"]++
 	}
-	r.lenient = true
+	// Only a disruption that happened relaxes the retry's reply check. When the crash
+	// point was not reached or the fault did not fire, the first try was an ordinary
+	// call and the retry an ordinary duplicate, which must give the model's answer (I8),
+	// except for the calls in duplicateDiffers.
+	r.lenient = crash != nil || fired || slices.Contains(duplicateDiffers, d.call)
 	cur := r.read()
 	if len(cur.admitting) > 0 {
 		r.stats["disrupt: ADMITTING row left by the first try"]++

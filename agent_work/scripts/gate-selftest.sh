@@ -76,6 +76,7 @@ rejects "no work log at all" 'no new work-log file' check
 echo "== gate-selftest: check-agent-work.sh, a model change must cite PLAN.md section 2.2-2.4"
 mkdir -p "$R/internal/control"
 echo 'package control_test' > "$R/internal/control/model_int_test.go"
+echo 'package control_test' > "$R/internal/control/model_coverage_int_test.go"
 git -C "$R" add -A >/dev/null && git -C "$R" -c user.name=t -c user.email=t@t commit -qm base
 echo '// a model change' >> "$R/internal/control/model_int_test.go"
 check_base() { ( cd "$R" && bash agent_work/scripts/check-agent-work.sh HEAD ); }
@@ -83,6 +84,10 @@ worklog 'none, fine' 'none, no script' 'none, nothing learned' none
 rejects "a model change with no '## Model changes' section" "Model changes" check_base
 printf '\n## Model changes\n\nFollows PLAN.md section 2.3 (Decide).\n' >> "$LOG"
 accepts "a model change that cites PLAN.md section 2.3" check_base
+git -C "$R" checkout -q -- internal/control/model_int_test.go
+echo '// a required event dropped' >> "$R/internal/control/model_coverage_int_test.go"
+worklog 'none, fine' 'none, no script' 'none, nothing learned' none
+rejects "a coverage-list change with no '## Model changes' section" "Model changes" check_base
 
 cd "$REPO" || exit 2
 [ $FAIL = 0 ] && echo "VERDICT: PASS" || echo "VERDICT: FAIL"

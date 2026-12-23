@@ -40,7 +40,11 @@ for f in $LOGS; do
   done
 done
 
-MODEL_FILES="internal/control/model_int_test.go internal/control/model_disrupt_int_test.go"
+# The coverage list and the drift guard's allowlists belong to the model too: dropping a
+# required event or excusing a Store method as "not modelled" changes what the model
+# promises (Fable's review of the strengthening build, minor 3). The agent property's coverage
+# list (internal/agentprop/coverage_test.go) is held to the same rule.
+MODEL_FILES="internal/control/model_int_test.go internal/control/model_disrupt_int_test.go internal/control/model_coverage_int_test.go internal/control/model_drift_test.go internal/agentprop/coverage_test.go"
 if [ "$1" != "--all" ]; then
   # shellcheck disable=SC2086
   if ! git diff --quiet "$1" -- $MODEL_FILES; then

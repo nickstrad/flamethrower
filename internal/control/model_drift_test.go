@@ -13,7 +13,9 @@
 // storeMethods with the model action that calls them or the reason none does. It also
 // fails when one of those lists names something the code no longer has, so the lists
 // cannot rot into decoration. The negative leg (TestModelDriftGuardCatchesDrift) shows
-// the comparison fails on a planted state, crash point, operation and Store method.
+// the comparison fails on a planted state, crash point, operation and Store method, and
+// TestDriftScannerRefusesWhatItCannotRead that the scanner fails on a crash point or a
+// state it cannot read (a named constant) instead of missing it.
 // How they probe: go/parser over the package sources; no database.
 // What they do not prove: that the model's transitions for a state are right (the
 // model property and review against PLAN.md sections 2.2-2.4 do that), or anything
@@ -21,9 +23,11 @@
 package control_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -57,7 +61,7 @@ var storeMethods = map[string]string{
 }
 
 // declared collects the string constants of one named type in a package directory.
-func declared(t *testing.T, dir, typ string) []string {
+func declared(t testing.TB, dir, typ string) []string {
 	t.Helper()
 	var out []string
 	for _, f := range parseDir(t, dir) {
@@ -68,15 +72,34 @@ func declared(t *testing.T, dir, typ string) []string {
 			}
 			for _, sp := range g.Specs {
 				vs := sp.(*ast.ValueSpec)
-				id, ok := vs.Type.(*ast.Ident)
-				if !ok || id.Name != typ {
+				if id, ok := vs.Type.(*ast.Ident); ok && id.Name == typ {
+					// X Typ = "literal": every value must be a string literal, or the scan
+					// cannot read it.
+					for i, v := range vs.Values {
+						lit, ok := stringLit(v)
+						if !ok {
+							t.Fatalf("%s: const %s %s is not a string literal; the drift scan cannot read it (write it as %s = \"...\")",
+								dir, vs.Names[i].Name, typ, typ)
+						}
+						out = append(out, lit)
+					}
 					continue
 				}
-				for _, v := range vs.Values {
-					if bl, ok := v.(*ast.BasicLit); ok && bl.Kind == token.STRING {
-						s, _ := strconv.Unquote(bl.Value)
-						out = append(out, s)
+				// X = Typ("literal"): a conversion is read too; any other conversion to Typ
+				// (of a non-literal) fails the scan.
+				for i, v := range vs.Values {
+					c, ok := v.(*ast.CallExpr)
+					if !ok {
+						continue
 					}
+					if fn, ok := c.Fun.(*ast.Ident); !ok || fn.Name != typ || len(c.Args) != 1 {
+						continue
+					}
+					lit, ok := stringLit(c.Args[0])
+					if !ok {
+						t.Fatalf("%s: const %s = %s(...) is not a string literal; the drift scan cannot read it", dir, vs.Names[i].Name, typ)
+					}
+					out = append(out, lit)
 				}
 			}
 		}
@@ -85,7 +108,16 @@ func declared(t *testing.T, dir, typ string) []string {
 	return out
 }
 
-func parseDir(t *testing.T, dir string) []*ast.File {
+func stringLit(e ast.Expr) (string, bool) {
+	bl, ok := e.(*ast.BasicLit)
+	if !ok || bl.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(bl.Value)
+	return s, err == nil
+}
+
+func parseDir(t testing.TB, dir string) []*ast.File {
 	t.Helper()
 	paths, err := filepath.Glob(filepath.Join(dir, "*.go"))
 	if err != nil {
@@ -106,21 +138,29 @@ func parseDir(t *testing.T, dir string) []*ast.File {
 	return files
 }
 
-// crashPoints collects the string literal of every x.crash("...") call.
-func crashPoints(t *testing.T, dir string) []string {
+// crashPoints collects the string literal of every x.crash("...") call. A crash call
+// whose argument is not a string literal (a named constant, a variable) fails the scan:
+// it could not be read, so it would be a crash point the model never draws (review
+// minor 4 of the strengthening build).
+func crashPoints(t testing.TB, dir string) []string {
 	t.Helper()
 	var out []string
 	for _, f := range parseDir(t, dir) {
 		ast.Inspect(f, func(n ast.Node) bool {
 			c, ok := n.(*ast.CallExpr)
-			if !ok || len(c.Args) != 1 {
+			if !ok {
 				return true
 			}
 			if sel, ok := c.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "crash" {
-				if bl, ok := c.Args[0].(*ast.BasicLit); ok && bl.Kind == token.STRING {
-					s, _ := strconv.Unquote(bl.Value)
-					out = append(out, s)
+				if len(c.Args) != 1 {
+					t.Fatalf("%s: a crash call with %d arguments; the drift scan reads x.crash(\"point\")", dir, len(c.Args))
 				}
+				s, ok := stringLit(c.Args[0])
+				if !ok {
+					t.Fatalf("%s: a crash point that is not a string literal (%T); the drift scan cannot read it, write it as x.crash(\"point\")",
+						dir, c.Args[0])
+				}
+				out = append(out, s)
 			}
 			return true
 		})
@@ -293,5 +333,64 @@ func TestModelDriftGuardCatchesDrift(t *testing.T) {
 		if !slices.Contains(want.have, want.x) {
 			t.Errorf("the scanner missed %q (found %v)", want.x, want.have)
 		}
+	}
+}
+
+// fatalRec is a testing.TB whose Fatalf panics with its message, so a test can show the
+// scanner refuses a source it cannot read.
+type fatalRec struct{ testing.TB }
+
+type fatalMsg string
+
+func (fatalRec) Fatalf(format string, a ...any) { panic(fatalMsg(fmt.Sprintf(format, a...))) }
+func (fatalRec) Fatal(a ...any)                 { panic(fatalMsg(fmt.Sprint(a...))) }
+func (fatalRec) Helper()                        {}
+
+func scanFails(t *testing.T, f func(testing.TB)) (msg string) {
+	t.Helper()
+	defer func() {
+		if r := recover(); r != nil {
+			m, ok := r.(fatalMsg)
+			if !ok {
+				panic(r)
+			}
+			msg = string(m)
+		}
+	}()
+	f(fatalRec{t})
+	return ""
+}
+
+// TestDriftScannerRefusesWhatItCannotRead is the scanner's negative leg (review minor 4):
+// a crash point passed as a named constant, and a state constant whose value is not a
+// string literal, fail the scan instead of going unseen; the conversion form
+// X = JobState("...") is read.
+func TestDriftScannerRefusesWhatItCannotRead(t *testing.T) {
+	write := func(src string) string {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, "x.go"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	named := write("package x\n\ntype s struct{ crash func(string) }\n\nconst p = \"claim.after_grant\"\n\nfunc (x s) f() { x.crash(p) }\n")
+	if msg := scanFails(t, func(tb testing.TB) { crashPoints(tb, named) }); !strings.Contains(msg, "not a string literal") {
+		t.Errorf("a crash point passed as a named constant: scan said %q, want a refusal", msg)
+	}
+	lit := write("package x\n\ntype s struct{ crash func(string) }\n\nfunc (x s) f() { x.crash(\"claim.after_grant\") }\n")
+	if got := crashPoints(t, lit); !slices.Equal(got, []string{"claim.after_grant"}) {
+		t.Errorf("a literal crash point: scan found %v", got)
+	}
+	typed := write("package x\n\ntype JobState string\n\nconst base = \"PAUSED\"\n\nconst JobPaused JobState = base\n")
+	if msg := scanFails(t, func(tb testing.TB) { declared(tb, typed, "JobState") }); !strings.Contains(msg, "not a string literal") {
+		t.Errorf("a typed state constant of a named value: scan said %q, want a refusal", msg)
+	}
+	conv := write("package x\n\ntype JobState string\n\nconst (\n\tJobPaused = JobState(\"PAUSED\")\n\tJobHeld JobState = \"HELD\"\n)\n")
+	if got := declared(t, conv, "JobState"); !slices.Equal(got, []string{"HELD", "PAUSED"}) {
+		t.Errorf("a converted and a typed state constant: scan found %v", got)
+	}
+	convNamed := write("package x\n\ntype JobState string\n\nconst base = \"PAUSED\"\n\nconst JobPaused = JobState(base)\n")
+	if msg := scanFails(t, func(tb testing.TB) { declared(tb, convNamed, "JobState") }); !strings.Contains(msg, "not a string literal") {
+		t.Errorf("a state converted from a named value: scan said %q, want a refusal", msg)
 	}
 }
