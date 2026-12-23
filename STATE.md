@@ -46,7 +46,16 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
 
 ## In progress
 
-- Nothing.
+- Fable's strengthening plan, steps 2-6 (`/root/runs/flamethrower-2026-12-22/dst-tla-analysis.md`
+  section 5), on branch `opus/strengthen`, waiting for Fable's review (not merged). Built:
+  fault and crash draws inside the control-plane model property
+  (`TestModelControlPlane_Disruptions`); an injected agent clock and the agent property
+  (`internal/agentprop`); model coverage as a verdict (gate prints `MODEL COVERAGE`);
+  demo oracles audited against PLAN.md with negative legs
+  ([docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md),
+  `agent_work/scripts/gate-selftest.sh`); the model drift guard (`TestModelDriftGuard`).
+  Report: `/root/runs/flamethrower-2026-12-22/strengthen-report.md`. Mutation evidence:
+  `agent_work/scripts/model-mutations.sh`.
 
 ## Next, in order
 
@@ -68,6 +77,9 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
 
 - Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
   reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
+- Planner (from the strengthening work): `agent_work/questions/2026-12-23-drain-of-lost-node.md`,
+  `2026-12-23-slice4-left-down-cleanup.md` (SOL-1), `2026-12-23-demo-s4-upload-kill.md`,
+  `2026-12-23-preflight-info-rows.md`.
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
