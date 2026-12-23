@@ -1,0 +1,7 @@
+case=s5-placement seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+image API {'digest': 'sha256:3d023a75468a323973c5511033d17bf6434a47519eb2a7429fbad939b9577a33', 'manifest': {'version': 1, 'name': 'sol', 'tag': 'x86', 'init_contract': 1, 'archs': {'amd64': {'kernel': 'sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2', 'rootfs': 'sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039', 'boot_args': 'console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1'}}}}
+placement PASS jobs ['f87cdcf613de4f5ba9ecbf716edfc0c2', 'bb28df42da0541ffb9a544efb2c6539b'] impossible 1ca410592f5b4f4e8181d40153d18aa8 ARM pending 50d1d988205749d28349220278af7a25 service flame-sol-sol_54a38443610e-svc pid 502933 cgroup /system.slice/flame-sol-sol_54a38443610e-svc.service
+signal owned PID 502933 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 502813 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-placement-oi87jqds schema/prefix sol_54a38443610e

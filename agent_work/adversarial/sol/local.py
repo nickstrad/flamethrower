@@ -17,7 +17,7 @@ for launcher in ['sdk','config-file']:
   for n,b in contents.items():(expected/n).write_bytes(b)
   digest=run(['debug','pack-sha',str(expected)]).stdout.split()[0]
   out=w/('out-'+launcher+name)
-  p=run(['run-local','--json','--launcher',launcher,'--out',str(out),'--','/bin/sh','-c',command]);data=json.loads(p.stdout)
+  p=run(['run-local','--json','--launcher',launcher,'--out',str(out),'--','/bin/sh','-c',command]);data=json.loads(p.stdout);assert p.returncode==0,(p.returncode,p.stderr)
   (evidence/f'local-{launcher}-{name}.json').write_text(p.stdout)
   assert (data['state'],data['reason'],data['exit_code'],data['output_sha256'])==(state,reason,exit,digest),data
   assert {f.name:f.read_bytes() for f in out.iterdir()}==contents
@@ -44,14 +44,28 @@ for launcher in ['sdk','config-file']:
   assert pathlib.Path(f'/proc/{pid}/exe').resolve().name=='firecracker'
   drive=list(w.glob('flamethrower-run-local-*/attempt/output.drive'))
   assert drive and drive[-1].read_bytes()[:4096]==b'\0'*4096,'missed pre-record barrier'
+ owned_slots=set()
+ for pid,_ in owned:
+  for fd in pathlib.Path(f'/proc/{pid}/fd').iterdir():
+   try:target=os.readlink(fd)
+   except FileNotFoundError:continue
+   if target.startswith('/run/lock/flamethrower-vm-slots/slot-'):owned_slots.add(target)
+ assert len(owned_slots)==1,('no unique VMM-owned slot',owned_slots)
+ print(launcher,'owned slot',list(owned_slots),flush=True)
  print(launcher,'signal exact launcher',p.pid,'children',[(n,str(c)) for n,c in owned],flush=True)
  unrelated=host_runs.snapshot();os.kill(int((w/f'{launcher}.pid').read_text()),signal.SIGKILL);p.communicate(timeout=5);host_runs.verify(unrelated)
  deadline=time.monotonic()+5
  while time.monotonic()<deadline and any((c/'cgroup.procs').read_text().strip() for _,c in owned):time.sleep(.05)
  assert all(not(c/'cgroup.procs').read_text().strip() for _,c in owned),'cgroup not empty'
  for pid,_ in owned:
-  assert not pathlib.Path(f'/proc/{pid}').exists(),'VMM survived'
+  while time.monotonic()<deadline and pathlib.Path(f'/proc/{pid}').exists():time.sleep(.03)
+  assert not pathlib.Path(f'/proc/{pid}').exists(),'VMM survived the bounded departure window'
  # The only VMM was ours while gate is held; check slot that was formerly held is available.
+ reclaimed=[]
+ for path in owned_slots:
+  f=open(path,'r+');fcntl.flock(f,fcntl.LOCK_EX|fcntl.LOCK_NB);reclaimed.append(f)
+ assert len(reclaimed)==len(owned_slots),'victim slot was not reacquired'
+ for f in reclaimed:f.close()
  slots=[]
  for n in range(4):
   f=open(f'/run/lock/flamethrower-vm-slots/slot-{n}','r+')

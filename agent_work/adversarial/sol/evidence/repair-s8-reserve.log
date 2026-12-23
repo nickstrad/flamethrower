@@ -1,0 +1,12 @@
+case=s8-reserve seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 7e0b93cb6e8800413af9ac98ae81aef82eed63c0f5d7514f39efbefa38d47311 test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+reserve PASS sdk measured byte thresholds 134213632 134221824 352317440 352325632 unit 4096 jail cleaned, second job correct
+signal owned PID 518573 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 518496 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-sdk-f2994tcj schema/prefix sol_fdb58aad0f6b
+fixture /tmp/flamethrower-sol-reserve-sdk-f2994tcj schema/prefix sol_fdb58aad0f6b
+reserve PASS config-file measured byte thresholds 134213632 134221824 352317440 352325632 unit 4096 jail cleaned, second job correct
+signal owned PID 519537 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 519448 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-config-file-9x61ctd6 schema/prefix sol_c4a82dd07263
+fixture /tmp/flamethrower-sol-reserve-config-file-9x61ctd6 schema/prefix sol_c4a82dd07263

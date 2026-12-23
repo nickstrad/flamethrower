@@ -30,3 +30,19 @@ for variant in healthy wrong-kernel closed-s3 recovered; do
    [ "$rc" != 0 ]
  fi
 done
+
+# The published choice must be backed by every launcher qualification row.
+python3 - "$S/evidence/preflight-healthy.json" <<'PYCODE'
+import json,pathlib,sys
+report=json.load(open(sys.argv[1]));rows=report['rows']
+for prefix in ['sdk:','config-file:']:
+ selected=[r for r in rows if r['name'].startswith(prefix)]
+ assert len(selected)==5 and all(r['status']=='PASS' for r in selected),selected
+note=pathlib.Path('docs/knowledge/launcher-qualification.md').read_text()
+assert 'both qualify' in note and 'SDK is the default launcher' in note
+source=pathlib.Path('internal/cli/local_linux.go').read_text()
+assert 'f.StringVar(&launcher, "launcher", "sdk"' in source
+print('published SDK default matches both qualified launchers')
+PYCODE
+jq -e '.rows | any(.name=="guest kernel" and .status=="FAIL")' "$S/evidence/preflight-wrong-kernel.json"
+jq -e '.rows | any(.name=="object store" and .status=="FAIL")' "$S/evidence/preflight-closed-s3.json"

@@ -1,0 +1,12 @@
+case=s0-keys seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+=== RUN   TestKeyRoundTrip
+    keys_test.go:143: [rapid] OK, passed 20 tests (1.190664ms)
+--- PASS: TestKeyRoundTrip (0.00s)
+=== RUN   TestKeyKindsAreNotPrefixes
+    keys_test.go:157: [rapid] OK, passed 20 tests (1.391919ms)
+--- PASS: TestKeyKindsAreNotPrefixes (0.00s)
+=== RUN   TestSolKeys
+    adv_sol_test.go:65: 18 exact round trips; all component removals, appends and segment bounds rejected
+--- PASS: TestSolKeys (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.023s

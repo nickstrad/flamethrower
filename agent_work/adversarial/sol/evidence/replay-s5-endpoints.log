@@ -1,0 +1,6 @@
+case=s5-endpoints seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+advertised endpoint outage PASS; heartbeat 0 -> 2 deadline stable 2026-12-23T07:07:13.038969Z restored and fresh outputs correct
+signal owned PID 503279 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 503199 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-endpoints-w6ka67n4 schema/prefix sol_2a763a8121d2

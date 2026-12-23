@@ -38,7 +38,7 @@ flame_queue_depth 0
 flame_reaper_errors_total 0
 # HELP flame_reaper_ticks_total Reaper passes since flamed started
 # TYPE flame_reaper_ticks_total counter
-flame_reaper_ticks_total 32
+flame_reaper_ticks_total 31
 # HELP flame_snapshot_up 1 when the last read of the control plane's state succeeded
 # TYPE flame_snapshot_up gauge
 flame_snapshot_up 1

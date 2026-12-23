@@ -1,0 +1,302 @@
+{
+  "before": {
+    "job_id": "e7b8208c32eb49c682c4565419048648",
+    "state": "RUNNING",
+    "accepted_at": "2026-12-23T07:03:19.070539Z",
+    "charged": 0,
+    "dispatched": 1,
+    "executions": 0,
+    "max_attempts": 2,
+    "spec": {
+      "version": 1,
+      "job_id": "e7b8208c32eb49c682c4565419048648",
+      "request_sha256": "e996e78f43cca453fc9e86d163550404a5173f08981761dcb8b536c4fd5a4893",
+      "accepted_at": "2026-12-23T07:03:19.070539Z",
+      "image": {
+        "version": 1,
+        "name": "sol",
+        "tag": "x86",
+        "init_contract": 1,
+        "archs": {
+          "amd64": {
+            "kernel": "sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+            "rootfs": "sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
+          }
+        }
+      },
+      "command": [
+        "sh",
+        "-c",
+        "echo unblocked > out/x"
+      ],
+      "env": {},
+      "inputs": null,
+      "resources": {
+        "vcpus": 1,
+        "mem_mib": 256,
+        "scratch_mib": 128,
+        "output_mib": 64,
+        "log_mib": 16
+      },
+      "timeout_s": 300,
+      "max_attempts": 2,
+      "arch": "any",
+      "archs": [
+        "amd64"
+      ],
+      "requires": [
+        "firecracker"
+      ]
+    },
+    "attempts": [
+      {
+        "attempt_id": "01a2a1b6278174fd9713562e45159689",
+        "ordinal": 1,
+        "node_id": "7fd0536ae4ab4bb2974406076d358f1b",
+        "session_id": "860371a659ac4939b136b0f8045fd1ff",
+        "state": "LEASED",
+        "granted_at": "2026-12-23T07:03:19.160288Z",
+        "lease_expires_at": "2026-12-23T07:03:29.160288Z",
+        "deadline_at": "2026-12-23T07:12:19.160288Z",
+        "stop_requested": false,
+        "settled": false
+      }
+    ]
+  },
+  "during_stall": {
+    "job_id": "e7b8208c32eb49c682c4565419048648",
+    "state": "RUNNING",
+    "accepted_at": "2026-12-23T07:03:19.070539Z",
+    "charged": 0,
+    "dispatched": 1,
+    "executions": 0,
+    "max_attempts": 2,
+    "spec": {
+      "version": 1,
+      "job_id": "e7b8208c32eb49c682c4565419048648",
+      "request_sha256": "e996e78f43cca453fc9e86d163550404a5173f08981761dcb8b536c4fd5a4893",
+      "accepted_at": "2026-12-23T07:03:19.070539Z",
+      "image": {
+        "version": 1,
+        "name": "sol",
+        "tag": "x86",
+        "init_contract": 1,
+        "archs": {
+          "amd64": {
+            "kernel": "sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+            "rootfs": "sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
+          }
+        }
+      },
+      "command": [
+        "sh",
+        "-c",
+        "echo unblocked > out/x"
+      ],
+      "env": {},
+      "inputs": null,
+      "resources": {
+        "vcpus": 1,
+        "mem_mib": 256,
+        "scratch_mib": 128,
+        "output_mib": 64,
+        "log_mib": 16
+      },
+      "timeout_s": 300,
+      "max_attempts": 2,
+      "arch": "any",
+      "archs": [
+        "amd64"
+      ],
+      "requires": [
+        "firecracker"
+      ]
+    },
+    "attempts": [
+      {
+        "attempt_id": "01a2a1b6278174fd9713562e45159689",
+        "ordinal": 1,
+        "node_id": "7fd0536ae4ab4bb2974406076d358f1b",
+        "session_id": "860371a659ac4939b136b0f8045fd1ff",
+        "state": "LEASED",
+        "granted_at": "2026-12-23T07:03:19.160288Z",
+        "lease_expires_at": "2026-12-23T07:03:33.166708Z",
+        "deadline_at": "2026-12-23T07:12:19.160288Z",
+        "stop_requested": false,
+        "settled": false
+      }
+    ]
+  },
+  "seq_before": 0,
+  "seq_after": 2,
+  "after_release": {
+    "job_id": "e7b8208c32eb49c682c4565419048648",
+    "state": "SUCCEEDED",
+    "accepted_at": "2026-12-23T07:03:19.070539Z",
+    "charged": 0,
+    "dispatched": 1,
+    "executions": 1,
+    "max_attempts": 2,
+    "reason": "succeeded",
+    "winner": "01a2a1b6278174fd9713562e45159689",
+    "exit_code": 0,
+    "spec": {
+      "version": 1,
+      "job_id": "e7b8208c32eb49c682c4565419048648",
+      "request_sha256": "e996e78f43cca453fc9e86d163550404a5173f08981761dcb8b536c4fd5a4893",
+      "accepted_at": "2026-12-23T07:03:19.070539Z",
+      "image": {
+        "version": 1,
+        "name": "sol",
+        "tag": "x86",
+        "init_contract": 1,
+        "archs": {
+          "amd64": {
+            "kernel": "sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+            "rootfs": "sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
+          }
+        }
+      },
+      "command": [
+        "sh",
+        "-c",
+        "echo unblocked > out/x"
+      ],
+      "env": {},
+      "inputs": null,
+      "resources": {
+        "vcpus": 1,
+        "mem_mib": 256,
+        "scratch_mib": 128,
+        "output_mib": 64,
+        "log_mib": 16
+      },
+      "timeout_s": 300,
+      "max_attempts": 2,
+      "arch": "any",
+      "archs": [
+        "amd64"
+      ],
+      "requires": [
+        "firecracker"
+      ]
+    },
+    "result": {
+      "version": 1,
+      "job_id": "e7b8208c32eb49c682c4565419048648",
+      "state": "SUCCEEDED",
+      "reason": "succeeded",
+      "winning_attempt": "01a2a1b6278174fd9713562e45159689",
+      "exit_code": 0,
+      "output_digest": "sha256:85207f17213870be7adbba5481a9bfd0baf4e1ab17219f106b1ad8224a0a461d",
+      "charged_attempts": 0,
+      "executions": 1,
+      "dispatches": 1,
+      "decided_at": "2026-12-23T07:03:26.368064Z",
+      "epoch": "01a2a1b621987256a44ee59ed04c17a9"
+    },
+    "attempts": [
+      {
+        "attempt_id": "01a2a1b6278174fd9713562e45159689",
+        "ordinal": 1,
+        "node_id": "7fd0536ae4ab4bb2974406076d358f1b",
+        "session_id": "860371a659ac4939b136b0f8045fd1ff",
+        "state": "SUCCEEDED",
+        "reason": "ok",
+        "exit_code": 0,
+        "granted_at": "2026-12-23T07:03:19.160288Z",
+        "lease_expires_at": "2026-12-23T07:03:35.177779Z",
+        "deadline_at": "2026-12-23T07:12:19.160288Z",
+        "stop_requested": false,
+        "settled": true
+      }
+    ]
+  },
+  "fresh": {
+    "job_id": "f70c0f6459ec4e13aa875472d0f20889",
+    "state": "SUCCEEDED",
+    "accepted_at": "2026-12-23T07:03:26.4769Z",
+    "charged": 0,
+    "dispatched": 1,
+    "executions": 1,
+    "max_attempts": 3,
+    "reason": "succeeded",
+    "winner": "01a2a1b644eb7166a0034b331ba87ed8",
+    "exit_code": 0,
+    "spec": {
+      "version": 1,
+      "job_id": "f70c0f6459ec4e13aa875472d0f20889",
+      "request_sha256": "bffce24cdb658b281171ec002d1cce3ad40e2705db142797179eabeaf22ee13a",
+      "accepted_at": "2026-12-23T07:03:26.4769Z",
+      "image": {
+        "version": 1,
+        "name": "sol",
+        "tag": "x86",
+        "init_contract": 1,
+        "archs": {
+          "amd64": {
+            "kernel": "sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+            "rootfs": "sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+            "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
+          }
+        }
+      },
+      "command": [
+        "sh",
+        "-c",
+        "echo fresh-after-stall > out/x"
+      ],
+      "env": {},
+      "inputs": null,
+      "resources": {
+        "vcpus": 1,
+        "mem_mib": 256,
+        "scratch_mib": 128,
+        "output_mib": 64,
+        "log_mib": 16
+      },
+      "timeout_s": 300,
+      "max_attempts": 3,
+      "arch": "any",
+      "archs": [
+        "amd64"
+      ],
+      "requires": [
+        "firecracker"
+      ]
+    },
+    "result": {
+      "version": 1,
+      "job_id": "f70c0f6459ec4e13aa875472d0f20889",
+      "state": "SUCCEEDED",
+      "reason": "succeeded",
+      "winning_attempt": "01a2a1b644eb7166a0034b331ba87ed8",
+      "exit_code": 0,
+      "output_digest": "sha256:74546f1a6e05ea7dcfc8725e12a0279b600fdded0a39797a1201458df1de6964",
+      "charged_attempts": 0,
+      "executions": 1,
+      "dispatches": 1,
+      "decided_at": "2026-12-23T07:03:27.735427Z",
+      "epoch": "01a2a1b621987256a44ee59ed04c17a9"
+    },
+    "attempts": [
+      {
+        "attempt_id": "01a2a1b644eb7166a0034b331ba87ed8",
+        "ordinal": 1,
+        "node_id": "7fd0536ae4ab4bb2974406076d358f1b",
+        "session_id": "860371a659ac4939b136b0f8045fd1ff",
+        "state": "SUCCEEDED",
+        "reason": "ok",
+        "exit_code": 0,
+        "granted_at": "2026-12-23T07:03:26.695045Z",
+        "lease_expires_at": "2026-12-23T07:03:37.187821Z",
+        "deadline_at": "2026-12-23T07:12:26.695045Z",
+        "stop_requested": false,
+        "settled": true
+      }
+    ]
+  }
+}

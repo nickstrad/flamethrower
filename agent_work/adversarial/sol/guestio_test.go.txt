@@ -64,6 +64,42 @@ func TestSolDrive(t *testing.T) {
 			if sha256.Sum256(payload) != sha256.Sum256(want.Bytes()) {
 				t.Fatalf("independent payload digest mismatch actual=%x expected=%x", sha256.Sum256(payload), sha256.Sum256(want.Bytes()))
 			}
+			// Validate the actual extraction path and exact output tree, independently of the writer.
+			extracted := filepath.Join(dir, "extracted")
+			if err := os.Mkdir(extracted, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := g.ExtractTar(payload, rec.EntryCount, extracted, lim); err != nil {
+				t.Fatal(err)
+			}
+			paths, err := os.ReadDir(extracted)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if empty {
+				if len(paths) != 0 {
+					t.Fatal("empty tree extracted files")
+				}
+			} else {
+				if len(paths) != len(files) {
+					t.Fatal("wrong extracted count", len(paths))
+				}
+				for _, f := range files {
+					b, err := os.ReadFile(filepath.Join(extracted, f.name))
+					if err != nil || !bytes.Equal(b, f.b) {
+						t.Fatal("extracted file mismatch", f.name, err)
+					}
+				}
+			}
+			invalidDir := filepath.Join(dir, "invalid-extraction")
+			os.Mkdir(invalidDir, 0700)
+			if err := g.ExtractTar(payload, rec.EntryCount+1, invalidDir, lim); !errors.Is(err, g.ErrTarInvalid) {
+				t.Fatal("wrong entry-count typed rejection", err)
+			}
+			paths, err = os.ReadDir(invalidDir)
+			if err != nil || len(paths) != 0 {
+				t.Fatal("invalid tar wrote output", paths, err)
+			}
 			end := g.BlockSize + int(rec.PayloadLen)
 			for _, cut := range []int{g.BlockSize - 1, g.BlockSize, g.BlockSize + 1, g.BlockSize + 512 - 1, g.BlockSize + 512, g.BlockSize + 512 + 1, g.BlockSize + 1023, g.BlockSize + 1024, g.BlockSize + 1025, g.BlockSize + 2047, g.BlockSize + 2048, g.BlockSize + 2049, end - 1, end, end + 1} {
 				_, _, err := g.ReadDrive(bytes.NewReader(all[:cut]), int64(cut), id, lim)

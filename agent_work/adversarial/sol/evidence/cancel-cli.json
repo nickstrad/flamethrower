@@ -2,24 +2,24 @@
   {
     "abandoned": false,
     "order": "race",
-    "job": "8d3bc1d6f5d646ffab1fc8c16223781c",
-    "old_attempt": "01a2a1a6f8de78e7bffcf5bdb9a5c098",
-    "replacement": "01a2a1a721837d5d9484dc8055977ca2",
+    "job": "5bc61140dfa24f3db502946875f8d51a",
+    "old_attempt": "01a2a1b024dd711ebd6f8e377d782187",
+    "replacement": "01a2a1b04fb8727a9024eb7fbc93f17c",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "8d3bc1d6f5d646ffab1fc8c16223781c",
+      "job_id": "5bc61140dfa24f3db502946875f8d51a",
       "state": "SUCCEEDED",
       "reason": "succeeded",
-      "winning_attempt": "01a2a1a6f8de78e7bffcf5bdb9a5c098",
+      "winning_attempt": "01a2a1b024dd711ebd6f8e377d782187",
       "exit_code": 0,
       "output_digest": "sha256:62adb31ccf8abd42d05947713fa10fc55a29cb92daff44f2b35586c761463d5c",
       "charged_attempts": 1,
       "executions": 1,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:46:54.719077Z",
-      "epoch": "01a2a1a6ee027eccb77c0ce3ba389761"
+      "decided_at": "2026-12-23T06:56:56.290194Z",
+      "epoch": "01a2a1b01c9271b99311f41ccd05fde6"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true
@@ -27,21 +27,21 @@
   {
     "abandoned": false,
     "order": "cancel-first",
-    "job": "051ed449a71844a1b2226d43c11e6670",
-    "old_attempt": "01a2a1a730d178829edf051c1d21c0a4",
-    "replacement": "01a2a1a75784735990ffcf9b930f291f",
+    "job": "f6b367e6380542e2bdd344d0d89a44cc",
+    "old_attempt": "01a2a1b057f674e4b594afc7d5d6e41b",
+    "replacement": "01a2a1b081f870adb15812f4781a8bc7",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "051ed449a71844a1b2226d43c11e6670",
+      "job_id": "f6b367e6380542e2bdd344d0d89a44cc",
       "state": "CANCELLED",
       "reason": "cancelled",
       "charged_attempts": 1,
       "executions": 0,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:47:08.471538Z",
-      "epoch": "01a2a1a7281a7b76abeb758129df4a43"
+      "decided_at": "2026-12-23T06:57:09.173241Z",
+      "epoch": "01a2a1b052b6716f9f089c8fc893bc8b"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true
@@ -49,24 +49,24 @@
   {
     "abandoned": false,
     "order": "success-first",
-    "job": "61c0c4c1c0b4496d8a00d1e4962834b2",
-    "old_attempt": "01a2a1a75fe071faadae519908f086a3",
-    "replacement": "01a2a1a789f179f2b5b04b8c4e5beb50",
+    "job": "2ad8abb72b7641fa86d11366b3ce66fa",
+    "old_attempt": "01a2a1b08a5d7072b3859c8f5c13d4d6",
+    "replacement": "01a2a1b0b4bf7bff842916526e56d8d1",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "61c0c4c1c0b4496d8a00d1e4962834b2",
+      "job_id": "2ad8abb72b7641fa86d11366b3ce66fa",
       "state": "SUCCEEDED",
       "reason": "succeeded",
-      "winning_attempt": "01a2a1a75fe071faadae519908f086a3",
+      "winning_attempt": "01a2a1b08a5d7072b3859c8f5c13d4d6",
       "exit_code": 0,
       "output_digest": "sha256:62adb31ccf8abd42d05947713fa10fc55a29cb92daff44f2b35586c761463d5c",
       "charged_attempts": 1,
       "executions": 1,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:47:21.367959Z",
-      "epoch": "01a2a1a75a8b7d95adfb3fa25a744187"
+      "decided_at": "2026-12-23T06:57:22.148221Z",
+      "epoch": "01a2a1b0851172baa96b796de4c361a2"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true
@@ -74,21 +74,21 @@
   {
     "abandoned": true,
     "order": "race",
-    "job": "10c95d37b8b44ba7aa376d319138945d",
-    "old_attempt": "01a2a1a793f472d5b24059e3af62d59f",
-    "replacement": "01a2a1a7941b775a9a8918ec53aa4818",
+    "job": "36aa44d70d4e4bae871a0685f77cd638",
+    "old_attempt": "01a2a1b0bd18714ca2eba2abda3405df",
+    "replacement": "01a2a1b0bd3e712cb5e8a8e43c7902c7",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "10c95d37b8b44ba7aa376d319138945d",
+      "job_id": "36aa44d70d4e4bae871a0685f77cd638",
       "state": "CANCELLED",
       "reason": "cancelled",
       "charged_attempts": 0,
       "executions": 0,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:47:23.991146Z",
-      "epoch": "01a2a1a78d0177a49e30554e424e9a16"
+      "decided_at": "2026-12-23T06:57:24.333713Z",
+      "epoch": "01a2a1b0b7cf75d38a5b901618ddea49"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true
@@ -96,21 +96,21 @@
   {
     "abandoned": true,
     "order": "cancel-first",
-    "job": "e9350961ed18412eabddd29fadd91e1a",
-    "old_attempt": "01a2a1a79cb87e3985aa55ebf75eede3",
-    "replacement": "01a2a1a79ce779b185aec5cd768c83b5",
+    "job": "02369215251f425ebfaa09b002573598",
+    "old_attempt": "01a2a1b0c929709fa0d526a4007565fb",
+    "replacement": "01a2a1b0c9557d97ad9ca4498f450a81",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "e9350961ed18412eabddd29fadd91e1a",
+      "job_id": "02369215251f425ebfaa09b002573598",
       "state": "CANCELLED",
       "reason": "cancelled",
       "charged_attempts": 0,
       "executions": 0,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:47:26.230184Z",
-      "epoch": "01a2a1a796f077e5834d40a7e72d942b"
+      "decided_at": "2026-12-23T06:57:27.426804Z",
+      "epoch": "01a2a1b0c0377bf7a83c52a314f59284"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true
@@ -118,21 +118,21 @@
   {
     "abandoned": true,
     "order": "success-first",
-    "job": "c09a8e31420d41ec9cef552d68e286f0",
-    "old_attempt": "01a2a1a7aa117b2799f6a11750c081d9",
-    "replacement": "01a2a1a7aa47725e8f9b9372006ba5dd",
+    "job": "b80987ae336942758c7833b16d0fbc73",
+    "old_attempt": "01a2a1b0d2687759ac65df210d47075d",
+    "replacement": "01a2a1b0d2a17b35bfab0d9700f59d03",
     "first_cli_exit": 1,
     "first_complete_status": 200,
     "cli_replay": {
       "version": 1,
-      "job_id": "c09a8e31420d41ec9cef552d68e286f0",
+      "job_id": "b80987ae336942758c7833b16d0fbc73",
       "state": "CANCELLED",
       "reason": "cancelled",
       "charged_attempts": 0,
       "executions": 0,
       "dispatches": 2,
-      "decided_at": "2026-12-23T06:47:29.687869Z",
-      "epoch": "01a2a1a79fc67ddea79b8bc96c53fb4f"
+      "decided_at": "2026-12-23T06:57:29.829283Z",
+      "epoch": "01a2a1b0cc5f7c0d8ac6ef9b40e88ef0"
     },
     "replacement_before_stop": "LEASED true",
     "dropped_reply": true

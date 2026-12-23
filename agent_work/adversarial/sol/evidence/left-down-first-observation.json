@@ -1,0 +1,30 @@
+{
+  "job": "ddc4e8c2bb1e43fea0679dc5627309f9",
+  "attempt": "01a2a19d212a72ccb7b522fe27ed15d5",
+  "pre_started_heartbeat": "01a2a19d212a72ccb7b522fe27ed15d5 false",
+  "vmm_gone": true,
+  "cgroup_empty": true,
+  "before": [
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/output.drive",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/log",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/firecracker.log",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/fc.sock",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/input.drive",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/firecracker.stderr"
+  ],
+  "while_left_down": [
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/output.drive",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/log",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/firecracker.log",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/fc.sock",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/input.drive",
+    "state/dead/attempts/01a2a19d212a72ccb7b522fe27ed15d5/firecracker.stderr"
+  ],
+  "left_cgroups": [
+    "/sys/fs/cgroup/flamethrower/agent-sol_957548aeb5eb-dead/attempt-01a2a19d212a72ccb7b522fe27ed15d5"
+  ],
+  "process_only_grants": 0,
+  "evidence_source": "s4-left-down.log (JSON observation recovered from preserved stdout)"
+}

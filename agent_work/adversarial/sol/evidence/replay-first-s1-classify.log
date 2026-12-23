@@ -1,0 +1,14 @@
+case=s1-classify seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+=== RUN   TestSolClassify
+--- PASS: TestSolClassify (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.010s
+sdk success classification, exit, independent digest, extracted files PASS
+sdk empty classification, exit, independent digest, extracted files PASS
+sdk nonzero classification, exit, independent digest, extracted files PASS
+sdk signal exact launcher 497227 children [(497235, '/sys/fs/cgroup/flamethrower/run-local-497227/attempt-01a2a1af9151707e9cf7037089b00eed')]
+Traceback (most recent call last):
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/local.py", line 53, in <module>
+    assert not pathlib.Path(f'/proc/{pid}').exists(),'VMM survived'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: VMM survived

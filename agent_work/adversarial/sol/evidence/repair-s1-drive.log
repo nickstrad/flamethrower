@@ -1,0 +1,39 @@
+case=s1-drive seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+=== RUN   TestSolDrive
+=== RUN   TestSolDrive/two-files
+    adv_sol_test.go:118: cut=4095 logical_end=7168 err=guestio: read drive: guestio: bad commit record: device of 4095 bytes has no record block
+    adv_sol_test.go:118: cut=4096 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 0
+    adv_sol_test.go:118: cut=4097 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1
+    adv_sol_test.go:118: cut=4607 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 511
+    adv_sol_test.go:118: cut=4608 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 512
+    adv_sol_test.go:118: cut=4609 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 513
+    adv_sol_test.go:118: cut=5119 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1024
+    adv_sol_test.go:118: cut=5121 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1025
+    adv_sol_test.go:118: cut=6143 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2047
+    adv_sol_test.go:118: cut=6144 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2048
+    adv_sol_test.go:118: cut=6145 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2049
+    adv_sol_test.go:118: cut=7167 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 3071
+    adv_sol_test.go:118: cut=7168 logical_end=7168 err=<nil>
+    adv_sol_test.go:118: cut=7169 logical_end=7168 err=<nil>
+=== RUN   TestSolDrive/empty
+    adv_sol_test.go:118: cut=4095 logical_end=5120 err=guestio: read drive: guestio: bad commit record: device of 4095 bytes has no record block
+    adv_sol_test.go:118: cut=4096 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 0
+    adv_sol_test.go:118: cut=4097 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1
+    adv_sol_test.go:118: cut=4607 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 511
+    adv_sol_test.go:118: cut=4608 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 512
+    adv_sol_test.go:118: cut=4609 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 513
+    adv_sol_test.go:118: cut=5119 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5121 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6143 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6144 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6145 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5119 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5121 logical_end=5120 err=<nil>
+--- PASS: TestSolDrive (0.03s)
+    --- PASS: TestSolDrive/two-files (0.02s)
+    --- PASS: TestSolDrive/empty (0.01s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/guestio	0.041s

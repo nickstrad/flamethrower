@@ -1,0 +1,7 @@
+case=s6-follow seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+signal owned PID 504433 9 cwd /root/Software/flamethrower-adv-sol
+follow PASS console == published == follower 189 retry prefixes isolated 01a2a1b1ff3a7ce786a5c30291227ea9 01a2a1b2322d7420b90c840587e9f9b1
+signal owned PID 505133 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 504377 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-follow-kmgjeftu schema/prefix sol_b425bdbd13e3

@@ -1,0 +1,16 @@
+case=s4-left-down seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+VMM 501722 DB pre-start 01a2a1b0df9d7eab92d32b6330fed409 false attempt inventory ['state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/output.drive', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/log', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.log', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/fc.sock', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/input.drive', 'state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.stderr']
+signal owned PID 501692 9 cwd /root/Software/flamethrower-adv-sol
+{"job": "12f23a70e81341c9bf9f5630c47ede9e", "attempt": "01a2a1b0df9d7eab92d32b6330fed409", "pre_started_heartbeat": "01a2a1b0df9d7eab92d32b6330fed409 false", "vmm_gone": true, "cgroup_empty": true, "before": ["state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/output.drive", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/log", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.log", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/fc.sock", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/input.drive", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.stderr"], "while_left_down": ["state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/output.drive", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/log", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.log", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/fc.sock", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/input.drive", "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.stderr"], "left_cgroups": ["/sys/fs/cgroup/flamethrower/agent-sol_f1d22d971344-dead/attempt-01a2a1b0df9d7eab92d32b6330fed409"], "process_only_grants": 0}
+OBSERVED CONTRACT BREAK: left-down node retains attempt directory/cgroup; restart cleans
+signal owned PID 501752 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 502746 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 501592 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-leftdown-6eum3fe9 schema/prefix sol_f1d22d971344
+Traceback (most recent call last):
+  File "/tmp/flamethrower-sol-driver.O0qgcc/cluster.py", line 492, in <module>
+    {'s4-left-down':left_down,'s5-placement':placement,'s5-endpoints':endpoints,'s6-follow':follow,'s8-admit':admit,'s8-reserve':reserve,'s6-caps':caps,'s4-cancel-cli':cancel_cli}[case]()
+  File "/tmp/flamethrower-sol-driver.O0qgcc/cluster.py", line 181, in left_down
+    raise AssertionError('SOL-1: left-down directory/cgroup cleanup oracle violated')
+AssertionError: SOL-1: left-down directory/cgroup cleanup oracle violated

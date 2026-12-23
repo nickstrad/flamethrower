@@ -1,0 +1,17 @@
+case=s8-reserve seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+reserve PASS sdk measured byte thresholds 134213632 134221824 352317440 352325632 unit 4096 jail cleaned, second job correct
+signal owned PID 507186 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 507150 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-sdk-g2ux7cev schema/prefix sol_f5399a5b4cfc
+fixture /tmp/flamethrower-sol-reserve-sdk-g2ux7cev schema/prefix sol_f5399a5b4cfc
+signal owned PID 508002 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 507926 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-reserve-config-file-zxm7u680 schema/prefix sol_aa215e3156c0
+Traceback (most recent call last):
+  File "/tmp/flamethrower-sol-driver.hw0sbu/cluster.py", line 492, in <module>
+    {'s4-left-down':left_down,'s5-placement':placement,'s5-endpoints':endpoints,'s6-follow':follow,'s8-admit':admit,'s8-reserve':reserve,'s6-caps':caps,'s4-cancel-cli':cancel_cli}[case]()
+  File "/tmp/flamethrower-sol-driver.hw0sbu/cluster.py", line 473, in reserve
+    assert fields['Uid'].split()==['64000']*4 and int(fields['CapEff'].strip(),16)==0 and fields['NoNewPrivs'].strip()=='1' and fields['Seccomp'].strip()=='2'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

@@ -1,0 +1,14 @@
+case=s8-admit seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+admission PASS 2/3 initial, 0/3 before refill, 1/3 after, refused IDs absent, retry accepted, established output correct
+signal owned PID 506030 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 505888 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-admit-va67w8xx schema/prefix sol_c4357708a813
+=== RUN   TestAdmissionNeverPastBound
+    admit_test.go:36: [rapid] OK, passed 20 tests (3.450995ms)
+--- PASS: TestAdmissionNeverPastBound (0.00s)
+=== RUN   TestAdmissionConcurrentHTTP
+    admit_test.go:116: [rapid] OK, passed 20 tests (99.914194ms)
+--- PASS: TestAdmissionConcurrentHTTP (0.10s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/httpapi	0.114s

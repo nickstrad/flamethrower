@@ -98,7 +98,7 @@ def cgroup_pids(cg):
 
 class Proxy:
  def __init__(self,upstream=38333):
-  self.block_get=False;self.hold_log=None;self.drop_path=None;self.drop_done=False;self.arrived=threading.Event();self.release=threading.Event();self.events=[];self.outcomes={};self.mu=threading.Lock();outer=self
+  self.block_get=False;self.stall_get=False;self.get_arrived=threading.Event();self.get_release=threading.Event();self.hold_log=None;self.drop_path=None;self.drop_done=False;self.arrived=threading.Event();self.release=threading.Event();self.events=[];self.outcomes={};self.mu=threading.Lock();outer=self
   class Handler(http.server.BaseHTTPRequestHandler):
    def log_message(self,*args):pass
    def do_GET(self):self.forward()
@@ -108,6 +108,9 @@ class Proxy:
    def forward(self):
     path=self.path.split('?')[0]
     data=self.rfile.read(int(self.headers.get('Content-Length','0')))
+    if outer.stall_get and self.command=='GET':
+     outer.get_arrived.set()
+     if not outer.get_release.wait(20):raise TimeoutError('stalled GET barrier deadline')
     if outer.block_get and self.command=='GET':
      self.send_response(503);self.send_header('Content-Length','0');self.end_headers();return
     conn=http.client.HTTPConnection('127.0.0.1',upstream,timeout=20)
@@ -140,7 +143,7 @@ class Proxy:
   self.server=http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler);self.server.daemon_threads=True
   self.url='http://127.0.0.1:'+str(self.server.server_port)
   self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()
- def close(self):self.release.set();self.server.shutdown();self.server.server_close();self.thread.join()
+ def close(self):self.release.set();self.get_release.set();self.server.shutdown();self.server.server_close();self.thread.join()
  def __enter__(self):return self
  def __exit__(self,*args):self.close()
 
@@ -161,6 +164,7 @@ def left_down():
   assert before,'no attempt directory'
   print('VMM',vpid,'DB pre-start',arow,'attempt inventory',before,flush=True)
   c.stop('dead',signal.SIGKILL)
+  after_kill=c.sql(f"select command_started from attempts where attempt_id='{arow.split()[0]}'");assert after_kill in ['f','false'],'invalid trial: started heartbeat committed before termination'
   wait(lambda:not pathlib.Path(f'/proc/{vpid}').exists(),5,'VMM dies after parent')
   wait(lambda:not cgroup_pids(cg),5,'attempt cgroup empty')
   # Process-only registration is a real control-plane client; it cannot receive a VM job.
@@ -171,7 +175,7 @@ def left_down():
   c.agent('survivor');out=c.success(j,90);assert(out/'x').read_bytes()==b'survived-retry\n'
   after=[str(p.relative_to(c.w)) for p in (c.w/'state/dead/attempts').rglob('*')]
   cgleft=[str(p) for p in cg.glob('attempt-*')]
-  record={'job':j,'attempt':arow.split()[0],'pre_started_heartbeat':arow,'vmm_gone':not pathlib.Path(f'/proc/{vpid}').exists(),'cgroup_empty':not cgroup_pids(cg),'before':before,'while_left_down':after,'left_cgroups':cgleft,'process_only_grants':0}
+  record={'job':j,'attempt':arow.split()[0],'pre_started_heartbeat':arow,'command_started_after_kill':after_kill,'vmm_gone':not pathlib.Path(f'/proc/{vpid}').exists(),'cgroup_empty':not cgroup_pids(cg),'before':before,'while_left_down':after,'left_cgroups':cgleft,'process_only_grants':0}
   (E/'left-down-first.json').write_text(json.dumps(record,indent=2));print(json.dumps(record),flush=True)
   c.agent('dead');wait(lambda:not list((c.w/'state/dead/attempts').glob('*')),15,'restart removes directories')
   record['after_restart']=list(str(p) for p in (c.w/'state/dead/attempts').glob('*'))
@@ -184,7 +188,7 @@ def placement():
  with Cluster('placement') as c:
   jobs=[]
   for arch in ['amd64','any']:
-   j,st,b=c.submit('uname -m > out/arch',arch=arch);assert st==200,(st,b);jobs.append(j)
+   j,st,b=c.submit('sleep 3; uname -m > out/arch',arch=arch);assert st==200,(st,b);jobs.append(j)
   bad,st,b=c.submit(arch='arm64');assert st==400,(st,b)
   assert c.sql(f"select count(*) from jobs where job_id='{bad}'")=='0'
   assert bad not in c.cli('debug','bucket-ls','jobs/').stdout.decode()
@@ -193,6 +197,14 @@ def placement():
   pid=c.agent('svc',service=True)
   unit=c.units[-1];cg=c.cmd(['systemctl','show','-p','ControlGroup','--value',unit]).stdout.decode().strip()
   assert c.cmd(['systemctl','show','-p','Delegate','--value',unit]).stdout.strip()==b'yes'
+  assert '0::'+cg in pathlib.Path(f'/proc/{pid}/cgroup').read_text()
+  unitcg=pathlib.Path('/sys/fs/cgroup'+cg);assert unitcg.is_dir()
+  def unitvm():
+   for child in cgroup_pids(unitcg):
+    try:
+     if pathlib.Path(f'/proc/{child}/comm').read_text().strip()=='firecracker':return child
+    except FileNotFoundError:pass
+  vpid=wait(unitvm,30,'delegated service VMM');assert cg+'/' in pathlib.Path(f'/proc/{vpid}/cgroup').read_text()
   image=json.loads((ROOT/'images/out/x86_64/image.json').read_text())
   for j in jobs:
    out=c.success(j);assert(out/'arch').read_bytes()==b'x86_64\n';job=c.job(j)
@@ -206,8 +218,11 @@ def placement():
   archimg=manifest['archs']['amd64']
   st,_,b=c.api('/v1/images/sol/tags/multi','PUT',{'init_contract':1,'archs':{'amd64':archimg,'arm64':archimg}});assert st==200,(st,b)
   j,st,b=c.submit(arch='arm64',image='sol:multi');assert st==200,(st,b)
-  time.sleep(3);job=c.job(j);assert job['state']=='PENDING' and job['wait_reason']=='no_eligible_node' and not job.get('attempts'),job
+  x86,st,b=c.submit('echo eligible > out/x',arch='amd64');assert st==200,(st,b)
+  out=c.success(x86);assert(out/'x').read_bytes()==b'eligible\n'
+  job=c.job(j);assert job['state']=='PENDING' and job['wait_reason']=='no_eligible_node' and not job.get('attempts'),job
   c.cli('job','cancel',j)
+  (E/'placement.json').write_text(json.dumps({'jobs':[c.job(x) for x in jobs],'impossible':bad,'arm_pending':job,'eligible_while_arm_pending':c.job(x86),'service_unit':unit,'agent_pid':pid,'vmm_pid':vpid,'delegated_cgroup':cg},indent=2))
   print('placement PASS jobs',jobs,'impossible',bad,'ARM pending',j,'service',unit,'pid',pid,'cgroup',cg,flush=True)
 
 def endpoints():
@@ -231,6 +246,22 @@ def endpoints():
    (E/'endpoints.json').write_text(json.dumps(evidence,indent=2))
    print('advertised endpoint outage PASS; heartbeat',before,'->',after,'deadline stable',attempt['deadline_at'],'restored and fresh outputs correct',flush=True)
 
+ with Proxy() as proxy:
+  with Cluster('endpoint-stall',proxy=proxy.url) as c:
+   proxy.stall_get=True
+   j,st,b=c.submit('echo unblocked > out/x',max_attempts=2);assert st==200,(st,b)
+   pid=c.agent('svc',service=True)
+   assert proxy.get_arrived.wait(30),'missed real blob GET barrier'
+   first=c.job(j);attempt=first['attempts'][0];assert attempt['state']=='LEASED',first
+   before=int(c.sql("select last_seq from nodes where name='"+c.id+"-svc'"));time.sleep(5)
+   during=c.job(j);after=int(c.sql("select last_seq from nodes where name='"+c.id+"-svc'"))
+   assert after>before and len(during['attempts'])==1 and during['attempts'][0]['state']=='LEASED',during
+   assert during['attempts'][0]['deadline_at']==attempt['deadline_at']
+   proxy.get_release.set();out=c.success(j);assert(out/'x').read_bytes()==b'unblocked\n'
+   fresh,st,b=c.submit('echo fresh-after-stall > out/x');assert st==200,(st,b);out=c.success(fresh);assert(out/'x').read_bytes()==b'fresh-after-stall\n'
+   (E/'endpoints-stalled.json').write_text(json.dumps({'before':first,'during_stall':during,'seq_before':before,'seq_after':after,'after_release':c.job(j),'fresh':c.job(fresh)},indent=2))
+   print('stalled advertised GET PASS: live LEASED grant, heartbeat',before,'->',after,'deadline fixed, release and fresh job correct',flush=True)
+
 def follow():
  with Proxy() as proxy:
   with Cluster('follow',proxy=proxy.url) as c:
@@ -244,6 +275,11 @@ def follow():
    assert proxy.arrived.wait(30),'missed durable segment barrier'
    before=(c.w/'follow.raw').read_bytes();time.sleep(1.2);held=(c.w/'follow.raw').read_bytes()
    currentraw=b''.join(p.read_bytes() for p in raw.glob('*.raw'));assert currentraw.startswith(held) and held.startswith(before),'follower is not a console prefix while upload response is held'
+   status_before=c.api('/v1/status');metrics_before=request('http://'+c.env['FLAME_METRICS_LISTEN']+'/metrics')
+   assert status_before[0]==200 and metrics_before[0]==200
+   snap_before=json.loads(status_before[2]);live_before=int(c.sql("select count(*) from attempts where state in ('LEASED','RUNNING')"))
+   assert snap_before['running']==live_before==1 and snap_before['jobs']['RUNNING']==1,snap_before
+   assert b'flame_attempts_running 1' in metrics_before[2] and b'flame_jobs{state="RUNNING"} 1' in metrics_before[2]
    proxy.release.set()
    c.success(j);assert follower.wait(timeout=20)==0,(c.w/'follow.err').read_bytes()
    job=c.job(j);aid=job['winner'];captured=(raw/(aid+'.raw')).read_bytes()
@@ -283,9 +319,9 @@ def follow():
    assert status[0]==200 and metrics[0]==200
    snap=json.loads(status[2]);live=int(c.sql("select count(*) from attempts where state in ('LEASED','RUNNING')"));assert snap['running']==live==0 and snap['jobs']['SUCCEEDED']==2,snap
    assert b'flame_attempts_running 0' in metrics[2] and b'flame_jobs{state="SUCCEEDED"} 2' in metrics[2],metrics[2]
-   evidence={'job':j,'attempt':aid,'captured_bytes':len(captured),'follower_bytes':len(shown),'retry_job':retry,'old_attempt':old,'new_attempt':new,'old_published_bytes':len(oldbytes),'old_captured_bytes':len(oldcaptured),'new_captured_bytes':len(newraw),'outcomes':proxy.outcomes,'upload_events':proxy.events,'status':json.loads(status[2])}
+   evidence={'job':j,'attempt':aid,'captured_bytes':len(captured),'follower_bytes':len(shown),'retry_job':retry,'old_attempt':old,'new_attempt':new,'old_published_bytes':len(oldbytes),'old_captured_bytes':len(oldcaptured),'new_captured_bytes':len(newraw),'status_before':snap_before,'live_rows_before':live_before,'outcomes':proxy.outcomes,'upload_events':proxy.events,'status':json.loads(status[2])}
    (E/'follow.json').write_text(json.dumps(evidence,indent=2))
-   (E/'follow-metrics.txt').write_bytes(metrics[2])
+   (E/'follow-metrics.txt').write_bytes(metrics[2]);(E/'follow-metrics-before.txt').write_bytes(metrics_before[2])
    print('follow PASS console == published == follower',len(captured),'retry prefixes isolated',old,new,flush=True)
 
 def cancel_cli():
@@ -454,12 +490,17 @@ def reserve():
      above_events=[x for x in cp.events if 'free' in x][-3:];assert above_events[-1]['free']['disk_mib']==0,above_events
      # The job reserves 208 MiB (scratch+output+logs), so probe that admission boundary too.
      disk=int(c.sql(f"select disk_mib from jobs where job_id='{j}'"));threshold=reserve+(disk<<20)
-     below_claim,_=set_free(threshold-block);time.sleep(2.2);assert not c.job(j).get('attempts'),c.job(j)
+     below_at=len(cp.events);below_claim,_=set_free(threshold-block)
+     def below_report(kind):return [x for x in cp.events[below_at:] if 'free' in x and kind in x['path'] and x['free']['disk_mib']==disk-1]
+     wait(lambda:below_report('/heartbeats'),6,'next heartbeat advertises below-job threshold')
+     wait(lambda:below_report('/claims/'),6,'fresh claim advertises below-job threshold')
+     assert not c.job(j).get('attempts'),c.job(j)
+     below_events=[x for x in cp.events[below_at:] if 'free' in x]
      next_event=len(cp.events);above_claim,_=set_free(threshold+block)
      # Observe the real jailed VMM and record confinement while it runs.
      # Use a long enough second fixture to inspect; this first fixture confirms recovery.
      out=c.success(j,60);assert(out/'x').read_bytes()==b'reserve-ok\n'
-     second,st,b=c.submit('sleep 3; echo second > out/x');assert st==200,(st,b)
+     second,st,b=c.submit('echo SOL-CONFINED; sleep 3; echo second > out/x');assert st==200,(st,b)
      # Release private filler to leave headroom for jail copies and the second launch.
      os.ftruncate(fd,0)
      cg=pathlib.Path('/sys/fs/cgroup/flamethrower/agent-'+c.id+'-a')
@@ -469,13 +510,14 @@ def reserve():
         if pathlib.Path(f'/proc/{pid}/comm').read_text().strip()=='firecracker':return pid
        except FileNotFoundError:pass
      pid=wait(vm,30,'second jailed VMM')
+     wait(lambda:any(b'SOL-CONFINED' in f.read_bytes() for f in (mnt/'attempts').glob('*/log/*.log')),10,'guest executes inside jail')
      status=pathlib.Path(f'/proc/{pid}/status').read_text();fields=dict(line.split(':',1) for line in status.splitlines() if ':' in line)
-     assert fields['Uid'].split()==['64000']*4 and int(fields['CapEff'].strip(),16)==0 and fields['NoNewPrivs'].strip()=='1' and fields['Seccomp'].strip()=='2'
+     assert fields['Uid'].split()==['64000']*4 and int(fields['CapEff'].strip(),16)==0 and fields['NoNewPrivs'].strip()=='1' and fields['Seccomp'].strip()=='2',fields
      assert os.readlink(f'/proc/{pid}/ns/mnt')!=os.readlink('/proc/self/ns/mnt')
      out=c.success(second);assert(out/'x').read_bytes()==b'second\n'
      wait(lambda:not cgroup_pids(cg),5,'empty jailed cgroup')
      wait(lambda:not list((mnt/'attempts').glob('*')),5,'attempt/chroot cleanup')
-     record={'launcher':launcher,'allocation_unit':block,'reserve':reserve,'below_reserve':low,'above_reserve':above,'job_disk_mib':disk,'below_job_threshold':below_claim,'above_job_threshold':above_claim,'low_free_reports':low_events,'above_free_reports':above_events,'post_threshold_reports':[x for x in cp.events[next_event:] if 'free' in x],'second_vmm':pid,'confinement':{k:fields[k].strip() for k in ['Uid','CapEff','NoNewPrivs','Seccomp']},'cgroup_empty':True,'attempt_dirs_empty':True}
+     record={'launcher':launcher,'allocation_unit':block,'reserve':reserve,'below_reserve':low,'above_reserve':above,'job_disk_mib':disk,'below_job_threshold':below_claim,'below_job_reports':below_events,'above_job_threshold':above_claim,'low_free_reports':low_events,'above_free_reports':above_events,'post_threshold_reports':[x for x in cp.events[next_event:] if 'free' in x],'second_vmm':pid,'confinement':{k:fields[k].strip() for k in ['Uid','CapEff','NoNewPrivs','Seccomp']},'cgroup_empty':True,'attempt_dirs_empty':True}
      all_records.append(record);print('reserve PASS',launcher,'measured byte thresholds',low,above,below_claim,above_claim,'unit',block,'jail cleaned, second job correct',flush=True)
     finally:os.close(fd)
     c.close()

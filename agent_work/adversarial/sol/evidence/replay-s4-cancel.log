@@ -1,0 +1,50 @@
+case=s4-cancel seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+=== RUN   TestSolCancel
+=== RUN   TestSolCancel/abandoned=false/race
+    adv_sol_test.go:222: old=01a2a1afde847a0e99baceaf95658b56 replacement=01a2a1afdeb9782b8805c3407026e35b order=race state=CANCELLED result={"version":1,"job_id":"01a2a1afde597cedbcefa03ba3ebbf5c","state":"CANCELLED","reason":"cancelled","charged_attempts":1,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1afde35703798e526028aee9c23"}
+=== RUN   TestSolCancel/abandoned=false/cancel-first
+    adv_sol_test.go:222: old=01a2a1afe19b7294a9a0a07a12af14ae replacement=01a2a1afe1d17e8eb4e3c20d257d2828 order=cancel-first state=CANCELLED result={"version":1,"job_id":"01a2a1afe16c78c8bc03d7f2787b971f","state":"CANCELLED","reason":"cancelled","charged_attempts":1,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1afe13778028e08151f2a4dba89"}
+=== RUN   TestSolCancel/abandoned=false/success-first
+    adv_sol_test.go:222: old=01a2a1afe3307326b4e38d74b741debc replacement=01a2a1afe36674f48e8cd51f9317c2e3 order=success-first state=SUCCEEDED result={"version":1,"job_id":"01a2a1afe3067e8aa4ec274c7321a041","state":"SUCCEEDED","reason":"succeeded","winning_attempt":"01a2a1afe3307326b4e38d74b741debc","exit_code":0,"output_digest":"sha256:183df85184fbcc89c1a88187889ffe3eec360a907f94a7c8b55b8140ea7e3807","charged_attempts":1,"executions":1,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1afe2db7682a2aa473ce05a1786"}
+=== RUN   TestSolCancel/abandoned=true/race
+    adv_sol_test.go:222: old=01a2a1afe4bb7cc294c1714110e9db4a replacement=01a2a1afe4dc7b0da6a2278900b62552 order=race state=CANCELLED result={"version":1,"job_id":"01a2a1afe48c74088f07e3d1e13ed405","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1afe4607e8cbbfe5d50455ff6c1"}
+=== RUN   TestSolCancel/abandoned=true/cancel-first
+    adv_sol_test.go:222: old=01a2a1afe66d78198955cf689f3b3157 replacement=01a2a1afe68976a985e1ed50808ecadf order=cancel-first state=CANCELLED result={"version":1,"job_id":"01a2a1afe6397c568e4445b6b50d91ad","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1afe61370b38ce281165575f61f"}
+=== RUN   TestSolCancel/abandoned=true/success-first
+    adv_sol_test.go:222: old=01a2a1afe7c976c6bc90ff01653e36b0 replacement=01a2a1afe7e274aaaa748005818ce63c order=success-first state=CANCELLED result={"version":1,"job_id":"01a2a1afe7a570f1b9370bf88eb05114","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1afe77b7ae5a57832de7e48b4ed"}
+--- PASS: TestSolCancel (2.74s)
+    --- PASS: TestSolCancel/abandoned=false/race (0.75s)
+    --- PASS: TestSolCancel/abandoned=false/cancel-first (0.45s)
+    --- PASS: TestSolCancel/abandoned=false/success-first (0.39s)
+    --- PASS: TestSolCancel/abandoned=true/race (0.43s)
+    --- PASS: TestSolCancel/abandoned=true/cancel-first (0.37s)
+    --- PASS: TestSolCancel/abandoned=true/success-first (0.34s)
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily/memory
+    membership_family_int_test.go:575: [rapid] OK, passed 20 tests (5.384972664s)
+=== RUN   TestCancelVersusLateSuccessExpiryRenewalFamily/seaweedfs
+    membership_family_int_test.go:575: [rapid] OK, passed 20 tests (7.4477025s)
+--- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily (12.83s)
+    --- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily/memory (5.39s)
+    --- PASS: TestCancelVersusLateSuccessExpiryRenewalFamily/seaweedfs (7.45s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	15.591s
+driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+CLI cancel PASS False race SUCCEEDED lost reply replay matched
+signal owned PID 499178 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-skte2385 schema/prefix sol_24966e6f0b9d
+CLI cancel PASS False cancel-first CANCELLED lost reply replay matched
+signal owned PID 499815 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-v5338qff schema/prefix sol_4df49e1a01db
+CLI cancel PASS False success-first SUCCEEDED lost reply replay matched
+signal owned PID 500553 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-pr0nibss schema/prefix sol_b344fa047619
+CLI cancel PASS True race CANCELLED lost reply replay matched
+signal owned PID 501175 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-ak31_7j0 schema/prefix sol_b4a144601d79
+CLI cancel PASS True cancel-first CANCELLED lost reply replay matched
+signal owned PID 501272 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-6cq9ik54 schema/prefix sol_485880fad17b
+CLI cancel PASS True success-first CANCELLED lost reply replay matched
+signal owned PID 501408 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-cancel-cli-7syg9ik4 schema/prefix sol_7fddfbf13604

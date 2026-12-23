@@ -1,0 +1,10 @@
+case=s5-endpoints seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+driver sha256 7e0b93cb6e8800413af9ac98ae81aef82eed63c0f5d7514f39efbefa38d47311 test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+advertised endpoint outage PASS; heartbeat 0 -> 2 deadline stable 2026-12-23T07:12:09.645068Z restored and fresh outputs correct
+signal owned PID 515876 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 515832 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-endpoints-pmyqmxwr schema/prefix sol_ceda7ffde0eb
+stalled advertised GET PASS: live LEASED grant, heartbeat 0 -> 2 deadline fixed, release and fresh job correct
+signal owned PID 516262 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 516205 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-endpoint-stall-fhthjhwk schema/prefix sol_e3ce1955c834

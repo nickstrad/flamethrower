@@ -1,27 +1,102 @@
 {
-  "job": "68c2b89799e64f46a0dff10b0b2e4951",
-  "attempt": "01a2a1a3809171aa8f69d2029b59018a",
+  "job": "30c89737df094b1f847e60391c4ad045",
+  "attempt": "01a2a1b6597375d2834ab7c069866e8d",
   "captured_bytes": 189,
   "follower_bytes": 189,
-  "retry_job": "be2d8bddcd784143a178798249e5ed12",
-  "old_attempt": "01a2a1a39f16738c813356d6232713a0",
-  "new_attempt": "01a2a1a3d11e717283f38588ae048c4c",
-  "old_published_bytes": 112,
-  "old_captured_bytes": 112,
+  "retry_job": "1fdcd01da8284e68ad6e0b1dc34eaba0",
+  "old_attempt": "01a2a1b678b47c2a86df99454ca5b6d5",
+  "new_attempt": "01a2a1b6a9f27852b989b692684dc65f",
+  "old_published_bytes": 430,
+  "old_captured_bytes": 430,
   "new_captured_bytes": 273,
+  "status_before": {
+    "taken_at": "2026-12-23T07:03:38.055359716Z",
+    "jobs": {
+      "ADMITTING": 0,
+      "CANCELLED": 0,
+      "FAILED": 0,
+      "FINALIZING": 0,
+      "PENDING": 0,
+      "RUNNING": 1,
+      "SUCCEEDED": 0
+    },
+    "queue_depth": 0,
+    "queue_age_ms": 0,
+    "node_states": {
+      "ACTIVE": 1,
+      "DRAINING": 0,
+      "LEFT": 0,
+      "LOST": 0
+    },
+    "running": 1,
+    "attempts": [
+      {
+        "job_id": "30c89737df094b1f847e60391c4ad045",
+        "attempt_id": "01a2a1b6597375d2834ab7c069866e8d",
+        "ordinal": 1,
+        "node_id": "3280932289a444489a885bf9dd8cab92",
+        "state": "RUNNING",
+        "granted_at": "2026-12-23T07:03:31.943338Z",
+        "age_ms": 6112
+      }
+    ],
+    "completions": {
+      "blob_corrupt": 0,
+      "collect_timeout": 0,
+      "exit_nonzero": 0,
+      "guest_crashed": 0,
+      "lost": 0,
+      "ok": 0,
+      "other": 0,
+      "output_invalid": 0,
+      "output_too_large": 0,
+      "run_timeout": 0,
+      "stage_timeout": 0
+    },
+    "reaper_ticks": 7,
+    "reaper_errors": 0,
+    "nodes": [
+      {
+        "node_id": "3280932289a444489a885bf9dd8cab92",
+        "name": "sol_023b9daf4d5d-a",
+        "arch": "amd64",
+        "capabilities": [
+          "firecracker"
+        ],
+        "fc_version": "v1.19.0",
+        "capacity": {
+          "vcpus": 1,
+          "mem_mib": 512,
+          "disk_mib": 8192
+        },
+        "state": "ACTIVE",
+        "session_id": "06ffd9c8a43249769dcc662d5fc663da",
+        "last_seq": 2,
+        "last_heartbeat_at": "2026-12-23T07:03:35.961902Z",
+        "used": {
+          "vcpus": 1,
+          "mem_mib": 256,
+          "disk_mib": 208
+        },
+        "attempts": 1,
+        "beat_age_ms": 2093
+      }
+    ]
+  },
+  "live_rows_before": 1,
   "outcomes": {
-    "01a2a1a3809171aa8f69d2029b59018a": {
+    "01a2a1b6597375d2834ab7c069866e8d": {
       "version": 1,
-      "job_id": "68c2b89799e64f46a0dff10b0b2e4951",
-      "attempt_id": "01a2a1a3809171aa8f69d2029b59018a",
-      "node_id": "91bdf64cc9404cfead20cf1a93faa804",
-      "session_id": "8f19dcef99fd4b689559cff9e72c6c3e",
+      "job_id": "30c89737df094b1f847e60391c4ad045",
+      "attempt_id": "01a2a1b6597375d2834ab7c069866e8d",
+      "node_id": "3280932289a444489a885bf9dd8cab92",
+      "session_id": "06ffd9c8a43249769dcc662d5fc663da",
       "state": "SUCCEEDED",
       "reason": "ok",
       "exit_code": 0,
       "command_started": true,
-      "started_at": "2026-12-23T06:42:57.95993792Z",
-      "ended_at": "2026-12-23T06:43:03.778312379Z",
+      "started_at": "2026-12-23T07:03:32.881744757Z",
+      "ended_at": "2026-12-23T07:03:38.650429282Z",
       "output_digest": "sha256:7816601b0387b7786892f6be6b25a023cdac1d1c633286ce60defccce1975d06",
       "output_len": 2048,
       "entries": 1,
@@ -30,18 +105,18 @@
       "log_truncated": false,
       "log_dropped": 0
     },
-    "01a2a1a3d11e717283f38588ae048c4c": {
+    "01a2a1b6a9f27852b989b692684dc65f": {
       "version": 1,
-      "job_id": "be2d8bddcd784143a178798249e5ed12",
-      "attempt_id": "01a2a1a3d11e717283f38588ae048c4c",
-      "node_id": "57106455e2b54513874cf0dde867e434",
-      "session_id": "dd57b037ba05436091dd95ccc180776e",
+      "job_id": "1fdcd01da8284e68ad6e0b1dc34eaba0",
+      "attempt_id": "01a2a1b6a9f27852b989b692684dc65f",
+      "node_id": "621138f2a73246a79911a3f3e31ff9ec",
+      "session_id": "999af763004f4be695232f1050bcc46b",
       "state": "SUCCEEDED",
       "reason": "ok",
       "exit_code": 0,
       "command_started": true,
-      "started_at": "2026-12-23T06:43:18.613675899Z",
-      "ended_at": "2026-12-23T06:43:26.029500869Z",
+      "started_at": "2026-12-23T07:03:53.555646382Z",
+      "ended_at": "2026-12-23T07:04:00.915027025Z",
       "output_digest": "sha256:c223d26f5d99326dfc9b9319f500564d84275150d12c1072ee6d66a7d5d58036",
       "output_len": 2048,
       "entries": 1,
@@ -54,247 +129,247 @@
   "upload_events": [
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
       "status": 200,
-      "persisted_at": 8665312.28336672
+      "persisted_at": 8666548.427851105
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
       "status": 200,
-      "persisted_at": 8665314.022997687
+      "persisted_at": 8666549.196265172
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
       "status": 200,
-      "persisted_at": 8665314.28469212
+      "persisted_at": 8666549.45982923
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
       "status": 200,
-      "persisted_at": 8665314.745301872
+      "persisted_at": 8666549.86165285
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000001.log",
       "status": 200,
-      "persisted_at": 8665317.27249565
+      "persisted_at": 8666552.207294332
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000001.log",
       "status": 200,
-      "persisted_at": 8665317.698119536
+      "persisted_at": 8666552.335892936
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000002.log",
       "status": 200,
-      "persisted_at": 8665319.272648737
+      "persisted_at": 8666554.203939792
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000002.log",
       "status": 200,
-      "persisted_at": 8665319.77686307
+      "persisted_at": 8666554.37219144
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/output.tar",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/output.tar",
       "status": 200,
-      "persisted_at": 8665321.140296092
+      "persisted_at": 8666556.009997794
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000002.log",
       "status": 412,
-      "persisted_at": 8665321.145238558
+      "persisted_at": 8666556.014459591
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000003.log",
       "status": 200,
-      "persisted_at": 8665321.152399397
+      "persisted_at": 8666556.020842299
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/outcome.json",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/outcome.json",
       "status": 200,
-      "persisted_at": 8665321.159261707
+      "persisted_at": 8666556.02729341
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/output.tar",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/output.tar",
       "status": 200,
-      "persisted_at": 8665321.283409216
+      "persisted_at": 8666556.132107593
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000003.log",
       "status": 200,
-      "persisted_at": 8665321.305922689
+      "persisted_at": 8666556.428813608
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000001.log",
       "status": 200,
-      "persisted_at": 8665321.899448996
+      "persisted_at": 8666557.059570886
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000002.log",
       "status": 200,
-      "persisted_at": 8665321.904897436
+      "persisted_at": 8666557.069331335
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/68c2b89799e64f46a0dff10b0b2e4951/attempts/01a2a1a3809171aa8f69d2029b59018a/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/30c89737df094b1f847e60391c4ad045/attempts/01a2a1b6597375d2834ab7c069866e8d/log/000003.log",
       "status": 200,
-      "persisted_at": 8665321.910362002
+      "persisted_at": 8666557.074394729
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000001.log",
       "status": 200,
-      "persisted_at": 8665323.989694396
+      "persisted_at": 8666559.37231077
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000001.log",
       "status": 200,
-      "persisted_at": 8665324.002460008
+      "persisted_at": 8666559.694967601
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000002.log",
       "status": 200,
-      "persisted_at": 8665325.98957926
+      "persisted_at": 8666561.366419887
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000002.log",
       "status": 200,
-      "persisted_at": 8665326.05513014
+      "persisted_at": 8666561.728316005
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/e2/e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
       "status": 200,
-      "persisted_at": 8665334.933332937
+      "persisted_at": 8666570.081266897
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/blobs/sha256/1c/1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039",
       "status": 200,
-      "persisted_at": 8665335.497041237
+      "persisted_at": 8666570.531376742
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000001.log",
       "status": 200,
-      "persisted_at": 8665337.922275882
+      "persisted_at": 8666572.877507268
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000001.log",
       "status": 200,
-      "persisted_at": 8665338.37143976
+      "persisted_at": 8666572.899796227
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000002.log",
       "status": 200,
-      "persisted_at": 8665339.92052515
+      "persisted_at": 8666574.876974829
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000002.log",
       "status": 200,
-      "persisted_at": 8665340.414600931
+      "persisted_at": 8666574.932598796
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000003.log",
       "status": 200,
-      "persisted_at": 8665341.922157966
+      "persisted_at": 8666576.874958592
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000003.log",
       "status": 200,
-      "persisted_at": 8665342.076468734
+      "persisted_at": 8666576.97011006
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/output.tar",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/output.tar",
       "status": 200,
-      "persisted_at": 8665343.391468639
+      "persisted_at": 8666578.276736075
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000004.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000004.log",
       "status": 200,
-      "persisted_at": 8665343.398611931
+      "persisted_at": 8666578.285276152
     },
     {
       "method": "PUT",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/outcome.json",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/outcome.json",
       "status": 200,
-      "persisted_at": 8665343.407318266
+      "persisted_at": 8666578.293616021
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/output.tar",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/output.tar",
       "status": 200,
-      "persisted_at": 8665343.523948353
+      "persisted_at": 8666578.38893088
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000001.log",
       "status": 200,
-      "persisted_at": 8665343.56343006
+      "persisted_at": 8666578.426476942
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000002.log",
       "status": 200,
-      "persisted_at": 8665343.569137365
+      "persisted_at": 8666578.430944687
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000003.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000003.log",
       "status": 200,
-      "persisted_at": 8665343.575170938
+      "persisted_at": 8666578.435558904
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000004.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000004.log",
       "status": 200,
-      "persisted_at": 8665343.580842536
+      "persisted_at": 8666578.44090907
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000001.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000001.log",
       "status": 200,
-      "persisted_at": 8665343.59398484
+      "persisted_at": 8666578.45488473
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a39f16738c813356d6232713a0/log/000002.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b678b47c2a86df99454ca5b6d5/log/000002.log",
       "status": 200,
-      "persisted_at": 8665343.600688951
+      "persisted_at": 8666578.45999116
     },
     {
       "method": "GET",
-      "path": "/flamethrower-sol/sol_3c042b0cfc30/jobs/be2d8bddcd784143a178798249e5ed12/attempts/01a2a1a3d11e717283f38588ae048c4c/log/000004.log",
+      "path": "/flamethrower-sol/sol_023b9daf4d5d/jobs/1fdcd01da8284e68ad6e0b1dc34eaba0/attempts/01a2a1b6a9f27852b989b692684dc65f/log/000004.log",
       "status": 200,
-      "persisted_at": 8665343.609447107
+      "persisted_at": 8666578.496788595
     }
   ],
   "status": {
-    "taken_at": "2026-12-23T06:43:26.819660163Z",
+    "taken_at": "2026-12-23T07:04:01.678122761Z",
     "jobs": {
       "ADMITTING": 0,
       "CANCELLED": 0,
@@ -327,12 +402,12 @@
       "run_timeout": 0,
       "stage_timeout": 0
     },
-    "reaper_ticks": 32,
+    "reaper_ticks": 31,
     "reaper_errors": 0,
     "nodes": [
       {
-        "node_id": "91bdf64cc9404cfead20cf1a93faa804",
-        "name": "sol_3c042b0cfc30-a",
+        "node_id": "3280932289a444489a885bf9dd8cab92",
+        "name": "sol_023b9daf4d5d-a",
         "arch": "amd64",
         "capabilities": [
           "firecracker"
@@ -345,18 +420,18 @@
         },
         "state": "LOST",
         "last_seq": 5,
-        "last_heartbeat_at": "2026-12-23T06:43:06.864677Z",
+        "last_heartbeat_at": "2026-12-23T07:03:42.2811Z",
         "used": {
           "vcpus": 0,
           "mem_mib": 0,
           "disk_mib": 0
         },
         "attempts": 0,
-        "beat_age_ms": 19954
+        "beat_age_ms": 19397
       },
       {
-        "node_id": "57106455e2b54513874cf0dde867e434",
-        "name": "sol_3c042b0cfc30-b",
+        "node_id": "621138f2a73246a79911a3f3e31ff9ec",
+        "name": "sol_023b9daf4d5d-b",
         "arch": "amd64",
         "capabilities": [
           "firecracker"
@@ -368,16 +443,16 @@
           "disk_mib": 8192
         },
         "state": "ACTIVE",
-        "session_id": "dd57b037ba05436091dd95ccc180776e",
+        "session_id": "999af763004f4be695232f1050bcc46b",
         "last_seq": 8,
-        "last_heartbeat_at": "2026-12-23T06:43:26.218444Z",
+        "last_heartbeat_at": "2026-12-23T07:04:01.336408Z",
         "used": {
           "vcpus": 0,
           "mem_mib": 0,
           "disk_mib": 0
         },
         "attempts": 0,
-        "beat_age_ms": 601
+        "beat_age_ms": 341
       }
     ]
   }
