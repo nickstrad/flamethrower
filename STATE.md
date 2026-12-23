@@ -57,13 +57,22 @@ has no CI; the gate run is the verification.
 ## In progress
 
 - Follow-up batch on Nick's rulings of 2026-12-23, branch `opus/followups` (pushed), built
-  by Opus 5.5: SOL-1 fixed (attempt guard, PLAN.md 2.4), the slice 4 cancel leg
+  by Opus 5.5: SOL-1 fix (attempt guard, PLAN.md 2.4), the slice 4 cancel leg
   (`internal/clustertest`), `gc --delete` re-checks its lock, Sol's cases promoted
-  (`make probe-s8` added), the rebuild ruling recorded. Waiting for Fable's review; merges
-  on `PASS`. Report: `/root/runs/flamethrower-2026-12-22/followups-report.md`; work log
-  `agent_work/worklog/2026-12-23-followups-opus.md`. At 89dcf9c: gate `PASS` (three
-  coverage verdicts), and every demo plus `make probe-s8` `PASS` on its x86 legs (slice 5
-  and the slice 1 ARM leg `PENDING` as before). Nothing is running.
+  (`make probe-s8` added), the rebuild ruling recorded. Build report:
+  `/root/runs/flamethrower-2026-12-22/followups-report.md`.
+- **Fable's review (2026-12-23, at c391876): findings, not merged.** Report:
+  `/root/runs/flamethrower-2026-12-22/followups-review-report.md`; work log
+  `agent_work/worklog/2026-12-23-followups-review-fable.md`. One finding blocks the merge
+  (F1): the attempt guard removes the directory but usually not the cgroup when the dead
+  agent's VMM was running; Sol's `s4-left-down` failed 10 of 15 runs
+  (`agent_work/scripts/sol-left-down.sh`). Items B, C, D and E and the scope check passed.
+  The gate at c391876 failed once and passed once: the failure is the agent property's
+  flake, which `main` has too
+  (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
+  Next: one repair round by the builder for F1 (wait for `populated 0` or retry the
+  `rmdir`; add a case that fails on today's guard), then a Fable confirm review. Nothing
+  is running.
 
 ## Next, in order
 

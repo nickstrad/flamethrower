@@ -83,3 +83,14 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
 - `demo-s4` no longer excuses the left-down a1: each attempt's guard removes its
   directory and cgroup when the agent dies (PLAN.md 2.4), and the check runs while a1 is
   still down.
+- An empty `cgroup.procs` does not mean the cgroup can be removed. After `cgroup.kill`, a
+  dying process disappears from `cgroup.procs` while its exit is still in progress; until
+  it is done `cgroup.events` says `populated 1`, `cgroup.threads` may still list a thread,
+  and `rmdir` fails with `Device or resource busy`. A real Firecracker VMM takes long
+  enough to exit that a shell which removes the cgroup straight after reading an empty
+  `cgroup.procs` usually loses (the attempt guard did, 10 of 15 runs of Sol's
+  `s4-left-down`; probe output in
+  `/root/runs/flamethrower-2026-12-22/followupsreview-evidence/guard-probe2.log`); a
+  stand-in such as `sleep` exits at once and hides it. Wait for `populated 0` in
+  `cgroup.events`, or retry the `rmdir`. Added by Fable 5.2, follow-up batch review,
+  2026-12-23; `agent_work/scripts/sol-left-down.sh` reproduces it.
