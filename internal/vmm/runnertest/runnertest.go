@@ -33,6 +33,7 @@ type Case struct {
 	WantFiles  map[string]string // expected files in output.tar
 	WantLog    string            // substring of the recorded console log
 	WantTrunc  bool
+	LogCap     int64 // bytes; 0 = Res.LogMiB
 }
 
 func i32(v int32) *int32 { return &v }
@@ -69,10 +70,10 @@ func Cases(timeoutScale time.Duration) []Case {
 			Res: small, RunTimeout: 30 * timeoutScale,
 			Want: domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
 			WantFiles: map[string]string{"d.txt": "done\n"}, WantLog: "spawned"},
-		{Name: "log_cap", Command: []string{"/bin/sh", "-c", "yes chatty-guest-line | head -c 1500000; echo"}, Res: small,
+		{Name: "log_cap", Command: []string{"/bin/sh", "-c", "yes chatty-guest-line | head -c 200000; echo"}, Res: small,
 			RunTimeout: 60 * timeoutScale,
 			Want:       domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
-			WantTrunc: true, WantLog: "chatty-guest-line"},
+			WantTrunc: true, WantLog: "chatty-guest-line", LogCap: 64 << 10},
 	}
 }
 
@@ -96,7 +97,7 @@ func ScriptFor() vmmtest.Script {
 		case strings.Contains(cmd, "spawned"):
 			return vmmtest.Behaviour{Console: []byte("spawned\n"), Files: map[string][]byte{"d.txt": []byte("done\n")}}
 		case strings.Contains(cmd, "chatty"):
-			return vmmtest.Behaviour{Console: bytes.Repeat([]byte("chatty-guest-line\n"), 1500000/18)}
+			return vmmtest.Behaviour{Console: bytes.Repeat([]byte("chatty-guest-line\n"), 200000/18)}
 		}
 		return vmmtest.Behaviour{Crash: true}
 	}
@@ -126,7 +127,7 @@ func RunCase(t *testing.T, runner vmm.Runner, img agent.Image, c Case) agent.Att
 	}
 	plan := agent.AttemptPlan{
 		AttemptID: domain.NewAttemptID(), Image: img, Command: c.Command, Inputs: inputs,
-		Resources: c.Res, RunTimeout: c.RunTimeout, Dir: filepath.Join(dir, "attempt"),
+		Resources: c.Res, RunTimeout: c.RunTimeout, Dir: filepath.Join(dir, "attempt"), LogCapBytes: c.LogCap,
 	}
 	ctx, cancel := context.WithCancelCause(context.Background())
 	defer cancel(nil)
@@ -170,11 +171,14 @@ func RunCase(t *testing.T, runner vmm.Runner, img agent.Image, c Case) agent.Att
 			t.Fatalf("console log lacks %q", c.WantLog)
 		}
 	}
+	if os.Getenv("FLAME_TEST_DEBUG") != "" {
+		t.Logf("%s: recorded %d dropped %d in %s", c.Name, rep.LogRecorded, rep.LogDropped, rep.Ended.Sub(rep.Started))
+	}
 	if rep.LogTruncated != c.WantTrunc {
 		t.Fatalf("log truncated = %v (recorded %d, dropped %d), want %v", rep.LogTruncated, rep.LogRecorded, rep.LogDropped, c.WantTrunc)
 	}
-	if c.WantTrunc && rep.LogRecorded != int64(c.Res.LogMiB)<<20 {
-		t.Fatalf("recorded %d bytes, want exactly the cap %d", rep.LogRecorded, int64(c.Res.LogMiB)<<20)
+	if want := c.LogCap; c.WantTrunc && rep.LogRecorded != want {
+		t.Fatalf("recorded %d bytes, want exactly the cap %d", rep.LogRecorded, want)
 	}
 	return rep
 }

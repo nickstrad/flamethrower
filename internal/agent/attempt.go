@@ -54,6 +54,9 @@ type AttemptPlan struct {
 	Dir        string // the attempt directory; created by RunAttempt
 	// LogSegmentSize defaults to 1 MiB.
 	LogSegmentSize int64
+	// LogCapBytes, if > 0, replaces Resources.LogMiB as the cap (contract tests use a
+	// small cap: the Firecracker serial console moves only ~20 KB/s).
+	LogCapBytes int64
 	// Console, if set, also receives every console byte (run-local echoes it).
 	Console io.Writer
 }
@@ -153,7 +156,11 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 	if err := f.Close(); err != nil {
 		return rep, err
 	}
-	spool, err := NewLogSpool(filepath.Join(plan.Dir, "log"), int64(plan.Resources.LogMiB)<<20, plan.LogSegmentSize)
+	logCap := int64(plan.Resources.LogMiB) << 20
+	if plan.LogCapBytes > 0 {
+		logCap = plan.LogCapBytes
+	}
+	spool, err := NewLogSpool(filepath.Join(plan.Dir, "log"), logCap, plan.LogSegmentSize)
 	if err != nil {
 		return rep, err
 	}
