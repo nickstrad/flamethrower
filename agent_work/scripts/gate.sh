@@ -52,8 +52,9 @@ else
   gate_ran_tests "$TMPB/test-int.log" || bad "test-int ran no tests"
   step "model coverage (a property that never reached a region is not a pass)"
   # Each model property prints "MODEL COVERAGE <test>: <reached>/<required>" and fails
-  # itself when a required event was never reached (model_coverage_int_test.go).
-  for t in TestModelControlPlane TestModelControlPlane_Disruptions; do
+  # itself when a required event was never reached (model_coverage_int_test.go; the agent
+  # property's list is internal/agentprop/coverage_test.go).
+  for t in TestModelControlPlane TestModelControlPlane_Disruptions TestAgentAgainstControlPlane; do
     gate_model_coverage "$TMPB/test-int.log" "$t" || bad "model coverage: $t reached ${GATE_COVERAGE:-nothing}"
   done
   step "pinned regression seeds"

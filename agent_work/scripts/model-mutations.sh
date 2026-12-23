@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
 # model-mutations.sh — plant a named mutation, run the test that should catch it, restore.
 #
-# Usage: agent_work/scripts/model-mutations.sh [--tree DIR] [--run REGEX] [--checks N] NAME...
+# Usage: agent_work/scripts/model-mutations.sh [--tree DIR] [--run REGEX] [--checks N] [--repeat K] NAME...
 #        agent_work/scripts/model-mutations.sh --list
-# Prints one line per mutation: "CAUGHT <name>: <first failure line>" or "SURVIVED <name>".
+# Prints each run's first failure line, then "CAUGHT <name> (k/K runs)" or "SURVIVED <name>".
 # Exit 0 when every named mutation was caught. --tree runs it in another checkout (e.g. a
-# worktree of main, to show the old property missed it); --run overrides the test
-# regex. Needs the integration env (make test-int's INT_ENV; sourced from the Makefile).
-# The source file is restored from a copy on exit, whatever happens.
+# worktree of main, to show the old property missed it); --run overrides the test regex;
+# --repeat K runs each mutation's test K times in a row with the plant in place and counts
+# it caught only if every run failed. The agent mutations (a2-selffence and after) run
+# TestAgentAgainstControlPlane in internal/agentprop. Needs the integration env (make
+# test-int's INT_ENV; sourced from the Makefile). The source file is restored from a copy
+# on exit, whatever happens. MUTATION_LOGS=DIR keeps each run's test log as DIR/NAME.K.log.
 set -u
 TREE=$(git rev-parse --show-toplevel)
-RUN=""; CHECKS=""
+RUN=""; CHECKS=""; REPEAT=1
 case "${1:-}" in --list) sed -n 's/^  \([a-z0-9-]*\))  *# \(.*\)/\1: \2/p' "$0"; exit 0;; esac
 while [ $# -gt 0 ]; do
   case $1 in
-    --tree) TREE=$2; shift 2;; --run) RUN=$2; shift 2;; --checks) CHECKS=$2; shift 2;;
+    --tree) TREE=$2; shift 2;; --run) RUN=$2; shift 2;; --checks) CHECKS=$2; shift 2;; --repeat) REPEAT=$2; shift 2;;
     *) break;;
   esac
 done
@@ -25,13 +28,17 @@ export FLAME_TEST_INT=1 FLAME_TEST_PG_URL="postgres://flame:flame-dev@127.0.0.1:
 SCR=$(mktemp -d /tmp/flamethrower-mutations.XXXXXX)
 FILE=""
 # rapid saves a failing case under testdata/rapid/; remove the ones this run created.
-before=$(git status --porcelain --untracked-files=all -- internal/control/testdata)
+TESTDATA="internal/control/testdata internal/agentprop/testdata"
+# shellcheck disable=SC2086
+before=$(git status --porcelain --untracked-files=all -- $TESTDATA)
 restore() {
   [ -n "$FILE" ] && [ -f "$SCR/orig" ] && cp "$SCR/orig" "$FILE"; FILE=""
-  git status --porcelain --untracked-files=all -- internal/control/testdata | while read -r st f; do
+  # shellcheck disable=SC2086
+  git status --porcelain --untracked-files=all -- $TESTDATA | while read -r st f; do
     [ "$st" = "??" ] && ! grep -qF -- "$f" <<<"$before" && rm -f -- "$f"
   done
-  find internal/control/testdata -type d -empty -delete 2>/dev/null
+  # shellcheck disable=SC2086
+  find $TESTDATA -type d -empty -delete 2>/dev/null
 }
 trap 'restore; rm -rf "$SCR"' EXIT
 
@@ -50,7 +57,8 @@ PY
 
 rc=0
 for name in "$@"; do
-  test_re='^TestModelControlPlane_Disruptions$'
+  test_re='^TestModelControlPlane_Disruptions$'; pkg=./internal/control/
+  agent() { test_re='^TestAgentAgainstControlPlane$'; pkg=./internal/agentprop/; }
   case $name in
   finding1)  # settleLost charges a LOST success whose output.tar could not be read (review finding 1 reverted)
     plant internal/control/service.go $'\t\tif verr != nil && !outputBad(verr) {' $'\t\tif false && verr != nil && !outputBad(verr) {' ;;
@@ -70,18 +78,38 @@ for name in "$@"; do
   no-crash-draws)  # the disruption profile never draws a crash (coverage verdict must fail)
     test_re='^TestModelControlPlane_Disruptions$'
     plant internal/control/model_disrupt_int_test.go 'rapid.IntRange(0, 1).Draw(t, "disrupt-crash") == 0' 'false' ;;
+  a2-selffence)  # the self-fence watch never fences (Fable review a2 reverted)
+    agent; plant internal/agent/node.go $'\t\tcase since <= n.cfg.SelfFence:\n' $'\t\tcase true:\n' ;;
+  selffence-wallclock)  # the self-fence watch reads the wall clock instead of the node's Clock
+    agent; plant internal/agent/node.go $'\t\tsince := n.clk.Now().Sub(n.lastAccepted)\n' $'\t\tsince := time.Since(n.lastAccepted)\n' ;;
+  drain-ignored)  # the agent never acts on the drain flamed reports (review finding 3 reverted)
+    agent; plant internal/agent/node.go $'\tif resp.Draining && !n.draining {' $'\tif false && resp.Draining && !n.draining {' ;;
+  stage-wallclock)  # the stage budget runs on the wall clock (strengthening review finding 2 reverted)
+    agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.StageBudget)' 'context.WithTimeout(ctx, g.StageBudget)' ;;
+  collect-wallclock)  # the collect budget runs on the wall clock (strengthening review finding 2 reverted)
+    agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.CollectBudget)' 'context.WithTimeout(ctx, g.CollectBudget)' ;;
   *) echo "unknown mutation $name (see --list)"; rc=2; continue;;
   esac || { echo "SURVIVED $name: could not plant (anchor missing in $TREE)"; rc=1; restore; continue; }
   [ -n "$RUN" ] && test_re=$RUN
   flags=(); [ -n "$CHECKS" ] && flags=(-rapid.checks="$CHECKS")
-  go test -count=1 -v ./internal/control/ -run "$test_re" "${flags[@]}" > "$SCR/log" 2>&1; trc=$?
+  caught=0
+  for k in $(seq 1 "$REPEAT"); do
+    go test -count=1 -v "$pkg" -run "$test_re" "${flags[@]}" > "$SCR/log" 2>&1; trc=$?
+    [ -n "${MUTATION_LOGS:-}" ] && cp "$SCR/log" "$MUTATION_LOGS/$name.$k.log"
+    if [ $trc -ne 0 ]; then
+      caught=$((caught + 1))
+      line=$(grep -E '_test\.go:[0-9]+: |panic:' "$SCR/log" | grep -v -e '\[rapid\]' -e 'what the cases reached' | head -1 | sed 's/^ *//' | cut -c1-300)
+      seed=$(grep -m1 -o -- '-rapid.seed=[0-9]*' "$SCR/log")
+      echo "  run $k/$REPEAT: caught ($test_re ${seed:-}): ${line:-$(grep -m1 -- '--- FAIL' "$SCR/log")}"
+    else
+      echo "  run $k/$REPEAT: passed"
+    fi
+  done
   restore
-  if [ $trc -ne 0 ]; then
-    line=$(grep -m1 -E 'model_[a-z_]*test.go:[0-9]+: (step [0-9]+ \(|coverage)|panic:' "$SCR/log" | sed 's/^ *//' | cut -c1-300)
-    seed=$(grep -m1 -o -- '-rapid.seed=[0-9]*' "$SCR/log")
-    echo "CAUGHT $name ($test_re ${seed:-}): ${line:-$(grep -m1 -- '--- FAIL' "$SCR/log")}"
+  if [ "$caught" -eq "$REPEAT" ]; then
+    echo "CAUGHT $name ($caught/$REPEAT runs)"
   else
-    echo "SURVIVED $name ($test_re)"; rc=1
+    echo "SURVIVED $name (caught in $caught/$REPEAT runs)"; rc=1
   fi
 done
 exit $rc

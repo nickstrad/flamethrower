@@ -10,6 +10,10 @@
 //     time past the last heartbeat its agent instance had accepted (Fable review a2);
 //   - I2: no job has two live attempts in Postgres;
 //   - no VM of a dead or exited agent instance is running;
+//   - the stage and collect budgets: a staging fetch or outcome upload held by a drawn
+//     hang ends within its budget of clock time (the agent's own timer, PLAN.md 2.4;
+//     strengthening review finding 2), and such attempts end stage_timeout and
+//     collect_timeout;
 //
 // and for the actions that make a promise:
 //   - drain (`flame node drain` = Service.Drain): the agent stops by itself, Run returns
@@ -22,7 +26,13 @@
 // and after the repair phase (faults stop, the agent is up): every job is terminal with
 // a result, no attempt is live and no VM runs, so every grant ended as Complete, a stop
 // report or Release.
-// How it probes: rapid.T.Repeat over the actions; goroutines are real, so after each
+// How it probes: three subtests, each with its group of scenario actions (each forces one
+// region: a VM carried past SelfFence, a drain, evict, supersede and restart with running
+// VMs, each crash point, each budget run out, a transfer fault) run in a drawn order
+// among random actions, then rapid.T.Repeat over the random actions; a coverage verdict
+// (coverage_test.go) fails the test if the cases together missed a required region, and
+// the gate reads its line (Fable's review of the strengthening build, finding 1).
+// Goroutines are real, so after each
 // step of the clock the test waits for quiescence by polling in real time (bounded),
 // then checks. An oracle that fails first waits again in real time without moving the
 // clock, so a slow host cannot fail it. A crash point or kill -9 makes the instance dead
@@ -30,7 +40,7 @@
 // goroutine at a crash point ends with runtime.Goexit), then a new Node starts on the
 // same state directory. Skips unless FLAME_TEST_PG_URL is set (make test-int).
 // What it does not prove: anything about Firecracker or real VMs, wall-clock call
-// timeouts (they stay real and long), the deferred minors a4 and a6 (the oracles hold
+// timeouts (CallTimeout and ClaimTimeout stay real and long), the deferred minors a4 and a6 (the oracles hold
 // the bounds today's design meets; agent_work/questions/2026-12-23-deferred-review-minors.md),
 // or more than one node.
 package agentprop_test
@@ -85,6 +95,9 @@ const (
 	reaperTick = time.Second
 	// maxBackoff is the longest backoff sleep between Complete retries (200 ms << 5).
 	maxBackoff = 6400 * time.Millisecond
+	// budget is the grant's stage and collect budget (flamed's Limits.StageBudget and
+	// CollectBudget, shortened from 120 s so a case can run one out).
+	budget = 10 * time.Second
 )
 
 var (
@@ -127,17 +140,29 @@ type world struct {
 	stallCh  chan struct{} // closed when the stall is lifted
 	trFaults map[string]int
 	vms      []*vmRec
+	hangs    []*hangRec
 	gen      int
 	inst     *instance
 	jobs     []domain.JobID
 	variant  int
 	lastReap time.Time
 	actions  int
+	forcing  bool // a scenario action is running: it does not count against maxActions
 	nodeID   domain.NodeID
 	// healthySince is when the last injected control-plane fault ended: ensureLive wants
 	// an instance that flamed has accepted since then (a session registered before a
 	// long stall may have expired without the agent knowing yet).
 	healthySince time.Time
+}
+
+// hangRec is one transfer held by a drawn hang fault until its context ends (the stage
+// or collect budget runs out, or the attempt is stopped) or its instance dies.
+type hangRec struct {
+	kind  string // hangGet (staging) or hangPut (the collect's outcome.json)
+	in    *instance
+	start time.Time
+	end   time.Time
+	alive bool
 }
 
 type vmRec struct {
@@ -158,8 +183,9 @@ type instance struct {
 	stop  context.CancelFunc
 	done  chan struct{}
 
-	armed atomic.Value // string: the crash point that kills this instance
-	dead  atomic.Bool
+	armed  atomic.Value // string: the crash point that kills this instance
+	dead   atomic.Bool
+	diedCh chan struct{} // closed when the instance dies
 
 	// Set before done is closed.
 	err      error
@@ -296,7 +322,9 @@ func (c cpWrap) Deregister(ctx context.Context, sid domain.SessionID) error {
 
 // trWrap is the real signed-URL transfer with drawn faults: failGet / failPut fail
 // before the request; losePut makes the request and then reports a failure (the retry
-// then finds the object and gets 412).
+// then finds the object and gets 412); hangGet holds a staging fetch and hangPut the
+// collect's outcome.json upload until the transfer's context ends, so only the agent's
+// stage or collect budget (or a stop) ends it.
 type trWrap struct{ in *instance }
 
 func (t trWrap) take(kind string) bool {
@@ -306,9 +334,35 @@ func (t trWrap) take(kind string) bool {
 	if w.trFaults[kind] > 0 {
 		w.trFaults[kind]--
 		w.stats.add("fault:transfer-" + kind)
+		if !strings.HasPrefix(kind, "hang") {
+			w.stats.add("fault:transfer fired")
+		}
 		return true
 	}
 	return false
+}
+
+// hang holds a transfer until ctx ends or the instance dies. It counts as idle for
+// settle, like a parked call. checkBudgets reports one that outlives its budget.
+func (t trWrap) hang(ctx context.Context, kind string) error {
+	w := t.in.w
+	w.mu.Lock()
+	rec := &hangRec{kind: kind, in: t.in, start: w.clk.Now(), alive: true}
+	w.hangs = append(w.hangs, rec)
+	w.mu.Unlock()
+	w.act.Add(1)
+	select {
+	case <-ctx.Done():
+	case <-t.in.diedCh:
+	}
+	w.mu.Lock()
+	rec.alive, rec.end = false, w.clk.Now()
+	w.mu.Unlock()
+	w.act.Add(1)
+	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) && !t.in.dead.Load() {
+		w.stats.add("budget: " + kind + " ended by the budget")
+	}
+	return fmt.Errorf("transfer held by a hang fault until its context ended: %w (%w)", errTrFault, ctx.Err())
 }
 
 func (t trWrap) Get(ctx context.Context, u agent.SignedURL, dst io.Writer, maxBytes int64) (int64, error) {
@@ -319,6 +373,9 @@ func (t trWrap) Get(ctx context.Context, u agent.SignedURL, dst io.Writer, maxBy
 	if t.take("failGet") {
 		w.act.Add(1)
 		return 0, errTrFault
+	}
+	if t.take("hangGet") {
+		return 0, t.hang(ctx, "hangGet")
 	}
 	w.inflight.Add(1)
 	w.act.Add(1)
@@ -334,6 +391,11 @@ func (t trWrap) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size in
 	if t.take("failPut") {
 		w.act.Add(1)
 		return errTrFault
+	}
+	// Live log segments are uploaded under a call deadline; only the collect's own
+	// outcome.json upload runs under the collect budget alone.
+	if strings.Contains(u.URL, "outcome.json") && t.take("hangPut") {
+		return t.hang(ctx, "hangPut")
 	}
 	w.inflight.Add(1)
 	w.act.Add(1)
@@ -407,7 +469,7 @@ func script(job vmmtest.GuestJob, _ map[string][]byte) vmmtest.Behaviour {
 // armed is not empty.
 func (w *world) start(armed string) *instance {
 	w.gen++
-	in := &instance{w: w, gen: w.gen, scope: w.clk.Scope(), done: make(chan struct{})}
+	in := &instance{w: w, gen: w.gen, scope: w.clk.Scope(), done: make(chan struct{}), diedCh: make(chan struct{})}
 	in.armed.Store(armed)
 	ctx, stop := context.WithCancel(context.Background())
 	in.stop = stop
@@ -432,6 +494,7 @@ func (w *world) start(armed string) *instance {
 	crash := func(point string) {
 		if in.armed.Load().(string) == point {
 			in.crashAt = point
+			w.stats.add("crash:" + point)
 			in.die("crash at " + point)
 			runtime.Goexit()
 		}
@@ -467,6 +530,7 @@ func (in *instance) die(why string) {
 		return
 	}
 	in.dead.Store(true)
+	close(in.diedCh)
 	for _, v := range w.vms {
 		if v.gen == in.gen && v.alive {
 			v.cancel(&vmm.KillError{Cause: vmm.KilledSelfFence})
@@ -531,6 +595,7 @@ func (w *world) advance(d time.Duration) {
 	for d > 0 {
 		step := min(d, tick)
 		d -= step
+		w.noteFenceRegion(step)
 		w.clk.Advance(step)
 		if now := w.clk.Now(); now.Sub(w.lastReap) >= reaperTick {
 			w.lastReap = now
@@ -538,6 +603,28 @@ func (w *world) advance(d time.Duration) {
 		}
 		w.settle()
 		w.checkSelfFence()
+		w.checkBudgets()
+	}
+}
+
+// noteFenceRegion counts the steps that take a running VM of the live instance past
+// SelfFence since its last accepted heartbeat: the region where only the self-fence watch
+// stands between the VM and checkSelfFence (review a2). The coverage verdict requires it.
+func (w *world) noteFenceRegion(step time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	in := w.inst
+	if in == nil || in.dead.Load() || in.finished() || !in.registered {
+		return
+	}
+	if w.clk.Now().Add(step).Sub(in.lastAccepted) <= selfFence {
+		return
+	}
+	for _, v := range w.vms {
+		if v.alive && v.gen == in.gen {
+			w.stats.add("self-fence: a running VM crossed SelfFence")
+			return
+		}
 	}
 }
 
@@ -610,6 +697,29 @@ func (w *world) checkSelfFence() {
 		w.lateBefore[id] = true
 	}
 	w.stats.add("self-fence: a VM started while fenced is given one more watch tick")
+}
+
+// checkBudgets: a held transfer of the live instance ends within its budget of clock
+// time (plus two steps, as for the self-fence watch): the agent enforces the stage and
+// collect budgets with its own timer (PLAN.md section 2.4), so a hang that the budget does
+// not end is a budget on some other clock (review finding 2).
+func (w *world) checkBudgets() {
+	late := func() []string {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		now := w.clk.Now()
+		var out []string
+		for _, h := range w.hangs {
+			if h.alive && !h.in.dead.Load() && now.Sub(h.start) > budget+2*tick {
+				out = append(out, fmt.Sprintf("%s of instance %d held %s of clock time (budget %s)", h.kind, h.in.gen, now.Sub(h.start), budget))
+			}
+		}
+		return out
+	}
+	if len(late()) == 0 || eventually(func() bool { return len(late()) == 0 }, 3*time.Second) {
+		return
+	}
+	w.rt.Fatalf("stage/collect budget (PLAN.md 2.4, review finding 2): a transfer outlived its budget: %s", strings.Join(late(), "; "))
 }
 
 func (w *world) jobViews() []control.JobView {
@@ -790,6 +900,9 @@ func (w *world) liveAttemptsOnNode() []string {
 // ---- actions ----
 
 func (w *world) budget() bool {
+	if w.forcing {
+		return true
+	}
 	w.actions++
 	return w.actions <= maxActions
 }
@@ -806,6 +919,12 @@ func (w *world) submit(rt *rapid.T) {
 	kind := rapid.SampledFrom([]string{"ok", "ok", "fail", "hang", "crash"}).Draw(rt, "job-kind")
 	// Up to 20 s of run time, so a VM can outlive the self-fence window (8 s) of a stall.
 	runMS := rapid.IntRange(1, 80).Draw(rt, "job-run-quarters") * 250
+	w.submitJob(kind, runMS, "v1")
+}
+
+// submitJob submits one job of the given kind on alpine:<tag>.
+func (w *world) submitJob(kind string, runMS int, tag string) {
+	rt := w.rt
 	w.variant++
 	cmd := fmt.Sprintf("prop v=%d run=%d", w.variant, runMS)
 	timeout := 30
@@ -817,7 +936,7 @@ func (w *world) submit(rt *rapid.T) {
 	case "crash":
 		cmd += " crash"
 	}
-	req := domain.JobRequest{Image: domain.ImageName{Name: "alpine", Tag: "v1"}, Command: []string{"/bin/sh", "-c", cmd},
+	req := domain.JobRequest{Image: domain.ImageName{Name: "alpine", Tag: tag}, Command: []string{"/bin/sh", "-c", cmd},
 		TimeoutS: timeout, MaxAttempts: 3}
 	id := domain.NewJobID()
 	// Submit is idempotent by job ID: the client repeats it past injected store faults.
@@ -875,7 +994,7 @@ func (w *world) transferFault(rt *rapid.T) {
 	if !w.budget() {
 		return
 	}
-	kind := rapid.SampledFrom([]string{"failGet", "failPut", "losePut"}).Draw(rt, "transfer-fault")
+	kind := rapid.SampledFrom([]string{"failGet", "failPut", "losePut", "hangGet", "hangPut"}).Draw(rt, "transfer-fault")
 	n := rapid.IntRange(1, 3).Draw(rt, "transfer-fault-n")
 	w.mu.Lock()
 	w.trFaults[kind] += n
@@ -1003,6 +1122,7 @@ func (w *world) supersede(rt *rapid.T) {
 	w.mu.Lock()
 	sid := in.session
 	w.mu.Unlock()
+	held := len(w.aliveVMs(func(v *vmRec) bool { return v.gen == in.gen }))
 	impostor := domain.NewSessionID()
 	_, err := w.svc.Register(w.ctx, control.RegisterInput{NodeID: w.nodeID, SessionID: impostor, Name: "prop-node",
 		Arch: domain.ArchAMD64, Capabilities: []string{domain.CapFirecracker}, FCVersion: "v1.19.0",
@@ -1024,6 +1144,9 @@ func (w *world) supersede(rt *rapid.T) {
 	}
 	if v := w.aliveVMs(func(v *vmRec) bool { return v.gen == in.gen }); len(v) > 0 {
 		rt.Fatalf("superseded: VMs still run after Run returned: %v", v)
+	}
+	if held > 0 {
+		w.stats.add("supersede:with-running-vms")
 	}
 	if rapid.Bool().Draw(rt, "evict-impostor") {
 		if err := w.svc.Evict(w.ctx, w.nodeID); err != nil {
@@ -1047,6 +1170,9 @@ func (w *world) restart(rt *rapid.T) {
 	}
 	w.liftStall()
 	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before restart")
+	if len(w.aliveVMs(func(v *vmRec) bool { return v.gen == in.gen })) > 0 {
+		w.stats.add("restart:with-running-vms")
+	}
 	in.die("kill -9")
 	w.waitGone(in)
 	w.stats.add("restart")
@@ -1064,7 +1190,10 @@ func (w *world) crashRegister(rt *rapid.T) {
 	if !w.budget() {
 		return
 	}
-	point := rapid.SampledFrom([]string{"agent.after_register", "agent.after_session_file"}).Draw(rt, "register-crash")
+	w.crashRegisterAt(rt, rapid.SampledFrom([]string{"agent.after_register", "agent.after_session_file"}).Draw(rt, "register-crash"))
+}
+
+func (w *world) crashRegisterAt(rt *rapid.T, point string) {
 	w.liftStall()
 	if in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before crash at register"); in != nil {
 		in.die("kill -9")
@@ -1077,7 +1206,6 @@ func (w *world) crashRegister(rt *rapid.T) {
 	if in.crashAt != point {
 		rt.Fatalf("crash at %s: the instance ended otherwise (returned=%v err=%v)", point, in.returned, in.err)
 	}
-	w.stats.add("crash:" + point)
 	bound := tick
 	if point == "agent.after_register" {
 		bound = sessionTTL + reaperTick + hbEvery + 2*tick
@@ -1132,6 +1260,9 @@ func (w *world) repair() {
 		}
 		w.stats.add("job:" + string(v.Row.State))
 		for _, a := range v.Attempts {
+			if a.Reason != "" {
+				w.stats.add("attempt reason " + a.Reason)
+			}
 			if live(a.State) {
 				w.rt.Fatalf("repair: attempt %s of terminal job %s is still %s", a.AttemptID, v.Row.JobID, a.State)
 			}
@@ -1143,47 +1274,256 @@ func (w *world) repair() {
 	w.check()
 }
 
+// ---- scenario actions ----
+//
+// Each runs whatever it takes to reach one region the coverage verdict requires, without
+// counting against maxActions, so the default budget reaches every region in every run
+// rather than about half the time (Fable's review of the strengthening build, finding 1).
+
+// force runs one scenario action outside the action cap.
+func (w *world) force(f func()) {
+	w.forcing = true
+	defer func() { w.forcing = false }()
+	f()
+}
+
+// prepVM ends every fault, makes sure the agent is registered and holds a running VM: a
+// hang job, staged and started, which runs until its 25 s run budget or a kill.
+func (w *world) prepVM(why string) {
+	w.quiet()
+	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, why)
+	mine := func(v *vmRec) bool { return v.gen == in.gen }
+	if len(w.aliveVMs(mine)) == 0 {
+		w.submitJob("hang", 0, "v1")
+	}
+	start := w.clk.Now()
+	for len(w.aliveVMs(mine)) == 0 {
+		if w.clk.Now().Sub(start) > 30*time.Second || in.finished() {
+			w.rt.Fatalf("%s: no VM started within %s of clock time with the control plane healthy", why, w.clk.Now().Sub(start))
+		}
+		w.advance(tick)
+	}
+}
+
+// fenceScenario: a VM runs, then the control plane hangs every call until well past
+// SelfFence since the last accepted heartbeat. The watch must kill the VM (review a2);
+// checkSelfFence reports it if it does not.
+func (w *world) fenceScenario() {
+	w.prepVM("fence scenario")
+	in := w.current()
+	w.mu.Lock()
+	if w.stall == stallNone {
+		w.stallCh = make(chan struct{})
+	}
+	w.stall = stallHang
+	w.mu.Unlock()
+	w.stats.add("stall:hang")
+	w.stats.add("stall:past-self-fence")
+	for {
+		w.mu.Lock()
+		since := w.clk.Now().Sub(in.lastAccepted)
+		w.mu.Unlock()
+		if since > selfFence+6*tick || in.finished() {
+			break
+		}
+		w.advance(tick)
+	}
+	w.liftStall()
+	w.settle()
+}
+
+// crashRunAt arms an attempt crash point and runs a short job until an attempt reaches
+// it and the instance dies there.
+func (w *world) crashRunAt(point string) {
+	w.quiet()
+	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before a crash at "+point)
+	in.armed.Store(point)
+	w.stats.add("arm:" + point)
+	w.submitJob("ok", 250, "v1")
+	start := w.clk.Now()
+	for !in.dead.Load() {
+		// A hang job left from earlier can hold the node's capacity until its run budget.
+		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
+			w.rt.Fatalf("crash at %s: no attempt reached it within %s of clock time (finished=%v err=%v)",
+				point, w.clk.Now().Sub(start), in.finished(), in.err)
+		}
+		w.advance(tick)
+	}
+	w.waitGone(in)
+	if in.crashAt != point {
+		w.rt.Fatalf("crash at %s: the instance died otherwise (%q)", point, in.crashAt)
+	}
+}
+
+// budgetScenario holds the next staging fetch (hangGet, on an image the cache has never
+// fetched) or the next outcome.json upload (hangPut) until the agent's budget ends it,
+// then checks the transfer ended at the budget, by the budget (checkBudgets watches
+// every step on the way).
+func (w *world) budgetScenario(kind string) {
+	w.quiet()
+	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before a "+kind)
+	tag := "v1"
+	if kind == "hangGet" {
+		w.variant++
+		tag = fmt.Sprintf("s%d", w.variant)
+		putImage(w.rt, w.ctx, w.svc, w.mem, tag)
+	}
+	w.mu.Lock()
+	w.trFaults[kind] = 1
+	n := len(w.hangs)
+	w.mu.Unlock()
+	w.submitJob("ok", 250, tag)
+	held := func() *hangRec {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		if len(w.hangs) > n {
+			return w.hangs[n]
+		}
+		return nil
+	}
+	start := w.clk.Now()
+	for h := held(); h == nil || h.alive; h = held() {
+		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
+			w.rt.Fatalf("%s: the held transfer had not ended %s of clock time in (taken=%v, finished=%v)",
+				kind, w.clk.Now().Sub(start), h != nil, in.finished())
+		}
+		w.advance(tick)
+	}
+	h := held()
+	if h.in == in && !in.dead.Load() {
+		if took := h.end.Sub(h.start); took > budget+2*tick {
+			w.rt.Fatalf("%s: held %s of clock time, past the %s budget", kind, took, budget)
+		}
+	}
+}
+
+// transferScenario makes the next upload fail before its request and runs a job until
+// the fault has fired.
+func (w *world) transferScenario() {
+	w.quiet()
+	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before a transfer fault")
+	w.mu.Lock()
+	w.trFaults["failPut"] = 1
+	w.mu.Unlock()
+	w.submitJob("ok", 250, "v1")
+	start := w.clk.Now()
+	for {
+		w.mu.Lock()
+		left := w.trFaults["failPut"]
+		w.mu.Unlock()
+		if left == 0 {
+			return
+		}
+		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
+			w.rt.Fatalf("transfer fault: no upload within %s of clock time", w.clk.Now().Sub(start))
+		}
+		w.advance(tick)
+	}
+}
+
+// scenarios maps each scenario action to what it runs.
+func (w *world) scenarios(rt *rapid.T) map[string]func() {
+	return map[string]func(){
+		"fence":                       w.fenceScenario,
+		"drain":                       func() { w.prepVM("before drain"); w.drain(rt) },
+		"evict":                       func() { w.prepVM("before evict"); w.evict(rt) },
+		"supersede":                   func() { w.prepVM("before supersede"); w.supersede(rt) },
+		"restart":                     func() { w.prepVM("before restart"); w.restart(rt) },
+		"crash:agent.before_upload":   func() { w.crashRunAt("agent.before_upload") },
+		"crash:agent.before_outcome":  func() { w.crashRunAt("agent.before_outcome") },
+		"crash:agent.before_complete": func() { w.crashRunAt("agent.before_complete") },
+		"crash:agent.after_register": func() {
+			w.crashRegisterAt(rt, "agent.after_register")
+		},
+		"crash:agent.after_session_file": func() {
+			w.crashRegisterAt(rt, "agent.after_session_file")
+		},
+		"stage-timeout":   func() { w.budgetScenario("hangGet") },
+		"collect-timeout": func() { w.budgetScenario("hangPut") },
+		"transfer":        w.transferScenario,
+	}
+}
+
+// groups splits the scenario actions over the property's subtests, so each case runs a
+// few of them and each run reaches all of them. The fence scenario is in every group: it
+// is the one region the random actions reach least.
+var groups = []struct {
+	name      string
+	scenarios []string
+}{
+	{"drain", []string{"fence", "drain", "crash:agent.before_upload", "stage-timeout", "crash:agent.after_register"}},
+	{"evict", []string{"fence", "evict", "crash:agent.before_outcome", "collect-timeout", "crash:agent.after_session_file"}},
+	{"supersede", []string{"fence", "supersede", "restart", "crash:agent.before_complete", "transfer"}},
+}
+
 // ---- the property ----
 
 // TestAgentAgainstControlPlane pins PLAN.md section 2.4 (self-fence, drain, fencing,
-// takeover, the session file) and I2 for the agent.
+// takeover, the session file, the stage and collect budgets) and I2 for the agent. Each
+// subtest's cases run its group's scenario actions in a drawn order, each after up to two
+// random actions, then random actions up to maxActions, then the repair phase. The
+// coverage verdict over all subtests is printed for the gate.
 func TestAgentAgainstControlPlane(t *testing.T) {
 	pgURL := pgstoretest.URL(t)
-	budget := newCaseBudget(6)
 	st := &stats{m: map[string]int{}}
 	defer func() { t.Logf("what the cases reached:\n%s", st) }()
-	budget.check(t, func(rt *rapid.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		w := newWorld(rt, ctx, pgURL, st)
-		defer w.shutdown()
-		w.start("")
-		w.nodeID = w.ensureLive(tick, "first start").node.NodeID()
-		actions := map[string]func(*rapid.T){
-			"":          func(*rapid.T) { w.check() },
-			"submit-0":  w.submit,
-			"submit-1":  w.submit,
-			"submit-2":  w.submit,
-			"advance-0": w.advanceAction,
-			"advance-1": w.advanceAction,
-			"stall-0":   w.stallAction,
-			"stall-1":   w.stallAction,
-			"transfer":  w.transferFault,
-			"store":     w.storeFault,
-			"drain":     w.drain,
-			"evict":     w.evict,
-			"supersede": w.supersede,
-			"restart":   w.restart,
-			"crash-reg": w.crashRegister,
-			"crash-run": w.crashRun,
+	required := agentCoverage(t)
+	for _, g := range groups {
+		t.Run(g.name, func(t *testing.T) {
+			budget := newCaseBudget(2)
+			budget.check(t, func(rt *rapid.T) { agentCase(rt, pgURL, st, g.scenarios) })
+		})
+	}
+	agentCoverageVerdict(t, st, required)
+}
+
+func agentCase(rt *rapid.T, pgURL string, st *stats, forced []string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	w := newWorld(rt, ctx, pgURL, st)
+	defer w.shutdown()
+	w.start("")
+	w.nodeID = w.ensureLive(tick, "first start").node.NodeID()
+	actions := map[string]func(*rapid.T){
+		"":          func(*rapid.T) { w.check() },
+		"submit-0":  w.submit,
+		"submit-1":  w.submit,
+		"submit-2":  w.submit,
+		"advance-0": w.advanceAction,
+		"advance-1": w.advanceAction,
+		"stall-0":   w.stallAction,
+		"stall-1":   w.stallAction,
+		"transfer":  w.transferFault,
+		"store":     w.storeFault,
+		"drain":     w.drain,
+		"evict":     w.evict,
+		"supersede": w.supersede,
+		"restart":   w.restart,
+		"crash-reg": w.crashRegister,
+		"crash-run": w.crashRun,
+	}
+	keys := make([]string, 0, len(actions))
+	for k := range actions {
+		if k != "" {
+			keys = append(keys, k)
 		}
-		for range rapid.IntRange(1, 3).Draw(rt, "initial-jobs") {
-			w.actions--
-			w.submit(rt)
+	}
+	sort.Strings(keys)
+	for range rapid.IntRange(1, 3).Draw(rt, "initial-jobs") {
+		w.force(func() { w.submit(rt) })
+	}
+	scen := w.scenarios(rt)
+	for _, name := range rapid.Permutation(forced).Draw(rt, "scenario-order") {
+		for range rapid.IntRange(0, 2).Draw(rt, "random-before-scenario") {
+			actions[rapid.SampledFrom(keys).Draw(rt, "action")](rt)
+			w.check()
 		}
-		rt.Repeat(actions)
-		w.repair()
-	})
+		w.force(scen[name])
+		w.stats.add("scenario:" + name)
+		w.check()
+	}
+	rt.Repeat(actions)
+	w.repair()
 }
 
 func newWorld(rt *rapid.T, ctx context.Context, pgURL string, st *stats) *world {
@@ -1196,6 +1536,7 @@ func newWorld(rt *rapid.T, ctx context.Context, pgURL string, st *stats) *world 
 	clk := agenttest.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	cfg := control.DefaultConfig()
 	cfg.Heartbeat, cfg.Limits.SessionTTL, cfg.DrainGrace = hbEvery, sessionTTL, drainGrace
+	cfg.Limits.StageBudget, cfg.Limits.CollectBudget = budget, budget
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if os.Getenv("FLAME_AGENTPROP_LOG") != "" {
 		log = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -1204,19 +1545,7 @@ func newWorld(rt *rapid.T, ctx context.Context, pgURL string, st *stats) *world 
 	if err := svc.Start(ctx); err != nil {
 		rt.Fatalf("Start: %v", err)
 	}
-	// alpine:v1 for amd64: a kernel and a rootfs blob the agent fetches and verifies.
-	m := domain.Manifest{Version: 1, Name: "alpine", Tag: "v1", InitContract: 1, Archs: map[string]domain.ArchImage{}}
-	put := func(body string) domain.Digest {
-		d := domain.DigestOf([]byte(body))
-		if err := mem.Put(ctx, domain.BlobKey(d).String(), []byte(body)); err != nil {
-			rt.Fatalf("put blob: %v", err)
-		}
-		return d
-	}
-	m.Archs[domain.ArchAMD64] = domain.ArchImage{Kernel: put("kernel-agentprop"), Rootfs: put("rootfs-agentprop"), BootArgs: "console=ttyS0"}
-	if _, err := svc.PutTag(ctx, m, nil); err != nil {
-		rt.Fatalf("PutTag: %v", err)
-	}
+	putImage(rt, ctx, svc, mem, "v1")
 	api := httptest.NewServer(httpapi.NewServer(svc, httpapi.ServerConfig{Now: clk.Now}, log))
 	rt.Cleanup(api.Close)
 	dir, err := os.MkdirTemp("", "flamethrower-agentprop-")
@@ -1227,6 +1556,23 @@ func newWorld(rt *rapid.T, ctx context.Context, pgURL string, st *stats) *world 
 	w := &world{rt: rt, ctx: ctx, clk: clk, pg: pg, mem: mem, fault: fault, svc: svc, client: httpapi.NewClient(api.URL, ""),
 		xfer: httpapi.NewTransfer(), stateDir: dir, log: log, stats: st, trFaults: map[string]int{}, lastReap: clk.Now()}
 	return w
+}
+
+// putImage tags alpine:<tag> for amd64 with a kernel and a rootfs blob of its own, so the
+// agent's first grant on it fetches both (a cached blob is never fetched again).
+func putImage(rt *rapid.T, ctx context.Context, svc *control.Service, mem *objstore.Memory, tag string) {
+	m := domain.Manifest{Version: 1, Name: "alpine", Tag: tag, InitContract: 1, Archs: map[string]domain.ArchImage{}}
+	put := func(body string) domain.Digest {
+		d := domain.DigestOf([]byte(body))
+		if err := mem.Put(ctx, domain.BlobKey(d).String(), []byte(body)); err != nil {
+			rt.Fatalf("put blob: %v", err)
+		}
+		return d
+	}
+	m.Archs[domain.ArchAMD64] = domain.ArchImage{Kernel: put("kernel-agentprop-" + tag), Rootfs: put("rootfs-agentprop-" + tag), BootArgs: "console=ttyS0"}
+	if _, err := svc.PutTag(ctx, m, nil); err != nil {
+		rt.Fatalf("PutTag: %v", err)
+	}
 }
 
 // shutdown kills the last instance (kill -9) and waits for it to let go.
