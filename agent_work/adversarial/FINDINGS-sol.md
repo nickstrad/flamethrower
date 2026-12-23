@@ -71,7 +71,7 @@ Sol/Codex · 2026-12-23. **Tested product:** landed main
 ### Case verdicts and reproduction
 
 From this clone root, use the owned Compose/build setup in README, then
-`bash agent_work/adversarial/sol/run.sh CASE 731`. Every named case ran; no requested
+`SOL237_RACE=1 bash agent_work/adversarial/sol/run.sh CASE 731`. Every named case ran; no requested
 x86 variant is unrun. The helper compiles automatically. `s2-store` restarts only
 Compose project `flamethrower-adv-sol`, created by this campaign on 35432/38333.
 Do not share that private endpoint while running the case.
@@ -124,13 +124,16 @@ a nonzero rebuild exit and whether serving a partial projection is allowed.
 Initial invalid proxy/read-limit/backlog trials and the first independent review's
 fixture FAIL are preserved. The first replay's affected PASS assertions were withdrawn,
 then strengthened and rerun; only the repaired evidence above supports final verdicts.
-The independent confirmation is recorded separately at closeout.
+Fresh independent Sonnet confirmation returned NITS: all blocking gaps and smaller
+repairs confirmed, no remaining false oracle or material overclaim. Verbatim verdict:
+review-confirmation.md. Launch/revision metadata nits are clarified in versions.json.
 L237-1 is filed in agent_work/questions/2026-12-23-sol237-corrupt-rebuild-policy.md. No product defect was
 inferred from an invalid trial. No product repairs, Pis, power actions, reboots, host
 disk filling, shared-service restarts or deterministic simulation testing. Tests use
 real PG/S3/HTTP/files/processes; injected clocks inspect SQL time predicates only.
 
-All rapid overlays ran 10 checks (each lease boundary separately) under -race. The
+All Go overlays ran under -race; rapid families ran 10 checks (each lease boundary
+separately). Fixed cache/rebuild checks ran once per case. The
 backlog's bound is conservative (all possible dispatch budgets); 90-second per-job waits
 also bound the harness. This is finite case coverage, not a universal proof of liveness.
 Service digests and SHA conventions are in versions.json.
@@ -142,7 +145,10 @@ skips, none unexpected; it does not turn that earlier gate log into a full PASS.
 Mutation checks use scratch Go overlays only: pagination removal, allowing pinned
 entries to be evicted, and removing the cache reservation cap each trigger their
 intended assertion. See mutation-pages.log and mutation-cache-*.log. Product files
-remain unchanged.
+remain unchanged. Both cache mutants fail at the first pressure check; the later
+eviction leg was not separately mutated. Provenance is in mutation-provenance.json.
+The old charges_stable=0 field describes only the outage; exact post-recovery counts
+are the decisive once-only charging oracle.
 
 ### Proposed elevation (Nick decides)
 
@@ -151,3 +157,6 @@ remain unchanged.
 - Shared harness: retain real page crossing with an independent rebuild inventory and valid stale outcomes; avoid vacuous old-Complete refusals.
 - Make target: retain owned-store restart, total call deadline, cache reservation/eviction pressure and truncated HTTP fill; avoid shared restarts.
 - Planner: settle L237-1 before making corruption recovery exit status a CI oracle.
+
+Closeout: cleanup removed 32 recorded runtime directories, 25 empty owned cgroups and
+the private services/volumes, with unrelated named runs accounted for. See cleanup.json.

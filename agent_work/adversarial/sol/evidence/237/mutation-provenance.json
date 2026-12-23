@@ -1,0 +1,20 @@
+{
+  "pages": {
+    "fixture_sha": "69ae8e7fbddf13d8ff60d619a92e51345139a732",
+    "assertion": "independent expected 2 specs rejects first-page-only rebuild",
+    "scope": "Before stale-Complete repair; pagination assertion unchanged."
+  },
+  "cache-pin": {
+    "fixture_sha": "c9d5b5b3c66a62f4108719d56d28e3d23a1c0bb4",
+    "fixture_sha256": "8b0d0b2ee5cc21fe2b7b3431632090e8ed729539fec9e331c2a738f9658293ac",
+    "assertion": "first over-cap pressure acquisition must time out"
+  },
+  "cache-cap": {
+    "fixture_sha": "c9d5b5b3c66a62f4108719d56d28e3d23a1c0bb4",
+    "fixture_sha256": "8b0d0b2ee5cc21fe2b7b3431632090e8ed729539fec9e331c2a738f9658293ac",
+    "assertion": "first over-cap pressure acquisition must time out"
+  },
+  "product_sha": "2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d",
+  "cache_mutation_driver_committed_at": "cf1214ff4d508b9123c22934fe6ce8e5c401ced7",
+  "limitation": "Both cache mutants fail at first pressure check; later eviction leg was not separately mutated."
+}

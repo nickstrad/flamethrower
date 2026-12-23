@@ -5,4 +5,4 @@ History is in `worklog/` and git, not here.
 
 | Seat | Item | Branch / worktree | Started (UTC) |
 |---|---|---|---|
-| Sol | reassigned 2/3/7 resiliency cases | sol/adversarial / flamethrower-adv-sol | 2026-12-23 |
+| — | nothing in flight | | |

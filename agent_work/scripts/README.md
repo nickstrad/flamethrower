@@ -61,3 +61,5 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `../adversarial/sol/trim237.py LOG...` — trims display padding only from explicitly named completed logs under evidence/237; never use on live logs. Last run: Sol, 2026-12-23, completed trial/replay audit padding normalized for git diff --check; semantic evidence unchanged.
 
 - `../adversarial/sol/verify-submit237.py` — post-case check invoked by run.sh s2-submit: re-read winner tar, independently pack the original expected tree and compare payload/result digests. Last run: Sol, 2026-12-23, all three digests d4b260eb…1065 match (2048 bytes).
+
+- `../adversarial/sol/cleanup237.py` — checks recorded PIDs departed and cgroups empty, verifies private container IDs/labels, removes owned fixtures/services/volumes and audits unrelated runs. Last run: Sol, 2026-12-23, 32 directories and 25 empty cgroups cleaned; unrelated named runs accounted for.

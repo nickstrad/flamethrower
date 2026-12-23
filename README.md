@@ -84,8 +84,8 @@ Sol's reassigned slice 2/3/7 resiliency cases live in
 `agent_work/adversarial/sol/`. After starting the owned campaign Compose project
 (`FLAME_PG_PORT=35432 FLAME_S3_PORT=38333 docker compose -p flamethrower-adv-sol up -d --wait`)
 and building with `GOMAXPROCS=2 GOFLAGS=-p=2 make -s build images`, run
-`bash agent_work/adversarial/sol/run.sh <case-id> 731` or
-`bash agent_work/adversarial/sol/run237-all.sh 731`. The cases are `s3-repair`,
+`SOL237_RACE=1 bash agent_work/adversarial/sol/run.sh <case-id> 731` or
+`SOL237_RACE=1 bash agent_work/adversarial/sol/run237-all.sh 731`. The cases are `s3-repair`,
 `s3-expiry`, `s7-gc`, `s7-pages`, `s2-decide`, `s2-store`, `s2-submit`,
 `s3-backlog`, and `s7-damage`; storage restart touches only that owned Compose
 project. Coverage and administrative recovery leads are in
@@ -96,3 +96,7 @@ Supplemental integration against those owned services runs with
 restart is deliberately excluded and reported pending. Scratch overlay mutation checks
 are `bash agent_work/adversarial/sol/mutate237.sh pages`, `cache-pin`, or `cache-cap`;
 case setup supplies the PG/S3 environment for the pages variant via run.sh.
+
+After evidence is recorded, `python3 agent_work/adversarial/sol/cleanup237.py` removes
+only the recorded quiescent fixtures and the private container IDs in versions.json.
+Use the versions receipt from the matching owned run.

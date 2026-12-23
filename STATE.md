@@ -100,33 +100,35 @@ No work is in flight. Private fixture services/volumes and recorded runtime dire
 - If a bucket demo fails with HTTP 500 "no writable volumes", the development store is
   full: `scripts/clean-demo-store.sh` (no demo running) empties the demo bucket.
 
-## Sol reassigned slices 2/3/7 checkpoint
+## Sol reassigned slices 2/3/7 — complete
 
-Goal/spec: run the nine cases in /root/runs/flamethrower-2026-12-22/adv-plan.md against
+Goal/spec: the nine cases in /root/runs/flamethrower-2026-12-22/adv-plan.md against
 landed product `2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d`, without product edits.
 
-Status: all nine reached; repaired evidence is 8 PASS / 1 LEAD / no verified product
-breaks. Owned integration passed; fresh independent confirmation remains.
+Status: 9 reached; 8 PASS / 1 LEAD / 0 VERIFIED BREAK / 0 NOT REACHED. Final findings:
+agent_work/adversarial/FINDINGS-sol.md (reassigned lane section).
 
-Done: main merged at 97f000c; fixtures strengthened after Sonnet's initial fixture
-FAIL at 5a10fbf; repaired ordered replay passed with all Go overlays under -race,
-10 rapid checks each (lease boundaries separately). Real same-job ADMITTING supplement
-at d416533 passed (including independent fixture/tar/result digest equality). Effective per-case revisions: agent_work/adversarial/sol/evidence/237/replay.tsv.
-Single-revision replay: ordered-replay.tsv beside it. Initial review and invalid trials
-are preserved separately and do not support final PASS claims. No product source diff.
+Done: main merged at 97f000c; strengthened ordered replay at 5a10fbf, all Go overlays
+under -race and rapid families at 10 checks each (lease boundaries separately).
+Final same-job ADMITTING/independent fixture-hash s2-submit rerun at d416533 passed.
+Effective test revisions: evidence/237/replay.tsv under agent_work/adversarial/sol/;
+ordered-replay.tsv preserves the single-revision run. No product source diff.
 
-Validation: validate237.sh passed using only owned Compose project flamethrower-adv-sol,
-ports 35432/38333. Its output is evidence/237/owned-validation.log and owned-integration.log.
-The standard gate's log remains explicitly PENDING(test-int), avoiding its shared restart.
+Validation: owned test-int PASS, 8 allowlisted skips and none unexpected. Scoped standard
+gate remains explicitly PENDING(test-int), avoiding its shared restart target. First
+Sonnet fixture FAIL was repaired; fresh confirmation returned NITS, with all blocking
+gaps and smaller repairs confirmed and no material overclaim. Launch/revision metadata
+nits are clarified. Later cache eviction has no separate mutation claim.
 
-Next: fresh cross-family confirmation; clean owned fixtures and
-review worktrees; write adv-report-sol-237.md, push sol/adversarial and write advsol237.done.
-No merge to main is authorized or planned.
+Cleanup: owned processes departed; 32 recorded runtime directories, 25 empty owned
+cgroups and the private Compose services/volumes removed. Unrelated named runs
+accounted for; review/build helper worktrees removed. No background work is in flight.
 
-Open: planner owns L237-1 (rebuild administrative policy on corrupt documents); no product
-break is alleged. Original lane SOL-1/L5-1 are separate and were not rerun here.
+Open: planner owns L237-1 (administrative rebuild policy on corrupt durable records),
+filed in agent_work/questions/2026-12-23-sol237-corrupt-rebuild-policy.md. No product
+break is alleged. Original lane SOL-1/L5-1 remain separate and were not rerun here.
 
-Resume: this clone, branch sol/adversarial. Process identity/exit receipts are under
-/root/runs/flamethrower-2026-12-22/. Per-case reproduction is run.sh CASE 731 after README's
-owned Compose/build setup. Inspect logs/exit receipts before relaunching; do not interrupt
-shared services or select signal targets by pattern.
+Handoff: /root/runs/flamethrower-2026-12-22/adv-report-sol-237.md; completion marker
+advsol237.done beside it. Branch sol/adversarial, this clone. No main merge. Resume only
+for triage/reproduction: README owned Compose/build setup, then SOL237_RACE=1 run.sh CASE
+731 from the seat directory path. No automated follow-up is queued.

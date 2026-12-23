@@ -1,0 +1,15 @@
+ Container flamethrower-adv-sol-postgres-1 Stopping
+ Container flamethrower-adv-sol-seaweedfs-1 Stopping
+ Container flamethrower-adv-sol-postgres-1 Stopped
+ Container flamethrower-adv-sol-postgres-1 Removing
+ Container flamethrower-adv-sol-postgres-1 Removed
+ Container flamethrower-adv-sol-seaweedfs-1 Stopped
+ Container flamethrower-adv-sol-seaweedfs-1 Removing
+ Container flamethrower-adv-sol-seaweedfs-1 Removed
+ Volume flamethrower-adv-sol_pg-data Removing
+ Volume flamethrower-adv-sol_seaweedfs-data Removing
+ Network flamethrower-adv-sol_default Removing
+ Network flamethrower-adv-sol_default Removed
+ Volume flamethrower-adv-sol_seaweedfs-data Removed
+ Volume flamethrower-adv-sol_pg-data Removed
+Cleanup PASS: 32 recorded directories; 25 empty owned cgroups; private services/volumes removed; unrelated named runs accounted for

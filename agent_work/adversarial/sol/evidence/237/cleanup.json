@@ -1,0 +1,299 @@
+{
+  "owned_fixture_inventory": [
+    {
+      "directory": "/tmp/flamethrower-sol-backlog237-87uw8fr1",
+      "prefix": "sol_4fe69c209fce",
+      "recorded_pids_departed": [
+        777695,
+        777825
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-backlog237-i0udy6i6",
+      "prefix": "sol_d888ac2eb4be",
+      "recorded_pids_departed": [
+        724074
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-backlog237-n2eep8vw",
+      "prefix": "sol_69ad01277884",
+      "recorded_pids_departed": [
+        723012
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-backlog237-y0zfqtvg",
+      "prefix": "sol_1727310cce68",
+      "recorded_pids_departed": [
+        755464,
+        755588
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-backlog237-y3nnjmys",
+      "prefix": "sol_d505c7d6d45a",
+      "recorded_pids_departed": [
+        741760,
+        741963
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-outcome-1dgfnbha",
+      "prefix": "sol_86f71a59d2fa",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-outcome-7mmc79ru",
+      "prefix": "sol_c61c68f88bca",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-outcome-k4i8uusu",
+      "prefix": "sol_9c2219700618",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-output-141teven",
+      "prefix": "sol_f131967cd055",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-output-52hzkar_",
+      "prefix": "sol_53c0f7d22184",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-output-6q3toylt",
+      "prefix": "sol_f84778324f08",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-result-_ed5dody",
+      "prefix": "sol_ccb2c426c8ef",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-result-kiwxag3m",
+      "prefix": "sol_4f872b1d6f87",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-result-spn4ft32",
+      "prefix": "sol_2efaee63a77f",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-source237-787us8_i",
+      "prefix": "sol_2882ef369d50",
+      "recorded_pids_departed": [
+        778355,
+        778321
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-source237-_3rsu3cx",
+      "prefix": "sol_06911a6f503c",
+      "recorded_pids_departed": [
+        756141,
+        756086
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-source237-lga5sld7",
+      "prefix": "sol_8d82524c4c92",
+      "recorded_pids_departed": [
+        725427,
+        725375
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-spec-_bk46956",
+      "prefix": "sol_13d58348f6a7",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-spec-pl4knuky",
+      "prefix": "sol_f52928f0bb22",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-damage-spec-zu5l90uc",
+      "prefix": "sol_a355c934e575",
+      "recorded_pids_departed": []
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-gc237-5_fewpqm",
+      "prefix": "sol_50c715669284",
+      "recorded_pids_departed": [
+        715411,
+        715257
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-gc237-i8jgkjka",
+      "prefix": "sol_7dbe4047bebc",
+      "recorded_pids_departed": [
+        716710,
+        717774,
+        716976
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-gc237-owt0ssi5",
+      "prefix": "sol_4290aad21d45",
+      "recorded_pids_departed": [
+        771760,
+        773056,
+        772146
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-gc237-umbe9o_o",
+      "prefix": "sol_32524de9d794",
+      "recorded_pids_departed": [
+        750337,
+        751558,
+        750704
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-repair237-9e4mtmy5",
+      "prefix": "sol_6fb5a350013e",
+      "recorded_pids_departed": [
+        701805,
+        701656,
+        702868
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-repair237-9s61cfp0",
+      "prefix": "sol_4cc0fdbfa7e1",
+      "recorded_pids_departed": [
+        746325,
+        749217,
+        748793,
+        747274
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-repair237-e4xxc_j8",
+      "prefix": "sol_b385f07085c2",
+      "recorded_pids_departed": [
+        710932,
+        713317,
+        712946,
+        711913
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-repair237-ggz8wth4",
+      "prefix": "sol_1c11c854a107",
+      "recorded_pids_departed": [
+        767392,
+        769839,
+        769556,
+        768367
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-submit237-2wx404c7",
+      "prefix": "sol_83a186adb02d",
+      "recorded_pids_departed": [
+        800655,
+        800500
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-submit237-3tt4uiff",
+      "prefix": "sol_ac6e44250bba",
+      "recorded_pids_departed": [
+        755186,
+        755066
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-submit237-95qommes",
+      "prefix": "sol_7a9dd9560d30",
+      "recorded_pids_departed": [
+        722077,
+        721957
+      ]
+    },
+    {
+      "directory": "/tmp/flamethrower-sol-submit237-ue2wufmi",
+      "prefix": "sol_a2011a38c27d",
+      "recorded_pids_departed": [
+        777418,
+        777303
+      ]
+    }
+  ],
+  "container_inventory": [
+    {
+      "service": "postgres",
+      "container": "de68bf7189587a63871240f4a7ae2271f32462cc2838582ed533a85b3f9bc6c4",
+      "pid_before_cleanup": 693067
+    },
+    {
+      "service": "seaweedfs",
+      "container": "1595eb31c7ff0fceef6090bd67df24c9c9081bc0a72413cd0c5ba81820e3f7e0",
+      "pid_before_cleanup": 775572
+    }
+  ],
+  "owned_processes_departed": true,
+  "owned_cgroups_empty": true,
+  "owned_cgroup_count": 25,
+  "unrelated_before": {
+    "at_ns": 1798015363950598740,
+    "active": [],
+    "completed": {
+      "opus": {
+        "exit": "0",
+        "mtime_ns": 1798005283203363675,
+        "done": "DONE"
+      },
+      "piaccess2": {
+        "exit": "0",
+        "mtime_ns": 1798002174303718074,
+        "done": "DONE"
+      },
+      "labtools": {
+        "exit": "0",
+        "mtime_ns": 1797989658134751410,
+        "done": "DONE"
+      },
+      "advastra": {
+        "exit": "0",
+        "mtime_ns": 1798008452021970289,
+        "done": "DONE"
+      }
+    }
+  },
+  "unrelated_after": {
+    "at_ns": 1798015375659015172,
+    "active": [],
+    "completed": {
+      "opus": {
+        "exit": "0",
+        "mtime_ns": 1798005283203363675,
+        "done": "DONE"
+      },
+      "piaccess2": {
+        "exit": "0",
+        "mtime_ns": 1798002174303718074,
+        "done": "DONE"
+      },
+      "labtools": {
+        "exit": "0",
+        "mtime_ns": 1797989658134751410,
+        "done": "DONE"
+      },
+      "advastra": {
+        "exit": "0",
+        "mtime_ns": 1798008452021970289,
+        "done": "DONE"
+      }
+    }
+  }
+}

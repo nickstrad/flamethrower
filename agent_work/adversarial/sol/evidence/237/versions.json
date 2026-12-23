@@ -1,6 +1,6 @@
 {
   "product_sha": "2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d",
-  "fixture_sha": "6f5306e8f8a02f910960ee2e74b5fb9bd777f964",
+  "fixture_sha": "d416533f5d4e436f706ec908766607e709aa8a62",
   "go": "go version go1.26.8 linux/amd64",
   "scope": "x86_64, owned PG/S3 only; no product source edits",
   "postgres": {
@@ -14,5 +14,12 @@
     "image": "chrislusf/seaweedfs:4.48",
     "image_digest": "sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d",
     "project": "flamethrower-adv-sol"
-  }
+  },
+  "initial_fixture_sha": "6f5306e8f8a02f910960ee2e74b5fb9bd777f964",
+  "ordered_replay_fixture_sha": "5a10fbf555f1e8769a88a76088867c23dc22e812",
+  "race_launch_commands": [
+    "SOL237_RACE=1 bash agent_work/adversarial/sol/run237-all.sh 731",
+    "SOL237_RACE=1 bash agent_work/adversarial/sol/run.sh s2-submit 731"
+  ],
+  "race_provenance": "Actual coordinator launch commands; test logs did not echo the environment flag."
 }
