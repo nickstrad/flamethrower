@@ -35,8 +35,10 @@ EXPECT=$W/expect; : > "$EXPECT"
 # submit NAME EXPECT_STATE ARGS... → $JID (sent once, never repeated)
 submit() {
   local name=$1 st=$2; shift 2
-  JID=$($FLAME job submit "$@" 2>&1 >/dev/null | sed -n 's/^job_id //p' | head -1)
+  $FLAME job submit "$@" >/dev/null 2>"$W/sub-$name.err"; local rc=$?
+  JID=$(sed -n 's/^job_id //p' "$W/sub-$name.err" | head -1)
   [ -n "$JID" ] || { bad "submit $name printed no job_id"; return 1; }
+  [ $rc = 0 ] || { bad "submit $name failed: $(tail -1 "$W/sub-$name.err")"; return 1; }
   [ "$st" != - ] && echo "$JID $st" >> "$EXPECT"
   note "submitted $name $JID (expect $st)"
 }
@@ -72,8 +74,16 @@ Q="--image demo:v1"
 
 echo "-- flamed crash points"
 arm_flamed submit.after_intent
-submit_bg never-accepted - $Q -- true; NOJOB=$JID
-await_crash flamed submit.after_intent; start_flamed
+# The client dies with flamed here (it would otherwise resend the same request and be
+# accepted): the reaper must drop the orphaned ADMITTING row, whose spec was never written.
+( cd "$REPO" && exec $FLAME job submit $Q -- true ) >/dev/null 2>"$W/sub-never.err" &
+CLI=$!
+for _ in $(seq 1 50); do NOJOB=$(sed -n 's/^job_id //p' "$W/sub-never.err" | head -1); [ -n "$NOJOB" ] && break; sleep 0.1; done
+note "submitted never-accepted $NOJOB (its client is killed with flamed)"
+await_crash flamed submit.after_intent
+[ "$(readlink /proc/$CLI/cwd)" = "$REPO" ] && kill -KILL "$CLI" 2>/dev/null; wait "$CLI" 2>/dev/null
+start_flamed
+sleep 7   # past FLAME_ADMIT_TIMEOUT: the reaper sweeps the ADMITTING row
 arm_flamed submit.after_spec
 submit_bg admitted-by-reaper SUCCEEDED $Q -- sh -c 'echo late > out/x'
 await_crash flamed submit.after_spec; start_flamed
@@ -122,6 +132,8 @@ else
   sleep 10
   docker compose start seaweedfs >/dev/null 2>&1 && note "seaweedfs started"
   docker compose up -d --wait seaweedfs >/dev/null 2>&1
+  for _ in $(seq 1 100); do [ "$(curl -s -o /dev/null -w '%{http_code}' "$FLAME_S3_ENDPOINT/")" != 000 ] && break; sleep 0.2; done
+  note "object store answering again"
 fi
 alive a1 && note "agent a1 still alive (heartbeats did not need the store)" || bad "agent a1 died during the outage"
 

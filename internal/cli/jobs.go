@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -120,7 +121,19 @@ Output (--json): {"job_id", "spec"}; with --wait, the published result.`,
 				}
 				req.Inputs = append(req.Inputs, httpapi.InputDTO{Name: name, Digest: d.String(), Size: size})
 			}
-			out, err := cl.Submit(ctx, jid, req)
+			// Submit is idempotent by job ID (I11): resend the same request while flamed or
+			// its stores are unavailable, for up to two minutes.
+			var out httpapi.SubmitResponse
+			var err error
+			for try := 0; ; try++ {
+				out, err = cl.Submit(ctx, jid, req)
+				retry := errors.Is(err, domain.ErrInfrastructure) || errors.Is(err, domain.ErrOverload)
+				if err == nil || !retry || try >= 30 || ctx.Err() != nil {
+					break
+				}
+				fmt.Fprintf(env.Err, "flame: submit %s: %v; resending\n", jid, err)
+				time.Sleep(min(time.Duration(try+1)*500*time.Millisecond, 5*time.Second))
+			}
 			if err != nil {
 				return err
 			}
