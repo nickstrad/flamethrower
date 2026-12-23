@@ -14,7 +14,7 @@
 //	FLAME_S3_ACCESS_KEY, FLAME_S3_SECRET_KEY   (secrets)
 //	FLAME_JOIN_TOKEN              agents present it (secret; empty disables, dev only)
 //	FLAME_API_TOKEN               the CLI presents it (secret; empty disables, dev only)
-//	FLAME_LEASE, FLAME_SESSION_TTL, FLAME_HEARTBEAT   durations (tests shorten them)
+//	FLAME_LEASE, FLAME_SESSION_TTL, FLAME_HEARTBEAT, FLAME_ADMIT_TIMEOUT   durations (harnesses shorten them)
 //	FLAME_CRASH_AT                crash points (internal/crashpoint)
 package main
 
@@ -162,6 +162,9 @@ func run(args []string) error {
 		return err
 	}
 	if cfg.Heartbeat, err = envDur("FLAME_HEARTBEAT", cfg.Heartbeat); err != nil {
+		return err
+	}
+	if cfg.Limits.AdmitTimeout, err = envDur("FLAME_ADMIT_TIMEOUT", cfg.Limits.AdmitTimeout); err != nil {
 		return err
 	}
 	svc := control.New(st, objstore.ForControl{S: s3}, sysClock{}, cfg, log, crashpoint.Hit)
