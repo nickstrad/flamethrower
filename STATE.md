@@ -80,3 +80,9 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.
+
+## Astra campaign handoff
+
+The astra/adversarial lane stopped after two executor failures. See
+[the coverage record](agent_work/adversarial/FINDINGS-astra.md). Local draft fixture files
+remain unverified. Nick owns the decision to initiate any further run.
