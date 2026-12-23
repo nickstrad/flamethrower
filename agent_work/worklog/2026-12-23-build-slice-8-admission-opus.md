@@ -20,11 +20,17 @@ Branch: `opus/build`. The jailer half of slice 8 is a separate helper branch
 - `scripts/demo-s8.sh` / `make demo-s8`: VERDICT PASS (disk reserve, memory and fork
   bombs, 400-submit flood: 76 accepted ≤ bound 79, 324 × 429 p99 32 ms, no row or spec for
   any refusal, long jobs SUCCEEDED, agents never fenced, audit PASS).
+- After merging `helper/jailer`, `demo-s8` runs every agent jailed and checks a live VMM's
+  credentials (uid 64000 ×4, CapEff 0, NoNewPrivs 1, Seccomp 2, own mount namespace):
+  VERDICT PASS. Removed a stray darwin `flame-agent` binary tracked at the repo root
+  since 6723a49 (found by the jailer helper) and ignored root-level binaries.
+- demo-s7's late-Complete check sampled only RUNNING attempts and found none under CPU
+  contention; it now takes any old-epoch attempt (all are unknown after the rebuild).
 - No plan change: slice 8's bound and 429 shape are as PLAN.md 2.5 and section 8 state.
 
 ## Pain points
 
-none new as files — the three surprises (agent drain on TERM holding the harness, cache
+`agent_work/pain-points/2026-12-23-edited-running-demo-script.md` (new). Otherwise none new as files — the three surprises (agent drain on TERM holding the harness, cache
 size, submit validation) are harness knowledge, written in `agent_work/kb/harness-gotchas.md`.
 
 ## Scripts

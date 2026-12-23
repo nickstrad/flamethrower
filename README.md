@@ -4,9 +4,8 @@ A control plane that sends work to a cluster of Firecracker microVMs. Nodes join
 while work runs. Object storage is the durable record; Postgres holds the live and cached
 data.
 
-**Status: slices 0–7 and part of slice 8 built on branch `opus/build`** (awaiting review;
-slice 5's ARM legs are `PENDING` until a Pi or qemu is available; slice 8's jailer is not
-in `demo-s8` — see its row). Read
+**Status: slices 0–8 built on branch `opus/build`** (awaiting review; slice 5's ARM legs
+are `PENDING` until a Pi or qemu is available). Read
 [PLAN.md](PLAN.md) for the design and the order it is built in, and [STATE.md](STATE.md) for
 where things stand.
 
@@ -31,7 +30,7 @@ where things stand.
 | Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s); `flame top`; `/metrics` | `make demo-s6` |
 | Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
-| Slice 8: hardening (partial) | Disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec. Not shown: the jailer | `make demo-s8` (mounts a tmpfs: run as root) |
+| Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed) |
 
 Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They
 need `make deps-up images build` first and run as root (KVM, cgroups). A cluster by hand:

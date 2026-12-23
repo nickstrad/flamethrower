@@ -5,7 +5,7 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, Opus build run).** Slices 0–7 built on branch `opus/build`; every
+**Status (2026-12-23, Opus build run).** Slices 0–8 built on branch `opus/build`; every
 harness `VERDICT: PASS` except slice 5 (`PENDING`: emulated and native ARM legs) and the
 slice 1 ARM leg (`PENDING`: no qemu). Not yet reviewed (Fable reviews Opus builds) or
 merged to `main`.
@@ -23,21 +23,22 @@ merged to `main`.
   `/metrics`, `demo-s6`.
 - Slice 7 (f5930e6, 5568068): `flamed rebuild`, `flamed gc`, maintenance lock, I10/I14
   property, `demo-s7`.
+- Slice 8 (a7309a8, merge of helper/jailer, and the demo-s8 jailer commit): admission
+  control (429s), HTTP fault tests, opt-in jailer for both launchers
+  ([docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `demo-s8` with jailed agents.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
 ## In progress
 
-- Helper branch `helper/jailer`: slice 8's jailer, opt-in (`--jailer` / `FLAME_JAILER`),
-  both launchers pass the runner contract jailed; awaiting merge into `opus/build` and
-  review. Contract: [docs/knowledge/jailer.md](docs/knowledge/jailer.md).
 - Helper branch `helper/model-props`: stateful model properties for slices 3–5; merged
   into `opus/build` only if its checks pass.
 
 ## Next, in order
 
 1. Fable review of `opus/build`; merge to `main` only on PASS.
-2. Slice 8 (hardening: admission bound, contained bombs, jailer).
+2. Make cache entries world-readable so a jailed agent links rather than copies the
+   kernel and rootfs into each chroot (docs/knowledge/jailer.md).
 3. ARM legs once Nick answers PLAN.md section 11 q5 and a Pi is back.
 
 ## Open decisions and blockers

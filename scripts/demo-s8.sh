@@ -11,8 +11,11 @@
 # Oracle: running jobs finished correctly through the flood (SUCCEEDED, output verified by
 # the audit); a rejected submit left no jobs row and no spec.json; admitted submits never
 # exceeded burst + rate x elapsed; every refusal was quick and carried Retry-After; agents
-# were never fenced by the flood (agent routes are not limited). The jailer is not
-# exercised here: see README.md (slice 8 status). Prints VERDICT: PASS / FAIL.
+# were never fenced by the flood (agent routes are not limited).
+# Every agent runs Firecracker under the jailer (DEMO_JAILER, default
+# /opt/lab-firecracker/bin/jailer; set it empty to run unjailed): while a long job runs,
+# its VMM is checked to run as the jail uid with no capabilities, NoNewPrivs and seccomp
+# mode 2, inside its own mount namespace. Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -33,6 +36,8 @@ wait_done() { # JOB [tenths]
   for _ in $(seq 1 "${2:-900}"); do case $(state "$1") in SUCCEEDED*|FAILED*|TIMED_OUT*|CANCELLED*) return 0;; esac; sleep 0.1; done; return 1
 }
 MNT=$W/state/a3
+JAILER=${DEMO_JAILER-/opt/lab-firecracker/bin/jailer}
+JAIL=(); [ -n "$JAILER" ] && JAIL=(--jailer "$JAILER")
 cleanup8() {
   for f in "$W"/pids/*; do [ -e "$f" ] && stop_proc "$(basename "$f")"; done
   mountpoint -q "$MNT" 2>/dev/null && umount "$MNT"
@@ -48,7 +53,7 @@ $FLAME image push demo:v1 images/out/x86_64 >/dev/null || { verdict 1; exit 1; }
 echo "-- 1. disk filled to the reserve"
 mkdir -p "$MNT" && mount -t tmpfs -o size=640m flame-s8 "$MNT" || { no "mount tmpfs"; verdict 1; exit 1; }
 RES=128
-start_agent a3 --vcpus 1 --mem-mib 512 --disk-reserve-mib $RES --cache-mib 192
+start_agent a3 "${JAIL[@]}" --vcpus 1 --mem-mib 512 --disk-reserve-mib $RES --cache-mib 192
 for _ in $(seq 1 100); do grep -q '"registered"' "$W/logs/a3.log" && break; sleep 0.1; done
 avail() { df -B1M --output=avail "$MNT" | tail -1 | tr -d ' '; }
 FILL=$(( $(avail) - RES - 8 ))
@@ -82,11 +87,27 @@ stop_proc a3
 umount "$MNT"
 
 echo "-- 3. submit flood"
-start_agent a1 --vcpus 1 --mem-mib 512
-start_agent a2 --vcpus 1 --mem-mib 512
+start_agent a1 "${JAIL[@]}" --vcpus 1 --mem-mib 512
+start_agent a2 "${JAIL[@]}" --vcpus 1 --mem-mib 512
 for i in 1 2 3 4; do sub --image demo:v1 -- sh -c "sleep 6; echo long-$i > out/l" >> "$W/long"; done
 for _ in $(seq 1 300); do [ "$(sql "select count(*) from jobs where state='RUNNING'")" -ge 2 ] && break; sleep 0.1; done
 note "$(sql "select count(*) from jobs where state='RUNNING'") long jobs running; flooding"
+if [ -n "$JAILER" ]; then
+  # A running VMM of a1: find it through a1's cgroup, then read its credentials.
+  vm=""; for _ in $(seq 1 50); do
+    for p in $(find "/sys/fs/cgroup/flamethrower/agent-$RUNID-a1" -name cgroup.procs -exec cat {} + 2>/dev/null); do
+      [ "$(readlink /proc/$p/exe 2>/dev/null | xargs -r basename)" = firecracker ] && vm=$p
+    done; [ -n "$vm" ] && break; sleep 0.1; done
+  if [ -z "$vm" ]; then no "no running VMM found under a1's cgroup"; else
+    st=/proc/$vm/status
+    uid=$(awk '/^Uid:/ {print $2 "," $3 "," $4 "," $5}' $st); capeff=$(awk '/^CapEff:/ {print $2}' $st)
+    nnp=$(awk '/^NoNewPrivs:/ {print $2}' $st); sec=$(awk '/^Seccomp:/ {print $2}' $st)
+    mnt=$([ "$(readlink /proc/$vm/ns/mnt)" != "$(readlink /proc/self/ns/mnt)" ] && echo own || echo host)
+    if [ "$uid" = 64000,64000,64000,64000 ] && [ "$capeff" = 0000000000000000 ] && [ "$nnp" = 1 ] && [ "$sec" = 2 ] && [ "$mnt" = own ]; then
+      ok "jailed VMM pid $vm: uid $uid, CapEff $capeff, NoNewPrivs $nnp, Seccomp $sec, $mnt mount namespace"
+    else no "VMM pid $vm not confined: uid $uid CapEff $capeff NoNewPrivs $nnp Seccomp $sec mnt $mnt"; fi
+  fi
+fi
 N=400
 for _ in $(seq 1 $N); do uuidgen | tr -d '-' ; done > "$W/flood-ids"
 BODY='{"image":"demo:v1","command":["sh","-c","echo flood > out/f"]}'
