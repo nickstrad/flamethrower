@@ -9,7 +9,7 @@ export FLAME_S3_ACCESS_KEY=flamed FLAME_S3_SECRET_KEY=flamed-dev-secret FLAME_S3
 export FLAME_TEST_PG_URL="$FLAME_PG_URL" FLAME_TEST_S3_ENDPOINT="$FLAME_S3_ENDPOINT"
 export FLAME_TEST_S3_ACCESS_KEY="$FLAME_S3_ACCESS_KEY" FLAME_TEST_S3_SECRET_KEY="$FLAME_S3_SECRET_KEY" FLAME_TEST_S3_BUCKET="$FLAME_S3_BUCKET"
 S=agent_work/adversarial/sol
-echo "case=$case_id seed=$seed test_head=$(git rev-parse HEAD) base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6"
+echo "case=$case_id seed=$seed test_head=$(git rev-parse HEAD) landed_base=2b8d091"
 cluster_run() {
  local driver
  driver=$(mktemp -d /tmp/flamethrower-sol-driver.XXXXXX)
@@ -17,6 +17,8 @@ cluster_run() {
  python3 "$driver/cluster.py" "$1"
 }
 case "$case_id" in
+ s3-repair|s7-gc) exec python3 "$S/lane237.py" "$case_id" ;;
+ s2-decide|s3-expiry|s7-pages) exec bash "$S/overlay237.sh" "$case_id" "$seed" ;;
  s0-preflight) exec bash "$S/preflight.sh" "$seed" ;;
  s0-keys) pkg=domain; test="TestSolKeys|TestKeyRoundTrip|TestKeyKindsAreNotPrefixes" ;;
  s1-drive) pkg=guestio; test=TestSolDrive ;;

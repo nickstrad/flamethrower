@@ -54,3 +54,4 @@ drivers live in `scripts/demo-sN.sh`, not here.
   vacuums; `--prefix` deletes one run's prefix; refuses a full clean while a demo's
   recorded PID is alive. Last run: vm-1, 2026-12-23, full clean: volumes 100/100 →
   35/100, ~4.3 GB deleted. Added by Opus 5.5, repair round, 2026-12-23.
+- `../adversarial/sol/overlay237.sh <case> [seed]`, `../adversarial/sol/lane237.py <case>` and `../adversarial/sol/storetool/main.go` — reassigned lane helpers invoked by run.sh; private PG/SeaweedFS and real-process recovery/GC. Last run: Sol, 2026-12-23, initial fixture validation in progress; first repair trial invalidated by proxy GET capture (fixed).

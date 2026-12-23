@@ -117,7 +117,7 @@ class Proxy:
     headers={k:v for k,v in self.headers.items() if k.lower() not in ['connection','transfer-encoding']}
     try:
      conn.request(self.command,self.path,body=data,headers=headers);r=conn.getresponse();body=r.read();status=r.status;rh=r.getheaders()
-     if path.endswith('/outcome.json') and status==200:outer.outcomes[path.split('/')[-2]]=json.loads(data)
+     if self.command=='PUT' and path.endswith('/outcome.json') and status==200:outer.outcomes[path.split('/')[-2]]=json.loads(data)
      event={'method':self.command,'path':path,'status':status,'persisted_at':time.monotonic()}
      if data and self.headers.get('Content-Type','').startswith('application/json'):
       try:

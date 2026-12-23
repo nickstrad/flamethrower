@@ -1,0 +1,318 @@
+// Story: a repaired control plane faces lease boundaries, lost durable replies and paginated recovery.
+// Proves I4/I7/I8/I10/I12/I13 on real Postgres and SeaweedFS with real I/O barriers.
+// Does not simulate a network or scheduler; clocks inspect database predicates only.
+package control_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/nickstrad/flamethrower/internal/control"
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/objstore"
+	"github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest"
+	"pgregory.net/rapid"
+)
+
+func sol237Backend(t *testing.T) backend {
+	b, ok := s3Backend(t)
+	if !ok {
+		t.Fatal("SeaweedFS required")
+	}
+	return b
+}
+
+func TestSol237Decide(t *testing.T) {
+	b := sol237Backend(t)
+	url := pgstoretest.URL(t)
+	rapid.Check(t, func(rt *rapid.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		e := newEnv(rt, url, b)
+		job, n, g := setupRunning(rt, ctx, e, 3)
+		e.clock.Advance(e.cfg.Limits.Lease)
+		if err := e.svc.ReaperTick(ctx); err != nil {
+			rt.Fatal(err)
+		}
+		gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+		if err != nil || len(gs) != 1 {
+			rt.Fatalf("second grant: %v %v", gs, err)
+		}
+		as := []domain.AttemptID{g.AttemptID, gs[0].AttemptID}
+		if rapid.Bool().Draw(rt, "reverse-first-proposal") {
+			as[0], as[1] = as[1], as[0]
+		}
+		for _, a := range as {
+			e.writeOutcome(rt, ctx, job, a, n, true)
+		}
+		p := e.peer(rt, ctx, e.clock.Now())
+		key := domain.ResultKey(job).String()
+		bar := e.fault.Hold(objstore.OpCreateIfAbsent, objstore.After, objstore.KeyIs(key))
+		defer bar.Release()
+		e.fault.LoseResponses(objstore.OpCreateIfAbsent, objstore.KeyIs(key), 1)
+		done := make(chan error, 1)
+		go func() { _, err := e.svc.Complete(ctx, as[0]); done <- err }()
+		if err := bar.WaitArrived(ctx, 1); err != nil {
+			rt.Fatal(err)
+		}
+		before := readStable(rt, ctx, e.raw, key, 1)
+		r, err := domain.DecodeResult(before)
+		if err != nil || r.WinningAttempt == nil || *r.WinningAttempt != as[0] {
+			rt.Fatalf("held persisted winner %s: %+v %v", as[0], r, err)
+		}
+		ans, err := p.svc.Complete(ctx, as[1])
+		if err != nil || ans.Result == nil || !bytes.Equal(domain.Encode(*ans.Result), before) {
+			rt.Fatalf("other reply: %+v %v", ans, err)
+		}
+		bar.Release()
+		if err := <-done; !errors.Is(err, domain.ErrInfrastructure) {
+			rt.Fatalf("lost reply: %v", err)
+		}
+		e.fault.Reset()
+		ans, err = e.svc.Complete(ctx, as[0])
+		if err != nil || ans.Result == nil || !bytes.Equal(domain.Encode(*ans.Result), before) {
+			rt.Fatalf("retry %+v %v", ans, err)
+		}
+		if err := e.svc.ReaperTick(ctx); err != nil {
+			rt.Fatal(err)
+		}
+		after := readStable(rt, ctx, e.raw, key, 3)
+		row, _ := e.pg.GetJob(ctx, job)
+		atts, _ := e.pg.JobAttempts(ctx, job)
+		if !bytes.Equal(before, after) || !bytes.Equal(row.Decision, before) || !row.State.Terminal() {
+			rt.Fatalf("I4 changed terminal truth: %+v", row)
+		}
+		checkWinner(rt, ctx, e, job, r, atts)
+		rt.Logf("persisted-before-release=%s loser=%s retry/confirmation exact bytes", as[0], as[1])
+	})
+}
+
+func TestSol237Expiry(t *testing.T) {
+	url := pgstoretest.URL(t)
+	b := sol237Backend(t)
+	for _, off := range []time.Duration{-time.Microsecond, 0, time.Microsecond} {
+		t.Run(off.String(), func(t *testing.T) {
+			rapid.Check(t, func(rt *rapid.T) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				e := newEnv(rt, url, b)
+				job, n, g := setupRunning(rt, ctx, e, 3)
+				a0, _ := e.pg.GetAttempt(ctx, g.AttemptID)
+				ren := e.peer(rt, ctx, a0.LeaseExpiresAt.Add(off))
+				reap := e.peer(rt, ctx, a0.LeaseExpiresAt.Add(off))
+				var he, re error
+				together([]func(){func() { _, he = ren.svc.Heartbeat(ctx, hbReq(n, 1, g.AttemptID, false)) }, func() { re = reap.svc.ReaperTick(ctx) }}, drawDelays(rt, 2))
+				if he != nil || re != nil {
+					rt.Fatalf("calls %v %v", he, re)
+				}
+				a, _ := e.pg.GetAttempt(ctx, g.AttemptID)
+				j, _ := e.pg.GetJob(ctx, job)
+				if off < 0 {
+					if !a.Live() || !a.LeaseExpiresAt.After(a0.LeaseExpiresAt) || j.Charged != 0 {
+						rt.Fatalf("before expiry %+v charged %d", a, j.Charged)
+					}
+				} else {
+					if a.Live() || j.Charged != 1 {
+						rt.Fatalf("at/after expiry %+v charged %d", a, j.Charged)
+					}
+				}
+				oldLease := a.LeaseExpiresAt
+				oldDeadline := a.DeadlineAt
+				ren.clock.Advance(time.Microsecond)
+				ans, err := ren.svc.Heartbeat(ctx, hbReq(n, 1, g.AttemptID, false))
+				if err != nil || ans.Accepted {
+					rt.Fatalf("duplicate %+v %v", ans, err)
+				}
+				if _, err := ren.svc.Heartbeat(ctx, control.HeartbeatReq{SessionID: n.sid, Seq: 2}); err != nil {
+					rt.Fatal(err)
+				}
+				a, _ = e.pg.GetAttempt(ctx, g.AttemptID)
+				if !a.LeaseExpiresAt.Equal(oldLease) || !a.DeadlineAt.Equal(oldDeadline) {
+					rt.Fatalf("duplicate or omitted grant renewed %+v", a)
+				}
+				rt.Logf("offset=%s live=%v charged=%d lease=%s deadline=%s", off, a.Live(), j.Charged, a.LeaseExpiresAt, a.DeadlineAt)
+			})
+		})
+	}
+	// Keep the session healthy while repeatedly naming the grant up to its absolute deadline.
+	t.Run("absolute-deadline", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		e := newEnv(t, url, b)
+		job := domain.NewJobID()
+		req := request(0, 2)
+		req.TimeoutS = 1
+		if _, err := e.svc.Submit(ctx, job, req); err != nil {
+			t.Fatal(err)
+		}
+		n := e.register(t, ctx)
+		gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+		if err != nil || len(gs) != 1 {
+			t.Fatal(err)
+		}
+		a, _ := e.pg.GetAttempt(ctx, gs[0].AttemptID)
+		deadline := a.DeadlineAt
+		seq := int64(0)
+		for e.clock.Now().Before(deadline) {
+			step := e.cfg.Limits.Lease / 2
+			if d := deadline.Sub(e.clock.Now()); d < step {
+				step = d
+			}
+			e.clock.Advance(step)
+			seq++
+			if _, err := e.svc.Heartbeat(ctx, hbReq(n, seq, a.AttemptID, false)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := e.svc.ReaperTick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		end, _ := e.pg.GetAttempt(ctx, a.AttemptID)
+		jr, _ := e.pg.GetJob(ctx, job)
+		if end.Live() || !end.DeadlineAt.Equal(deadline) || end.LeaseExpiresAt.After(deadline) || jr.Charged != 1 {
+			t.Fatalf("absolute deadline %+v charged=%d", end, jr.Charged)
+		}
+		t.Logf("%d healthy beats; deadline unchanged; LOST charged once", seq)
+	})
+}
+
+func TestSol237Pages(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	url := pgstoretest.URL(t)
+	e := newEnv(t, url, sol237Backend(t))
+	n := e.register(t, ctx)
+	shared := []byte("shared input at page boundary")
+	d := domain.DigestOf(shared)
+	if err := e.raw.Put(ctx, domain.BlobKey(d).String(), shared); err != nil {
+		t.Fatal(err)
+	}
+	// Inventory originates from the requests/results we construct, never a rebuild listing.
+	expected := map[domain.JobID]projRow{}
+	inventory := map[string][]byte{}
+	submit := func() domain.JobID {
+		id := domain.NewJobID()
+		r := request(len(expected), 3)
+		r.Inputs = []domain.Input{{Name: "shared", Digest: d, Size: int64(len(shared))}}
+		sp, err := e.svc.Submit(ctx, id, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected[id] = projRow{state: "PENDING", reqSHA: sp.RequestSHA256, accepted: sp.AcceptedAt.UTC().Truncate(time.Microsecond)}
+		inventory[domain.SpecKey(id).String()] = domain.Encode(sp)
+		return id
+	}
+	first := submit()
+	gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(gs) != 1 {
+		t.Fatalf("claim %v %v", gs, err)
+	}
+	old := gs[0].AttemptID
+	// An abandoned partial upload and then a grant with no objects.
+	if err := e.raw.Put(ctx, domain.OutputKey(first, old).String(), []byte("partial")); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.svc.Release(ctx, n.sid, old); err != nil {
+		t.Fatal(err)
+	}
+	gs, err = e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(gs) != 1 {
+		t.Fatalf("claim %v %v", gs, err)
+	}
+	noObjects := gs[0].AttemptID
+	e.clock.Advance(e.cfg.Limits.Lease)
+	if err := e.svc.ReaperTick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	gs, err = e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(gs) != 1 {
+		t.Fatalf("claim %v %v", gs, err)
+	}
+	winner := gs[0].AttemptID
+	e.writeOutcome(t, ctx, first, winner, n, true)
+	ans, err := e.svc.Complete(ctx, winner)
+	if err != nil || ans.Result == nil {
+		t.Fatal(err)
+	}
+	r := *ans.Result
+	w := expected[first]
+	w.state = string(r.State)
+	w.reason = r.Reason
+	w.winner = winner.String()
+	w.exit = "0"
+	w.decided = r.DecidedAt.UTC().Truncate(time.Microsecond)
+	w.decision = domain.Encode(r)
+	expected[first] = w
+	for _, k := range []string{domain.ResultKey(first).String(), domain.OutcomeKey(first, winner).String(), domain.OutputKey(first, winner).String()} {
+		bb, _, err := e.raw.Get(ctx, k, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inventory[k] = bb
+	}
+	// Cross the real backend's requested 1000-key page, not a memory-only small-page wrapper.
+	for i := 0; i < 1001; i++ {
+		k := fmt.Sprintf("jobs/%s/attempts/%s/page-padding/%04d", first, winner, i)
+		if err := e.raw.Put(ctx, k, []byte("padding")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unfinished := submit()
+	gs, err = e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(gs) != 1 {
+		t.Fatalf("unfinished claim %v %v", gs, err)
+	}
+	stale := gs[0].AttemptID
+	page, next, err := e.raw.List(ctx, "jobs/", "", 1000)
+	if err != nil || len(page) != 1000 || next == "" {
+		t.Fatalf("did not cross page: %d next=%q %v", len(page), next, err)
+	}
+	pg2 := pgstoretest.Open(t, url)
+	svc := control.New(pg2, objstore.ForControl{S: e.raw}, e.clock, e.cfg, quietLog(), nil)
+	for i := 0; i < 2; i++ {
+		rep, err := svc.Rebuild(ctx)
+		if err != nil || rep.Specs != len(expected) || len(rep.Unreadable) != 0 {
+			t.Fatalf("rebuild %+v %v", rep, err)
+		}
+		got := projection(allRows(t, ctx, svc))
+		if !reflect.DeepEqual(got, expected) {
+			t.Fatalf("I10 projection\ngot=%+v\nwant=%+v", got, expected)
+		}
+		if i == 0 && (!rep.NewEpoch || rep.Epoch == e.svc.Epoch()) {
+			t.Fatal("epoch reused")
+		}
+		if i == 1 && (rep.Inserted != 0 || rep.Decided != 0 || rep.NewEpoch) {
+			t.Fatal("second rebuild changed rows")
+		}
+	}
+	e2 := *e
+	e2.svc = svc
+	e2.pg = pg2
+	n2 := e2.register(t, ctx)
+	gs, err = svc.Claim(ctx, n2.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(gs) != 1 || gs[0].AttemptID == stale || gs[0].AttemptID == noObjects {
+		t.Fatalf("fresh grant %+v %v", gs, err)
+	}
+	if _, err := svc.Complete(ctx, stale); err == nil {
+		t.Fatal("old Complete accepted")
+	}
+	e2.writeOutcome(t, ctx, unfinished, gs[0].AttemptID, n2, true)
+	if _, err := svc.Complete(ctx, gs[0].AttemptID); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range inventory {
+		bb, _, err := e.raw.Get(ctx, k, 1<<20)
+		if err != nil || !bytes.Equal(bb, v) {
+			t.Fatalf("immutable inventory %s changed: %v", k, err)
+		}
+	}
+	if bb, _, err := e.raw.Get(ctx, domain.BlobKey(d).String(), 100); err != nil || !bytes.Equal(bb, shared) {
+		t.Fatal("shared input changed")
+	}
+	t.Logf("1000-key first page next=%s; independent 2-row inventory; 2 rebuilds; old Complete refused; new winner=%s", next, gs[0].AttemptID)
+}

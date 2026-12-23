@@ -99,3 +99,13 @@ Independent Sonnet review and fresh confirmation returned NITS. Their remaining 
 No work is in flight. Private fixture services/volumes and recorded runtime directories are removed, and both review worktrees are removed. Named Opus and Pi runs were independently complete before this lane; final audit also records Astra complete. Resume a reproduction from FINDINGS setup (private Compose project on 35432/38333), then `bash agent_work/adversarial/sol/run.sh <case> 731`. SOL-1 intentionally exits 1. Nick owns elevation proposals and the cleanup-contract decision; the planner retains expired-Release semantics. Report handoff: `/root/runs/flamethrower-2026-12-22/adv-report-sol.md`; completion marker: `advsol.done` beside it. Next: Nick triages SOL-1/L5-1 and elevation proposals. No automated follow-up is queued.
 - If a bucket demo fails with HTTP 500 "no writable volumes", the development store is
   full: `scripts/clean-demo-store.sh` (no demo running) empties the demo bucket.
+
+## Sol reassigned slices 2/3/7 checkpoint
+
+In progress in this clone on `sol/adversarial`. Landed product target: origin/main
+`2b8d091`; merge checkpoint `97f000c` incorporates it without product edits. Priority
+sequence: repair, expiry, GC, pages, decide, store, then submit/backlog/damage.
+Case drivers live in `agent_work/adversarial/sol/`; new evidence in `evidence/237/`.
+Owned Compose project `flamethrower-adv-sol` uses 35432/38333. First repair trial exposed
+a proxy fixture error (GET body decoded as PUT), documented in pain points. No product
+finding attributed. Resume from case logs and process pidfiles printed by Cluster.
