@@ -25,6 +25,9 @@ Branch / commits: `opus/strengthen` from `main` 2b8d091; SHAs in
   `check-agent-work.sh` fails a change to the model files whose work log has no
   `## Model changes` section citing PLAN.md section 2.2, 2.3 or 2.4.
 - Mutation evidence: `agent_work/scripts/model-mutations.sh` (results in the report).
+- Integration: steps 3 and 5 came from subagents. Their merge needed demo-s3 to crash at
+  the two new agent crash points (112c7cd). The final gate then failed once on
+  agentprop's self-fence oracle, which is fixed in the test (2af798c; see the kb entry).
 
 ## Model changes
 
@@ -55,6 +58,8 @@ Claim). It still requires D23 order for a claim that was not disturbed.
 
 - Updated `agent_work/kb/control-model-properties.md` (disruptions, coverage, drift guard)
   and its index line; CODING-APPROACH.md sections 8.1 and 9.
+- Updated `agent_work/kb/agent-property.md`: why a VM started while fenced gets one more
+  watch tick before the self-fence oracle reports it.
 
 ## Questions
 
