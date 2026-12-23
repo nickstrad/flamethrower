@@ -1,0 +1,224 @@
+-- name: GetMeta :one
+SELECT epoch_id, started_at, reason FROM meta WHERE id = 1;
+
+-- name: InsertMeta :execrows
+INSERT INTO meta (id, epoch_id, started_at, reason) VALUES (1, $1, $2, $3) ON CONFLICT (id) DO NOTHING;
+
+-- name: InsertJob :execrows
+INSERT INTO jobs (job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires,
+                  vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+ON CONFLICT (job_id) DO NOTHING;
+
+-- name: GetJob :one
+SELECT * FROM jobs WHERE job_id = $1;
+
+-- name: GetJobForUpdate :one
+SELECT * FROM jobs WHERE job_id = $1 FOR UPDATE;
+
+-- name: ConfirmJobPending :execrows
+UPDATE jobs SET state = 'PENDING', spec = $2, accepted_at = $3, request_sha256 = $4, admit_deadline = NULL
+WHERE job_id = $1 AND state = 'ADMITTING';
+
+-- name: DeleteAdmitting :execrows
+DELETE FROM jobs WHERE job_id = $1 AND state = 'ADMITTING';
+
+-- name: ExpiredAdmitting :many
+SELECT * FROM jobs WHERE state = 'ADMITTING' AND admit_deadline <= $1 ORDER BY admit_deadline LIMIT $2;
+
+-- name: ListJobs :many
+SELECT * FROM jobs WHERE job_id > $1 ORDER BY job_id LIMIT $2;
+
+-- name: SetJobState :execrows
+UPDATE jobs SET state = sqlc.arg(to_state) WHERE job_id = $1 AND state = sqlc.arg(from_state);
+
+-- name: SetWaitReason :exec
+UPDATE jobs SET wait_reason = $2 WHERE job_id = $1;
+
+-- name: DispatchJob :execrows
+UPDATE jobs SET state = 'RUNNING', dispatched = dispatched + 1, wait_reason = NULL
+WHERE job_id = $1 AND state = 'PENDING';
+
+-- name: ChargeJob :exec
+UPDATE jobs SET charged = charged + 1 WHERE job_id = $1;
+
+-- name: CountExecution :exec
+UPDATE jobs SET executions = executions + 1 WHERE job_id = $1;
+
+-- name: StoreDecision :execrows
+UPDATE jobs SET state = 'FINALIZING', decision = $2 WHERE job_id = $1 AND state IN ('PENDING', 'RUNNING');
+
+-- name: ReplaceDecision :execrows
+UPDATE jobs SET decision = $2 WHERE job_id = $1 AND state = 'FINALIZING';
+
+-- name: ConfirmTerminal :execrows
+UPDATE jobs SET state = sqlc.arg(to_state), decision = $2, reason = $3, winner = $4, exit_code = $5, decided_at = $6
+WHERE job_id = $1 AND state = 'FINALIZING';
+
+-- name: Finalizing :many
+SELECT * FROM jobs WHERE state = 'FINALIZING' ORDER BY job_id LIMIT $1;
+
+-- name: PendingCandidates :many
+-- Jobs this node may run, oldest first (D23); jobs larger than the node's total capacity
+-- are skipped. Locked so a concurrent claim or decision cannot take the same job.
+SELECT * FROM jobs
+WHERE state = 'PENDING'
+  AND sqlc.arg(arch)::text = ANY (archs)
+  AND requires <@ sqlc.arg(caps)::text[]
+  AND vcpus <= sqlc.arg(cap_vcpus) AND mem_mib <= sqlc.arg(cap_mem) AND disk_mib <= sqlc.arg(cap_disk)
+ORDER BY accepted_at, job_id
+LIMIT sqlc.arg(lim)
+FOR UPDATE SKIP LOCKED;
+
+-- name: OrphanRunning :many
+-- Jobs RUNNING with no live attempt and no LOST attempt still to settle.
+SELECT j.job_id FROM jobs j
+WHERE j.state = 'RUNNING'
+  AND NOT EXISTS (SELECT 1 FROM attempts a WHERE a.job_id = j.job_id
+                  AND (a.state IN ('LEASED', 'RUNNING') OR (a.state = 'LOST' AND NOT a.settled)))
+ORDER BY j.job_id LIMIT $1;
+
+-- name: InsertAttempt :exec
+INSERT INTO attempts (attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib,
+                      granted_at, lease_expires_at, deadline_at)
+VALUES ($1, $2, $3, $4, $5, $6, 'LEASED', $7, $8, $9, $10, $11, $12);
+
+-- name: GetAttempt :one
+SELECT * FROM attempts WHERE attempt_id = $1;
+
+-- name: GetAttemptForUpdate :one
+SELECT * FROM attempts WHERE attempt_id = $1 FOR UPDATE;
+
+-- name: JobAttempts :many
+SELECT * FROM attempts WHERE job_id = $1 ORDER BY ordinal;
+
+-- name: JobAttemptsForUpdate :many
+SELECT * FROM attempts WHERE job_id = $1 ORDER BY ordinal FOR UPDATE;
+
+-- name: ClaimAttempts :many
+SELECT * FROM attempts WHERE claim_id = $1 ORDER BY ordinal, attempt_id;
+
+-- name: NodeReservations :one
+SELECT coalesce(sum(vcpus), 0)::int AS vcpus, coalesce(sum(mem_mib), 0)::int AS mem_mib,
+       coalesce(sum(disk_mib), 0)::int AS disk_mib
+FROM attempts WHERE node_id = $1 AND state IN ('LEASED', 'RUNNING');
+
+-- name: RenewLease :execrows
+-- Renewal: only a live, unexpired lease of this session; never past the deadline.
+UPDATE attempts SET lease_expires_at = least(sqlc.arg(new_expiry)::timestamptz, deadline_at)
+WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+  AND lease_expires_at > sqlc.arg(now)::timestamptz;
+
+-- name: MarkStarted :execrows
+UPDATE attempts SET state = 'RUNNING', command_started = true
+WHERE attempt_id = $1 AND session_id = $2 AND state = 'LEASED';
+
+-- name: ExpireLeases :many
+-- Expiry: the opposite side of RenewLease's comparison, so exactly one of them matches.
+UPDATE attempts SET state = 'LOST', reason = 'lease_expired', ended_at = sqlc.arg(now)::timestamptz
+WHERE attempt_id IN (SELECT a.attempt_id FROM attempts a
+                     WHERE a.state IN ('LEASED', 'RUNNING') AND a.lease_expires_at <= sqlc.arg(now)::timestamptz
+                     ORDER BY a.lease_expires_at LIMIT sqlc.arg(lim) FOR UPDATE SKIP LOCKED)
+  AND state IN ('LEASED', 'RUNNING') AND lease_expires_at <= sqlc.arg(now)::timestamptz
+RETURNING *;
+
+-- name: LoseAttempt :one
+-- Guarded transition to LOST (or CANCELLED when a stop had been requested) for an
+-- attempt its session reported stopped, or whose session ended.
+UPDATE attempts SET state = CASE WHEN stop_requested THEN 'CANCELLED' ELSE 'LOST' END,
+                    settled = stop_requested, reason = $2, ended_at = $3
+WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING')
+RETURNING *;
+
+-- name: AbandonAttempt :one
+UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = $3
+WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+RETURNING *;
+
+-- name: FinishAttempt :execrows
+UPDATE attempts SET state = sqlc.arg(to_state), reason = $2, exit_code = $3, ended_at = $4, settled = true
+WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST') AND NOT settled;
+
+-- name: SettleAttempt :exec
+UPDATE attempts SET settled = true WHERE attempt_id = $1;
+
+-- name: CancelLiveAttempts :exec
+UPDATE attempts SET stop_requested = true
+WHERE job_id = $1 AND state IN ('LEASED', 'RUNNING') AND attempt_id <> sqlc.arg(keep)::text;
+
+-- name: SetStopRequested :exec
+UPDATE attempts SET stop_requested = true WHERE attempt_id = $1;
+
+-- name: CloseJobAttempts :exec
+-- After a decision is confirmed: attempts that are still live stay live until their
+-- agent confirms the stop or the lease runs out; settled LOST attempts are untouched.
+UPDATE attempts SET settled = true WHERE job_id = $1 AND state NOT IN ('LEASED', 'RUNNING');
+
+-- name: UnsettledLost :many
+SELECT * FROM attempts WHERE state = 'LOST' AND NOT settled ORDER BY ended_at LIMIT $1;
+
+-- name: SessionLiveAttempts :many
+SELECT * FROM attempts WHERE session_id = $1 AND state IN ('LEASED', 'RUNNING') ORDER BY attempt_id FOR UPDATE;
+
+-- name: SessionAttemptsByIDs :many
+SELECT * FROM attempts WHERE attempt_id = ANY (sqlc.arg(ids)::text[]);
+
+-- name: GetNodeForUpdate :one
+SELECT * FROM nodes WHERE node_id = $1 FOR UPDATE;
+
+-- name: GetNode :one
+SELECT * FROM nodes WHERE node_id = $1;
+
+-- name: InsertNode :exec
+INSERT INTO nodes (node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state,
+                   session_id, last_seq, last_heartbeat_at, registered_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, 0, $10, $10);
+
+-- name: UpdateNodeSession :exec
+UPDATE nodes SET name = $2, arch = $3, capabilities = $4, fc_version = $5, cap_vcpus = $6, cap_mem_mib = $7,
+                 cap_disk_mib = $8, state = 'ACTIVE', session_id = $9, last_seq = 0, last_heartbeat_at = $10,
+                 drain_deadline = NULL
+WHERE node_id = $1;
+
+-- name: SetNodeState :exec
+UPDATE nodes SET state = $2, session_id = sqlc.narg(session_id), drain_deadline = sqlc.narg(drain_deadline) WHERE node_id = $1;
+
+-- name: AcceptBeat :execrows
+UPDATE nodes SET last_seq = $3, last_heartbeat_at = $4
+WHERE node_id = $1 AND session_id = $2 AND last_seq < $3;
+
+-- name: ListNodes :many
+SELECT * FROM nodes ORDER BY name, node_id;
+
+-- name: ExpiredNodes :many
+SELECT * FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR UPDATE SKIP LOCKED;
+
+-- name: InsertSession :exec
+INSERT INTO sessions (session_id, node_id, started_at, register_hash) VALUES ($1, $2, $3, $4);
+
+-- name: GetSession :one
+SELECT * FROM sessions WHERE session_id = $1;
+
+-- name: EndSession :exec
+UPDATE sessions SET ended_at = $2, end_reason = $3 WHERE session_id = $1 AND ended_at IS NULL;
+
+-- name: InsertClaim :execrows
+INSERT INTO claims (claim_id, session_id, claimed_at) VALUES ($1, $2, $3) ON CONFLICT (claim_id) DO NOTHING;
+
+-- name: GetClaim :one
+SELECT * FROM claims WHERE claim_id = $1;
+
+-- name: InsertEvent :exec
+INSERT INTO job_events (job_id, attempt_id, node_id, at, actor, from_state, to_state, reason)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: JobEvents :many
+SELECT * FROM job_events WHERE job_id = $1 ORDER BY id LIMIT $2;
+
+-- name: WinAttempt :execrows
+UPDATE attempts SET state = 'SUCCEEDED', reason = 'ok', exit_code = 0, ended_at = $2, settled = true
+WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST');
+
+-- name: LiveAttemptCount :one
+SELECT count(*)::int FROM attempts WHERE job_id = $1 AND state IN ('LEASED', 'RUNNING');
+

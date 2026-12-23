@@ -1,0 +1,696 @@
+package agent
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/vmm"
+)
+
+// Config configures a node agent.
+type Config struct {
+	StateDir     string
+	Name         string
+	Arch         string
+	Capabilities []string
+	FCVersion    string
+	Capacity     Capacity
+	CacheBytes   int64
+	DiskReserve  int64
+	SelfFence    time.Duration
+	DrainTimeout time.Duration
+	CallTimeout  time.Duration
+	ClaimTimeout time.Duration
+}
+
+// CrashFunc is called at named crash points.
+type CrashFunc func(point string)
+
+// ErrSuperseded is returned by Run when another process took over this node ID: the
+// agent kills its VMs and exits non-zero without registering again (PLAN.md 2.4).
+var ErrSuperseded = errors.New("superseded: another agent took over this node")
+
+// ErrNodeBusy is returned when the node has another live session and this agent cannot
+// supersede it.
+var ErrNodeBusy = errors.New("node busy: another live session holds this node ID")
+
+// Sweeper kills leftover VMs from a previous life (cgroup.kill, wait, remove).
+type Sweeper func(ctx context.Context) ([]string, error)
+
+// Node is one running agent.
+type Node struct {
+	cp     ControlPlane
+	tr     Transfer
+	runner vmm.Runner
+	cache  *BlobCache
+	cfg    Config
+	log    *slog.Logger
+	crash  CrashFunc
+	sweep  Sweeper
+
+	nodeID domain.NodeID
+
+	mu           sync.Mutex
+	session      domain.SessionID
+	seq          int64
+	attempts     map[domain.AttemptID]*held
+	started      map[domain.AttemptID]bool
+	stopped      map[domain.AttemptID]string
+	draining     bool
+	lastAccepted time.Time
+	heartbeat    time.Duration
+	fenced       chan error
+	wg           sync.WaitGroup
+}
+
+type held struct {
+	grant  Grant
+	cancel context.CancelCauseFunc
+	res    Capacity
+}
+
+// NewNode builds an agent. Run starts it.
+func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, cfg Config, log *slog.Logger, crash CrashFunc, sweep Sweeper) *Node {
+	if crash == nil {
+		crash = func(string) {}
+	}
+	if cfg.SelfFence == 0 {
+		cfg.SelfFence = 8 * time.Second
+	}
+	if cfg.DrainTimeout == 0 {
+		cfg.DrainTimeout = 60 * time.Second
+	}
+	if cfg.CallTimeout == 0 {
+		cfg.CallTimeout = 10 * time.Second
+	}
+	if cfg.ClaimTimeout == 0 {
+		cfg.ClaimTimeout = 30 * time.Second
+	}
+	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep,
+		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
+		fenced: make(chan error, 1)}
+}
+
+// NodeID is this agent's identity.
+func (n *Node) NodeID() domain.NodeID { return n.nodeID }
+
+// Session is the current session.
+func (n *Node) Session() domain.SessionID { n.mu.Lock(); defer n.mu.Unlock(); return n.session }
+
+func readID(path string) (string, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(b)), true
+}
+
+func writeFileSync(path string, data []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+// identity loads or creates the node ID and reads the last session ID.
+func (n *Node) identity() (*domain.SessionID, error) {
+	p := filepath.Join(n.cfg.StateDir, "node_id")
+	if s, ok := readID(p); ok {
+		id, err := domain.ParseNodeID(s)
+		if err != nil {
+			return nil, fmt.Errorf("state dir node_id: %w", err)
+		}
+		n.nodeID = id
+	} else {
+		n.nodeID = domain.NewNodeID()
+		if err := writeFileSync(p, []byte(n.nodeID.String()+"\n")); err != nil {
+			return nil, err
+		}
+	}
+	if s, ok := readID(filepath.Join(n.cfg.StateDir, "session_id")); ok {
+		if sid, err := domain.ParseSessionID(s); err == nil {
+			return &sid, nil
+		}
+	}
+	return nil, nil
+}
+
+func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error {
+	sid := domain.NewSessionID()
+	req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
+		Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: supersedes}
+	var resp RegisterResp
+	var err error
+	for try := 0; ; try++ {
+		cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
+		resp, err = n.cp.Register(cctx, req)
+		cancel()
+		var fe *FencedError
+		if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+			break
+		}
+		n.log.Warn("register failed; retrying", "err", err)
+		if !sleepCtx(ctx, backoffDelay(try)) {
+			return ctx.Err()
+		}
+	}
+	var fe *FencedError
+	if errors.As(err, &fe) && fe.Reason == FenceNodeBusy {
+		return ErrNodeBusy
+	}
+	if err != nil {
+		return err
+	}
+	if err := writeFileSync(filepath.Join(n.cfg.StateDir, "session_id"), []byte(sid.String()+"\n")); err != nil {
+		return err
+	}
+	n.mu.Lock()
+	n.session, n.seq, n.heartbeat = sid, 0, resp.Heartbeat
+	n.lastAccepted = time.Now()
+	n.mu.Unlock()
+	n.log.Info("registered", "node_id", n.nodeID.String(), "session_id", sid.String())
+	return nil
+}
+
+func backoffDelay(try int) time.Duration {
+	d := 200 * time.Millisecond << min(try, 5)
+	return d
+}
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
+// Run starts the agent: leftover cleanup, register, heartbeat and claim loops. It
+// returns when ctx ends (after draining), or with ErrSuperseded / ErrNodeBusy.
+func (n *Node) Run(ctx context.Context) error {
+	if err := os.MkdirAll(filepath.Join(n.cfg.StateDir, "attempts"), 0o700); err != nil {
+		return err
+	}
+	unlock, err := lockStateDir(n.cfg.StateDir)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	last, err := n.identity()
+	if err != nil {
+		return err
+	}
+	// Leftovers from a previous life are killed and removed before anything is reported.
+	if n.sweep != nil {
+		removed, err := n.sweep(ctx)
+		if err != nil {
+			return fmt.Errorf("leftover cleanup: %w", err)
+		}
+		if len(removed) > 0 {
+			n.log.Info("killed leftover attempts", "count", len(removed))
+		}
+	}
+	if err := os.RemoveAll(filepath.Join(n.cfg.StateDir, "attempts")); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Join(n.cfg.StateDir, "attempts"), 0o700); err != nil {
+		return err
+	}
+	if err := n.register(ctx, last); err != nil {
+		return err
+	}
+	work, stopWork := context.WithCancel(context.Background())
+	defer stopWork()
+	hbDone := make(chan error, 1)
+	go func() { hbDone <- n.heartbeatLoop(work) }()
+	claimCtx, stopClaims := context.WithCancel(work)
+	claimDone := make(chan struct{})
+	go func() { defer close(claimDone); n.claimLoop(claimCtx) }()
+
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case runErr = <-n.fenced:
+	}
+	stopClaims()
+	<-claimDone
+	if runErr == nil {
+		n.drain()
+		n.mu.Lock()
+		sid := n.session
+		n.mu.Unlock()
+		dctx, cancel := context.WithTimeout(context.Background(), n.cfg.CallTimeout)
+		if err := n.cp.Deregister(dctx, sid); err != nil {
+			n.log.Warn("deregister", "err", err)
+		}
+		cancel()
+	} else {
+		n.killAll(vmm.KilledSelfFence)
+		n.wg.Wait()
+	}
+	stopWork()
+	<-hbDone
+	return runErr
+}
+
+// drain lets running attempts finish until the drain timeout, then kills the rest and
+// hands them back with Release.
+func (n *Node) drain() {
+	n.mu.Lock()
+	n.draining = true
+	n.mu.Unlock()
+	done := make(chan struct{})
+	go func() { n.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+		return
+	case <-time.After(n.cfg.DrainTimeout):
+	}
+	n.killAll(vmm.KilledShutdown)
+	<-done
+}
+
+func (n *Node) killAll(cause vmm.KillCause) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for _, h := range n.attempts {
+		h.cancel(&vmm.KillError{Cause: cause})
+	}
+}
+
+func (n *Node) free() Capacity {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	f := n.cfg.Capacity
+	for _, h := range n.attempts {
+		f.VCPUs -= h.res.VCPUs
+		f.MemMiB -= h.res.MemMiB
+		f.DiskMiB -= h.res.DiskMiB
+	}
+	if avail, err := diskFree(n.cfg.StateDir); err == nil {
+		mib := int((avail - n.cfg.DiskReserve) >> 20)
+		if mib < f.DiskMiB {
+			f.DiskMiB = max(mib, 0)
+		}
+	}
+	return f
+}
+
+func (n *Node) heartbeatLoop(ctx context.Context) error {
+	for {
+		n.mu.Lock()
+		every := n.heartbeat
+		n.mu.Unlock()
+		if every <= 0 {
+			every = 2 * time.Second
+		}
+		if !sleepCtx(ctx, every) {
+			return nil
+		}
+		n.beat(ctx)
+	}
+}
+
+func (n *Node) beat(ctx context.Context) {
+	n.mu.Lock()
+	n.seq++
+	req := HeartbeatReq{SessionID: n.session, Seq: n.seq, Free: Capacity{}}
+	for id := range n.attempts {
+		req.Holding = append(req.Holding, id)
+	}
+	for id := range n.started {
+		req.Started = append(req.Started, id)
+	}
+	for id, why := range n.stopped {
+		req.Stopped = append(req.Stopped, StoppedAttempt{AttemptID: id, Reason: why})
+	}
+	sort.Slice(req.Holding, func(i, j int) bool { return req.Holding[i].String() < req.Holding[j].String() })
+	sent := time.Now()
+	lastAccepted := n.lastAccepted
+	n.mu.Unlock()
+	req.Free = n.free()
+
+	cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
+	resp, err := n.cp.Heartbeat(cctx, req)
+	cancel()
+	var fe *FencedError
+	switch {
+	case errors.As(err, &fe):
+		n.onFenced(ctx, fe.Reason)
+		return
+	case err != nil:
+		if time.Since(lastAccepted) > n.cfg.SelfFence {
+			n.log.Warn("self-fencing: no heartbeat accepted", "since", time.Since(lastAccepted).String())
+			n.killAll(vmm.KilledSelfFence)
+		}
+		return
+	}
+	n.mu.Lock()
+	if resp.Accepted {
+		n.lastAccepted = sent
+		for _, id := range req.Started {
+			delete(n.started, id)
+		}
+		for _, s := range req.Stopped {
+			delete(n.stopped, s.AttemptID)
+		}
+	}
+	if resp.Draining {
+		n.draining = true
+	}
+	for _, id := range resp.Stop {
+		if h, ok := n.attempts[id]; ok {
+			h.cancel(&vmm.KillError{Cause: vmm.KilledStop})
+		}
+	}
+	n.mu.Unlock()
+}
+
+func (n *Node) onFenced(ctx context.Context, reason string) {
+	n.log.Warn("fenced", "reason", reason)
+	n.killAll(vmm.KilledSelfFence)
+	if reason == FenceSuperseded {
+		select {
+		case n.fenced <- ErrSuperseded:
+		default:
+		}
+		return
+	}
+	// expired / unknown_session: nothing is live to collide with; register anew.
+	n.wg.Wait()
+	n.mu.Lock()
+	n.stopped = map[domain.AttemptID]string{}
+	n.started = map[domain.AttemptID]bool{}
+	n.mu.Unlock()
+	if err := n.register(ctx, nil); err != nil {
+		select {
+		case n.fenced <- err:
+		default:
+		}
+	}
+}
+
+func (n *Node) claimLoop(ctx context.Context) {
+	for try := 0; ctx.Err() == nil; {
+		n.mu.Lock()
+		draining, sid := n.draining, n.session
+		n.mu.Unlock()
+		free := n.free()
+		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 {
+			sleepCtx(ctx, 500*time.Millisecond)
+			continue
+		}
+		cid := domain.NewClaimID()
+		var grants []Grant
+		var err error
+		// Repeat one claim_id until it is answered: a lost reply loses nothing.
+		for ctx.Err() == nil {
+			cctx, cancel := context.WithTimeout(ctx, n.cfg.ClaimTimeout)
+			grants, err = n.cp.Claim(cctx, sid, cid, free)
+			cancel()
+			var fe *FencedError
+			if err == nil || errors.As(err, &fe) {
+				break
+			}
+			n.log.Warn("claim failed; retrying", "err", err)
+			sleepCtx(ctx, backoffDelay(try))
+			try++
+		}
+		if err != nil {
+			sleepCtx(ctx, time.Second)
+			continue
+		}
+		try = 0
+		for _, g := range grants {
+			n.start(g)
+		}
+		if len(grants) == 0 {
+			sleepCtx(ctx, 250*time.Millisecond)
+		}
+	}
+}
+
+func (n *Node) start(g Grant) {
+	actx, cancel := context.WithCancelCause(context.Background())
+	r := g.Spec.Resources
+	n.mu.Lock()
+	n.attempts[g.AttemptID] = &held{grant: g, cancel: cancel, res: Capacity{VCPUs: r.VCPUs, MemMiB: r.MemMiB, DiskMiB: r.DiskMiB()}}
+	n.mu.Unlock()
+	n.wg.Add(1)
+	go func() {
+		defer n.wg.Done()
+		defer cancel(nil)
+		n.runGrant(actx, g)
+	}()
+}
+
+func (n *Node) forget(id domain.AttemptID) {
+	n.mu.Lock()
+	delete(n.attempts, id)
+	n.mu.Unlock()
+}
+
+// runGrant stages, runs, collects and completes one attempt (PLAN.md section 4).
+func (n *Node) runGrant(ctx context.Context, g Grant) {
+	log := n.log.With("attempt_id", g.AttemptID.String(), "job_id", g.Spec.JobID.String())
+	dir := filepath.Join(n.cfg.StateDir, "attempts", g.AttemptID.String())
+	defer os.RemoveAll(dir)
+	n.mu.Lock()
+	sid := n.session
+	n.mu.Unlock()
+
+	// Stage.
+	sctx, scancel := context.WithTimeout(ctx, g.StageBudget)
+	var pinned []domain.Digest
+	defer func() {
+		for _, d := range pinned {
+			n.cache.Release(d)
+		}
+	}()
+	var stageErr error
+	img := Image{BootArgs: g.BootArgs}
+	var inputs []InputFile
+	for _, b := range g.Blobs {
+		if err := n.cache.Acquire(sctx, b); err != nil {
+			stageErr = err
+			break
+		}
+		pinned = append(pinned, b.Digest)
+		switch b.Role {
+		case "kernel":
+			img.Kernel = n.cache.Path(b.Digest)
+		case "rootfs":
+			img.Rootfs = n.cache.Path(b.Digest)
+		case "input":
+			inputs = append(inputs, InputFile{Name: b.Name, Path: n.cache.Path(b.Digest)})
+		}
+	}
+	scancel()
+	started, ended := time.Now(), time.Now()
+	var rep AttemptReport
+	if stageErr != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			n.reportStopped(g.AttemptID, cause)
+			return
+		}
+		ev := domain.HostStageTimeout
+		if errors.Is(stageErr, ErrBlobCorrupt) {
+			ev = domain.HostBlobCorrupt
+		}
+		log.Warn("stage failed", "err", stageErr)
+		rep.Class = domain.Classify(ev, domain.DriveNotCommitted, 0)
+	} else {
+		n.mu.Lock()
+		n.started[g.AttemptID] = true
+		n.mu.Unlock()
+		r := g.Spec.Resources
+		plan := AttemptPlan{
+			AttemptID: g.AttemptID, Image: img, Command: g.Spec.Command, Env: g.Spec.Env, Inputs: inputs,
+			Resources:  Resources{VCPUs: r.VCPUs, MemMiB: r.MemMiB, ScratchMiB: r.ScratchMiB, OutputMiB: r.OutputMiB, LogMiB: r.LogMiB},
+			RunTimeout: g.RunBudget, Dir: dir,
+		}
+		var err error
+		rep, err = RunAttempt(ctx, n.runner, plan)
+		if err != nil {
+			log.Warn("runner failed", "err", err)
+			n.reportStoppedReason(g.AttemptID, domain.ReasonRunnerFailed)
+			return
+		}
+		started, ended = rep.Started, rep.Ended
+		if rep.Class.Stopped {
+			n.reportStoppedReason(g.AttemptID, rep.Class.Reason)
+			return
+		}
+	}
+	n.crash("agent.before_upload")
+	// Collect.
+	cctx, ccancel := context.WithTimeout(ctx, g.CollectBudget)
+	defer ccancel()
+	o := domain.Outcome{Version: 1, JobID: g.Spec.JobID, AttemptID: g.AttemptID, NodeID: n.nodeID, SessionID: sid,
+		State: rep.Class.State, Reason: rep.Class.Reason, ExitCode: rep.ExitCode, CommandStarted: stageErr == nil,
+		StartedAt: started.UTC(), EndedAt: ended.UTC(), LogSegments: rep.LogSegments, LogBytes: rep.LogRecorded,
+		LogTruncated: rep.LogTruncated, LogDropped: rep.LogDropped, OutputLen: rep.OutputLen, Entries: rep.Entries}
+	if rep.OutputPath != "" {
+		d := rep.OutputDigest
+		o.OutputDigest = &d
+	}
+	if err := n.upload(cctx, sid, g, dir, rep, o); err != nil {
+		if cause := context.Cause(ctx); cause != nil {
+			n.reportStopped(g.AttemptID, cause)
+			return
+		}
+		log.Warn("collect failed", "err", err)
+		n.reportStoppedReason(g.AttemptID, domain.ReasonCollectTimeout)
+		return
+	}
+	n.crash("agent.before_complete")
+	// Complete, repeated until a definite answer.
+	for try := 0; ; try++ {
+		c2, cancel := context.WithTimeout(context.Background(), n.cfg.CallTimeout)
+		resp, err := n.cp.Complete(c2, sid, g.AttemptID)
+		cancel()
+		if err == nil {
+			log.Info("completed", "state", string(o.State), "reason", o.Reason, "recorded", resp.Recorded)
+			break
+		}
+		if errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrConflict) {
+			log.Warn("complete refused", "err", err)
+			break
+		}
+		if try > 50 {
+			log.Warn("complete: giving up", "err", err)
+			break
+		}
+		time.Sleep(backoffDelay(try))
+	}
+	n.forget(g.AttemptID)
+}
+
+func (n *Node) reportStopped(id domain.AttemptID, cause error) {
+	reason := domain.ReasonStopped
+	if vmm.CauseOf(cause) == vmm.KilledSelfFence {
+		reason = domain.ReasonSelfFenced
+	}
+	n.reportStoppedReason(id, reason)
+}
+
+func (n *Node) reportStoppedReason(id domain.AttemptID, reason string) {
+	n.mu.Lock()
+	draining := n.draining
+	sid := n.session
+	n.mu.Unlock()
+	if draining && reason == domain.ReasonStopped {
+		ctx, cancel := context.WithTimeout(context.Background(), n.cfg.CallTimeout)
+		err := n.cp.Release(ctx, sid, id)
+		cancel()
+		if err == nil {
+			n.forget(id)
+			return
+		}
+	}
+	n.mu.Lock()
+	n.stopped[id] = reason
+	delete(n.started, id)
+	delete(n.attempts, id)
+	n.mu.Unlock()
+}
+
+// upload writes output.tar, the log segments, then outcome.json (last), each
+// create-if-absent through a signed URL. A 412 means an earlier try of the same write
+// landed: attempt IDs are never reused and only this attempt's agent gets URLs for its
+// prefix; flamed re-verifies output.tar against the outcome at Complete.
+func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir string, rep AttemptReport, o domain.Outcome) error {
+	var names []string
+	if rep.OutputPath != "" {
+		names = append(names, "output.tar")
+	}
+	for i := 1; i <= rep.LogSegments; i++ {
+		names = append(names, fmt.Sprintf("log/%06d.log", i))
+	}
+	names = append(names, "outcome.json")
+	var urls map[string]SignedURL
+	var err error
+	for try := 0; try < 8; try++ {
+		urls, err = n.cp.Uploads(ctx, sid, g.AttemptID, names)
+		if err == nil || ctx.Err() != nil {
+			break
+		}
+		var fe *FencedError
+		if errors.As(err, &fe) {
+			return err
+		}
+		sleepCtx(ctx, backoffDelay(try))
+	}
+	if err != nil {
+		return err
+	}
+	put := func(name string, path string, body []byte) error {
+		u, ok := urls[name]
+		if !ok {
+			return fmt.Errorf("no upload URL for %s", name)
+		}
+		for try := 0; ; try++ {
+			var err error
+			if path != "" {
+				var f *os.File
+				f, err = os.Open(path)
+				if err == nil {
+					var st os.FileInfo
+					st, err = f.Stat()
+					if err == nil {
+						err = n.tr.Put(ctx, u, f, st.Size())
+					}
+					f.Close()
+				}
+			} else {
+				err = n.tr.Put(ctx, u, bytes.NewReader(body), int64(len(body)))
+			}
+			if err == nil || errors.Is(err, domain.ErrConflict) {
+				return nil
+			}
+			if try >= 6 || ctx.Err() != nil {
+				return fmt.Errorf("upload %s: %w", name, err)
+			}
+			sleepCtx(ctx, backoffDelay(try))
+		}
+	}
+	if rep.OutputPath != "" {
+		if err := put("output.tar", rep.OutputPath, nil); err != nil {
+			return err
+		}
+	}
+	for i := 1; i <= rep.LogSegments; i++ {
+		name := fmt.Sprintf("log/%06d.log", i)
+		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); err != nil {
+			return err
+		}
+	}
+	n.crash("agent.before_outcome")
+	return put("outcome.json", "", domain.Encode(o))
+}

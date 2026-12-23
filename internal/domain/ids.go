@@ -146,9 +146,15 @@ func (id SessionID) MarshalText() ([]byte, error) { return []byte(id.s), nil }
 func (id ClaimID) MarshalText() ([]byte, error)   { return []byte(id.s), nil }
 func (id EpochID) MarshalText() ([]byte, error)   { return []byte(id.s), nil }
 
-func (id *JobID) UnmarshalText(b []byte) (err error)     { *id, err = ParseJobID(string(b)); return }
-func (id *AttemptID) UnmarshalText(b []byte) (err error) { *id, err = ParseAttemptID(string(b)); return }
-func (id *NodeID) UnmarshalText(b []byte) (err error)    { *id, err = ParseNodeID(string(b)); return }
-func (id *SessionID) UnmarshalText(b []byte) (err error) { *id, err = ParseSessionID(string(b)); return }
-func (id *ClaimID) UnmarshalText(b []byte) (err error)   { *id, err = ParseClaimID(string(b)); return }
-func (id *EpochID) UnmarshalText(b []byte) (err error)   { *id, err = ParseEpochID(string(b)); return }
+func (id *JobID) UnmarshalText(b []byte) (err error) { *id, err = ParseJobID(string(b)); return }
+func (id *AttemptID) UnmarshalText(b []byte) (err error) {
+	*id, err = ParseAttemptID(string(b))
+	return
+}
+func (id *NodeID) UnmarshalText(b []byte) (err error) { *id, err = ParseNodeID(string(b)); return }
+func (id *SessionID) UnmarshalText(b []byte) (err error) {
+	*id, err = ParseSessionID(string(b))
+	return
+}
+func (id *ClaimID) UnmarshalText(b []byte) (err error) { *id, err = ParseClaimID(string(b)); return }
+func (id *EpochID) UnmarshalText(b []byte) (err error) { *id, err = ParseEpochID(string(b)); return }

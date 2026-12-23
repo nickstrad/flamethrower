@@ -101,11 +101,11 @@ func NewImageRef(name, tag string) (ImageRef, error) {
 
 func (r ImageRef) String() string { return r.Name + ":" + r.Tag }
 
-func BlobKey(d Digest) Key        { return Key{Kind: KeyBlob, Digest: d} }
-func ImageTagKey(r ImageRef) Key  { return Key{Kind: KeyImageTag, Image: r} }
-func SpecKey(j JobID) Key         { return Key{Kind: KeySpec, Job: j} }
-func ResultKey(j JobID) Key       { return Key{Kind: KeyResult, Job: j} }
-func EpochKey(e EpochID) Key      { return Key{Kind: KeyEpoch, Epoch: e} }
+func BlobKey(d Digest) Key       { return Key{Kind: KeyBlob, Digest: d} }
+func ImageTagKey(r ImageRef) Key { return Key{Kind: KeyImageTag, Image: r} }
+func SpecKey(j JobID) Key        { return Key{Kind: KeySpec, Job: j} }
+func ResultKey(j JobID) Key      { return Key{Kind: KeyResult, Job: j} }
+func EpochKey(e EpochID) Key     { return Key{Kind: KeyEpoch, Epoch: e} }
 func OutcomeKey(j JobID, a AttemptID) Key {
 	return Key{Kind: KeyOutcome, Job: j, Attempt: a}
 }
