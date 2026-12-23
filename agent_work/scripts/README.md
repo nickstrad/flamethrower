@@ -42,8 +42,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
-  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
-  run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
+  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Also
+  fails on a direct `time.Now`/`Since`/`Until`/`Sleep`/`After`/`AfterFunc`/`Tick`/
+  `NewTimer`/`NewTicker` call in `internal/agent` non-test code outside `clock.go` (the
+  agent reads time only through its injected `Clock`). Last run: 2026-12-23, OK; with a
+  planted `time.Now()` in `internal/agent/cache.go` it failed (exit 1) naming the line.
+  Added by Opus 5.5, build, 2026-12-23; clock rule by Opus 5.5, strengthening step 3.
 - `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
   tests ran, pinned seed, SeaweedFS restart); `gate.sh` sources it, it is not run by itself.
   Change a check here and add its negative case to `gate-selftest.sh`. Last run: 2026-12-23,

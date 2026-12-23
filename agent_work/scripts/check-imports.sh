@@ -56,6 +56,18 @@ while read -r pkg imports; do
   done
 done <<< "$LIST"
 
+# Clock rule (strengthening step 3): internal/agent reads the time and sets timers only
+# through its injected Clock, so the agent property can drive it on a fake clock. Only
+# internal/agent/clock.go (the wall clock behind RealClock) may call these directly.
+CLOCK_RE='time\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTimer|NewTicker)\('
+for f in internal/agent/*.go; do
+  case "$f" in *_test.go|internal/agent/clock.go) continue ;; esac
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    echo "check-imports: $f:$hit: direct time call in internal/agent (use the node's Clock)"; ERR=1
+  done <<< "$(grep -nE "$CLOCK_RE" "$f")"
+done
+
 # Platform rule: Linux-only syscall packages stay in _linux.go files outside the guest.
 [ $ERR -eq 0 ] && echo "check-imports: OK"
 exit $ERR

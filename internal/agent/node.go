@@ -31,6 +31,9 @@ type Config struct {
 	DrainTimeout time.Duration
 	CallTimeout  time.Duration
 	ClaimTimeout time.Duration
+	// Clock is the source of every time reading, timer and sleep (nil: RealClock).
+	// Call deadlines (CallTimeout, ClaimTimeout) stay on the wall clock.
+	Clock Clock
 }
 
 // CrashFunc is called at named crash points.
@@ -61,6 +64,7 @@ type Node struct {
 	log    *slog.Logger
 	crash  CrashFunc
 	sweep  Sweeper
+	clk    Clock
 
 	nodeID domain.NodeID
 
@@ -101,7 +105,8 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 	if cfg.ClaimTimeout == 0 {
 		cfg.ClaimTimeout = 30 * time.Second
 	}
-	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep,
+	cfg.Clock = clockOr(cfg.Clock)
+	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep, clk: cfg.Clock,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
 		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
 }
@@ -178,7 +183,7 @@ func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error
 			break
 		}
 		n.log.Warn("register failed; retrying", "err", err)
-		if !sleepCtx(ctx, backoffDelay(try)) {
+		if !n.sleepCtx(ctx, backoffDelay(try)) {
 			return ctx.Err()
 		}
 	}
@@ -189,12 +194,16 @@ func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error
 	if err != nil {
 		return err
 	}
+	// Crash points around the session file (docs/knowledge/operating-flamethrower.md):
+	// flamed has the new session, the state directory still names the previous one.
+	n.crash("agent.after_register")
 	if err := writeFileSync(filepath.Join(n.cfg.StateDir, "session_id"), []byte(sid.String()+"\n")); err != nil {
 		return err
 	}
+	n.crash("agent.after_session_file")
 	n.mu.Lock()
 	n.session, n.seq, n.heartbeat = sid, 0, resp.Heartbeat
-	n.lastAccepted = time.Now()
+	n.lastAccepted = n.clk.Now()
 	n.mu.Unlock()
 	n.log.Info("registered", "node_id", n.nodeID.String(), "session_id", sid.String())
 	return nil
@@ -205,15 +214,9 @@ func backoffDelay(try int) time.Duration {
 	return d
 }
 
-func sleepCtx(ctx context.Context, d time.Duration) bool {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-ctx.Done():
-		return false
-	case <-t.C:
-		return true
-	}
+// sleepCtx waits d on the node's clock, or until ctx ends.
+func (n *Node) sleepCtx(ctx context.Context, d time.Duration) bool {
+	return sleepClock(ctx, n.clk, d)
 }
 
 // Run starts the agent: leftover cleanup, register, heartbeat and claim loops. It
@@ -253,7 +256,14 @@ func (n *Node) Run(ctx context.Context) error {
 	work, stopWork := context.WithCancel(context.Background())
 	defer stopWork()
 	hbDone := make(chan error, 1)
-	go func() { hbDone <- n.heartbeatLoop(work) }()
+	go func() {
+		// Sent from a deferred call so Run still finishes if the loop's goroutine ends
+		// at a crash point (the in-process crash of agent_int_test.go ends it with
+		// runtime.Goexit; in production a crash point exits the process).
+		var err error
+		defer func() { hbDone <- err }()
+		err = n.heartbeatLoop(work)
+	}()
 	claimCtx, stopClaims := context.WithCancel(work)
 	claimDone := make(chan struct{})
 	go func() { defer close(claimDone); n.claimLoop(claimCtx) }()
@@ -298,10 +308,12 @@ func (n *Node) drain(timeout time.Duration) {
 	n.mu.Unlock()
 	done := make(chan struct{})
 	go func() { n.wg.Wait(); close(done) }()
+	deadline, stop := n.clk.NewTimer(timeout)
+	defer stop()
 	select {
 	case <-done:
 		return
-	case <-time.After(timeout):
+	case <-deadline:
 	}
 	n.killAll(vmm.KilledShutdown)
 	<-done
@@ -342,28 +354,32 @@ func (n *Node) heartbeatLoop(ctx context.Context) error {
 		if every <= 0 {
 			every = 2 * time.Second
 		}
-		if !sleepCtx(ctx, every) {
+		if !n.sleepCtx(ctx, every) {
 			return nil
 		}
 		n.beat(ctx)
 	}
 }
 
+// selfFenceCheck is how often selfFenceWatch looks at the time since the last accepted
+// heartbeat.
+const selfFenceCheck = 250 * time.Millisecond
+
 // selfFenceWatch kills every VM once no heartbeat has been accepted for SelfFence (8 s,
 // PLAN.md 2.4), checked every 250 ms on its own: a heartbeat call blocked on a
 // black-holed control plane (call timeout 10 s) must not delay the kill past the lease.
 func (n *Node) selfFenceWatch(ctx context.Context) {
-	t := time.NewTicker(250 * time.Millisecond)
-	defer t.Stop()
+	tick, stop := n.clk.NewTicker(selfFenceCheck)
+	defer stop()
 	fenced := false
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-tick:
 		}
 		n.mu.Lock()
-		since := time.Since(n.lastAccepted)
+		since := n.clk.Now().Sub(n.lastAccepted)
 		n.mu.Unlock()
 		switch {
 		case since <= n.cfg.SelfFence:
@@ -392,7 +408,7 @@ func (n *Node) beat(ctx context.Context) {
 		req.Stopped = append(req.Stopped, StoppedAttempt{AttemptID: id, Reason: why})
 	}
 	sort.Slice(req.Holding, func(i, j int) bool { return req.Holding[i].String() < req.Holding[j].String() })
-	sent := time.Now()
+	sent := n.clk.Now()
 	lastAccepted := n.lastAccepted
 	n.mu.Unlock()
 	req.Free = n.free()
@@ -406,8 +422,8 @@ func (n *Node) beat(ctx context.Context) {
 		n.onFenced(ctx, fe.Reason)
 		return
 	case err != nil:
-		if time.Since(lastAccepted) > n.cfg.SelfFence {
-			n.log.Warn("self-fencing: no heartbeat accepted", "since", time.Since(lastAccepted).String())
+		if since := n.clk.Now().Sub(lastAccepted); since > n.cfg.SelfFence {
+			n.log.Warn("self-fencing: no heartbeat accepted", "since", since.String())
 			n.killAll(vmm.KilledSelfFence)
 		}
 		return
@@ -468,7 +484,7 @@ func (n *Node) claimLoop(ctx context.Context) {
 		n.mu.Unlock()
 		free := n.free()
 		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 {
-			sleepCtx(ctx, 500*time.Millisecond)
+			n.sleepCtx(ctx, 500*time.Millisecond)
 			continue
 		}
 		cid := domain.NewClaimID()
@@ -484,11 +500,11 @@ func (n *Node) claimLoop(ctx context.Context) {
 				break
 			}
 			n.log.Warn("claim failed; retrying", "err", err)
-			sleepCtx(ctx, backoffDelay(try))
+			n.sleepCtx(ctx, backoffDelay(try))
 			try++
 		}
 		if err != nil {
-			sleepCtx(ctx, time.Second)
+			n.sleepCtx(ctx, time.Second)
 			continue
 		}
 		try = 0
@@ -496,7 +512,7 @@ func (n *Node) claimLoop(ctx context.Context) {
 			n.start(g)
 		}
 		if len(grants) == 0 {
-			sleepCtx(ctx, 250*time.Millisecond)
+			n.sleepCtx(ctx, 250*time.Millisecond)
 		}
 	}
 }
@@ -557,7 +573,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		}
 	}
 	scancel()
-	started, ended := time.Now(), time.Now()
+	started, ended := n.clk.Now(), n.clk.Now()
 	var rep AttemptReport
 	var liveDone map[string]bool
 	if stageErr != nil {
@@ -579,7 +595,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		plan := AttemptPlan{
 			AttemptID: g.AttemptID, Image: img, Command: g.Spec.Command, Env: g.Spec.Env, Inputs: inputs,
 			Resources:  Resources{VCPUs: r.VCPUs, MemMiB: r.MemMiB, ScratchMiB: r.ScratchMiB, OutputMiB: r.OutputMiB, LogMiB: r.LogMiB},
-			RunTimeout: g.RunBudget, Dir: dir,
+			RunTimeout: g.RunBudget, Dir: dir, Clock: n.clk,
 		}
 		live := n.startLiveLogs(ctx, sid, g.AttemptID)
 		plan.LogFlush, plan.OnSegment = liveLogFlush, live.add
@@ -636,7 +652,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			log.Warn("complete: giving up", "err", err)
 			break
 		}
-		time.Sleep(backoffDelay(try))
+		n.sleepCtx(context.Background(), backoffDelay(try))
 	}
 	n.forget(g.AttemptID)
 }
@@ -696,7 +712,7 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 		if errors.As(err, &fe) {
 			return err
 		}
-		sleepCtx(ctx, backoffDelay(try))
+		n.sleepCtx(ctx, backoffDelay(try))
 	}
 	if err != nil {
 		return err
@@ -728,7 +744,7 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 			if try >= 6 || ctx.Err() != nil {
 				return fmt.Errorf("upload %s: %w", name, err)
 			}
-			sleepCtx(ctx, backoffDelay(try))
+			n.sleepCtx(ctx, backoffDelay(try))
 		}
 	}
 	if rep.OutputPath != "" {

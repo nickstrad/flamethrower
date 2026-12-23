@@ -70,7 +70,8 @@ Flags: `--launcher sdk|config-file`, `--jailer PATH` (run Firecracker under the 
 chroot, uid `--jail-uid`/`--jail-gid`, default 64000, Firecracker's seccomp filter; also
 `FLAME_JAILER`; empty = off; see [docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `--timeout`, `--vcpus`, `--mem-mib`, `--scratch-mib`, `--output-mib`, `--log-mib`,
 `--json`. Tests: `make test` (offline), `make test-prop`, `make test-int` (needs
-`make deps-up`), `make test-seeds` (seeds that once failed), `make test-s3-restart`
+`make deps-up`; includes the agent's stateful property against the real control plane,
+`internal/agentprop`), `make test-seeds` (seeds that once failed), `make test-s3-restart`
 (restarts the shared SeaweedFS: an acknowledged write survives it), `make test-vm` (boots
 VMs). Gate: `agent_work/scripts/gate.sh <base>`; it runs test-int, test-seeds and
 test-s3-restart and fails when an integration test skips outside
