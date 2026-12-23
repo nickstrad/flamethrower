@@ -56,34 +56,41 @@ has no CI; the gate run is the verification.
 
 ## In progress
 
-Nothing is running.
+- Follow-up batch on Nick's rulings of 2026-12-23, branch `opus/followups` (pushed), built
+  by Opus 5.5: SOL-1 fixed (attempt guard, PLAN.md 2.4), the slice 4 cancel leg
+  (`internal/clustertest`), `gc --delete` re-checks its lock, Sol's cases promoted
+  (`make probe-s8` added), the rebuild ruling recorded. Waiting for Fable's review; merges
+  on `PASS`. Report: `/root/runs/flamethrower-2026-12-22/followups-report.md`; work log
+  `agent_work/worklog/2026-12-23-followups-opus.md`. Nothing is running.
 
 ## Next, in order
 
 1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
-   from `agent_work/questions/2026-12-23-deferred-review-minors.md`. First: the slice 4
-   cancel leg with `flamed` killed on both sides of the result write (plan-named, still
-   owed), then the Complete retry that can hold a drain past its deadline. Known and
-   unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
-   slice 9).
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done on
+   `opus/followups`). The Complete retry that can hold a drain past its deadline (A2)
+   waits for Nick's ruling; do not start it. Known and unbuilt: the blob cache trusts any
+   file named by a digest after a restart (PLAN.md slice 9).
    Small, from the confirm review: make the agent property's `prepVM` always start its
    own hang job, so the self-fence region is reached in every case and not only in every
    run (`agent_work/kb/agent-property.md`).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
-3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
-   in PLAN.md section 9, check the output and commit record). Small; it turns the emulated
-   ARM leg of slices 1 and 5 from `PENDING` into a result.
-4. Slice 9 (power loss without pulling power; I15).
-5. The native ARM leg, only if Nick provides arm64 hardware with a GIC.
+3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15), and all ARM
+   work (the `demo-s1-arm64` driver, slice 5's native leg) until he has better Pi
+   hardware. Their `PENDING` markers stay as they are.
 
 ## Open decisions and blockers
 
 - Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
   reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
 - Planner (from the strengthening work): `agent_work/questions/2026-12-23-drain-of-lost-node.md`,
-  `2026-12-23-slice4-left-down-cleanup.md` (SOL-1), `2026-12-23-demo-s4-upload-kill.md`,
-  `2026-12-23-preflight-info-rows.md`.
+  `2026-12-23-demo-s4-upload-kill.md`, `2026-12-23-preflight-info-rows.md`.
+- Planner / Nick (from the follow-up batch): `agent_work/questions/2026-12-23-followups-open-points.md`
+  (Complete's `recorded` flag, `flame job cancel` not resending, the Redpanda reference).
+- Decided by Nick, 2026-12-23: rebuild stays best effort on unreadable spec/result
+  documents (lead L237-1; durability is delegated to the object store); recorded in
+  `docs/knowledge/operating-flamethrower.md`. SOL-1's stronger cleanup oracle stands and
+  is built (answered question in `agent_work/questions/answered/`).
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
