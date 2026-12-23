@@ -6,7 +6,8 @@
 //	flame-agent --url URL --state-dir DIR [--name NAME] [--vcpus N] [--mem-mib N] ...
 //
 // Secrets: FLAME_JOIN_TOKEN (or FLAME_JOIN_TOKEN_FILE, mode 0600). FLAME_CRASH_AT arms
-// crash points. Killing the agent kills its VMs (parent-death signal and the cgroup).
+// crash points. Killing the agent kills its VMs (parent-death signal and the cgroup), and
+// each attempt's guard then removes that attempt's directory and cgroup.
 package main
 
 import (
@@ -136,7 +137,16 @@ func run(args []string) error {
 	}
 	cfg := agent.Config{StateDir: *stateDir, Name: *name, Arch: goArch(), FCVersion: *fcVersion, Capabilities: caps,
 		Capacity:   agent.Capacity{VCPUs: *vcpus, MemMiB: *mem, DiskMiB: *disk},
-		CacheBytes: *cacheMiB << 20, DiskReserve: *reserveMiB << 20}
+		CacheBytes: *cacheMiB << 20, DiskReserve: *reserveMiB << 20,
+		// If this process dies mid-attempt, the guard removes that attempt's directory
+		// and cgroup (slice 4: nothing is left on a node left down).
+		Guard: func(id domain.AttemptID, dir string) (func(), error) {
+			g, err := root.StartGuard(cgroup.AttemptName(id.String()), dir)
+			if err != nil {
+				return nil, err
+			}
+			return g.Release, nil
+		}}
 	n := agent.NewNode(httpapi.NewClient(*url, token), tr, runner, cache, cfg, log, crashpoint.Hit, root.Sweep)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

@@ -33,8 +33,7 @@ where things stand.
 | Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed and ends `PENDING (jailer)`) |
 
 What each demo checks, against the plan's own sentences, and where a check is weaker than
-the plan (slice 4's left-down node, its upload kill, and the cancel leg
-with `flamed` killed): [docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md).
+the plan (slice 4's upload kill): [docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md).
 Output lines marked `negative leg` are cases that must fail, run to show the check can.
 
 Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They

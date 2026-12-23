@@ -51,6 +51,10 @@ start_agent() { # NAME [extra flags]
 }
 demo_cleanup() {
   for f in "$W"/pids/*; do [ -e "$f" ] && stop_proc "$(basename "$f")"; done
+  # This run's agent cgroup roots, once empty (rmdir refuses one that is not): an agent
+  # removes its attempt cgroups, never its own root, so each run would leave one per agent.
+  local d
+  for d in /sys/fs/cgroup/flamethrower/agent-"$RUNID"-*; do [ -d "$d" ] && rmdir "$d" 2>/dev/null; done
   if [ -n "${DEMO_KEEP:-}" ]; then
     echo "  kept $W, bucket prefix $FLAME_S3_BUCKET/$RUNID and schema $RUNID"
     return 0

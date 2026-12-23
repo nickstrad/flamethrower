@@ -14,3 +14,7 @@ Fix (not done): have the agent remove its root cgroup on a clean exit, or have
 `demo_cleanup` in `scripts/lib-demo.sh` `rmdir` the run's `agent-$RUNID-*` directories.
 Until then: `rmdir` only directories whose `cgroup.procs` is empty and whose run is not in
 `/tmp/flamethrower-demo-s*/pids`.
+
+Resolved (Opus 5.5, follow-up batch, 2026-12-23): `demo_cleanup` in `scripts/lib-demo.sh`
+now `rmdir`s the run's own `agent-$RUNID-*` roots (only empty ones: `rmdir` refuses
+anything else). Roots left by runs before this change still need the manual rule above.

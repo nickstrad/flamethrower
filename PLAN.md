@@ -373,6 +373,16 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
   cgroup membership, never by name or pattern.
 - A running agent removes an attempt directory only after `Complete` was answered or the
   attempt was stopped. A restart abandons what it finds; those attempts are lost.
+- An agent that dies and stays down leaves no attempt state either (SOL-1; fix approved by
+  Nick, 2026-12-23). Each attempt has a guard: a tiny process started with the attempt,
+  outside its cgroup, holding the read end of a pipe only the agent can write. On every
+  path the agent lives through it removes the attempt's directory (and the launcher the
+  cgroup) itself, then stands the guard down. If the agent dies first, the guard reads EOF,
+  kills the attempt cgroup, waits until `cgroup.procs` is empty, and removes the cgroup and
+  the attempt directory. It acts only on its own attempt's paths (attempt IDs are never
+  reused) and only after its owner is dead, so it cannot race live work, and it tolerates a
+  restarted agent sweeping the same paths. Under the systemd unit (`KillMode=mixed`) the
+  final kill of the unit's cgroup may take the guard too; the restart then sweeps.
 - On a shared host, every VMM launch (agents, tests, demos, any worktree) first takes one
   of four `flock` slot files under `/run/lock/flamethrower-vm-slots/` and passes the locked
   descriptor to the VMM, so the slot stays taken while an orphan lives. This is how the

@@ -183,7 +183,7 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (res vmm.Result, err er
 		}
 		defer slot.Release() //nolint:errcheck // closing our copy of a lock descriptor
 	}
-	grp, err := r.cfg.Cgroups.Create("attempt-" + spec.AttemptID)
+	grp, err := r.cfg.Cgroups.Create(cgroup.AttemptName(spec.AttemptID))
 	if err != nil {
 		return res, err
 	}

@@ -34,7 +34,17 @@ type Config struct {
 	// Clock is the source of every time reading, timer and sleep (nil: RealClock).
 	// Call deadlines (CallTimeout, ClaimTimeout) stay on the wall clock.
 	Clock Clock
+	// Guard, if set, is started for each attempt before anything of it exists on disk,
+	// and released after the agent has removed the attempt's directory (and the runner
+	// its cgroup). If this process dies in between, the guard removes them (PLAN.md
+	// slice 4: nothing is left on a node left down; cmd/flame-agent wires
+	// cgroup.Root.StartGuard). nil: no guard (tests with fake runners).
+	Guard AttemptGuard
 }
+
+// AttemptGuard starts the guard of one attempt's local state: its directory dir and its
+// cgroup. release stands the guard down.
+type AttemptGuard func(id domain.AttemptID, dir string) (release func(), err error)
 
 // CrashFunc is called at named crash points.
 type CrashFunc func(point string)
@@ -531,6 +541,24 @@ func (n *Node) start(g Grant) {
 	}()
 }
 
+// guardAttempt starts the attempt's guard and returns its release. A guard that cannot
+// start is logged and the attempt runs without it: the state is then still removed on
+// every path this process lives through, and at its next start.
+func (n *Node) guardAttempt(id domain.AttemptID, dir string, log *slog.Logger) func() {
+	if n.cfg.Guard == nil {
+		return func() {}
+	}
+	abs, err := filepath.Abs(dir)
+	if err == nil {
+		var release func()
+		if release, err = n.cfg.Guard(id, abs); err == nil {
+			return release
+		}
+	}
+	log.Warn("attempt guard not started", "err", err)
+	return func() {}
+}
+
 func (n *Node) forget(id domain.AttemptID) {
 	n.mu.Lock()
 	delete(n.attempts, id)
@@ -541,6 +569,8 @@ func (n *Node) forget(id domain.AttemptID) {
 func (n *Node) runGrant(ctx context.Context, g Grant) {
 	log := n.log.With("attempt_id", g.AttemptID.String(), "job_id", g.Spec.JobID.String())
 	dir := filepath.Join(n.cfg.StateDir, "attempts", g.AttemptID.String())
+	// Deferred calls run last-first: the directory is removed, then the guard released.
+	defer n.guardAttempt(g.AttemptID, dir, log)()
 	defer os.RemoveAll(dir)
 	n.mu.Lock()
 	sid := n.session
