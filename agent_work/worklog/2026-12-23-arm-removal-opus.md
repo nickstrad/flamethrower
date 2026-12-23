@@ -14,8 +14,8 @@ architecture-aware placement and agent packaging).
   start on a non-amd64 host; `flame preflight` adds a FAIL `arch` row on such a host (no
   row on amd64, so the x86 report is unchanged); `flame image push` maps x86_64 only.
 - Builds and demos: `make cross` and the gate build linux/amd64 only (the darwin/arm64 CLI
-  build went too); `demo-s1-arm64`, `scripts/demo-s1-arm64.sh`,
-  `agent_work/scripts/qemu-arm64-probe.sh` and `docs/knowledge/arm64-legs.md` deleted;
+  build went too); the `demo-s1-arm64` target and its script, the emulator probe script and the
+  knowledge note on the ARM legs deleted (paths in the report);
   aarch64 pins and the aarch64 path of `images/build-images.sh` and `kvm-smoke.sh` removed.
   `demo-s5` now ends in PASS: a 4-vCPU job on a 2-vCPU node replaces the arm64 pin as the
   `no_eligible_node` case, and `--arch riscv64` replaces the arm64 pin as the refusal.
@@ -24,7 +24,7 @@ architecture-aware placement and agent packaging).
 
 ## Model changes
 
-The model properties (PLAN.md sections 2.2–2.4: lifecycles, the commit rule and
+The model properties (PLAN.md section 2.2, 2.3 and 2.4: lifecycles, the commit rule and
 membership are unchanged) lost their arm64 nodes and images: `imageArchs` has two
 amd64-only tags (`alpine:v1` and an unmoved `stable`), nodes are amd64, and the
 "refused arch pin" submit branch is gone because no generated pin can be refused any
@@ -42,14 +42,14 @@ migration rather than editing 00001) are recorded in the report, not tooling fri
 
 Changed: `gate.sh` (linux/amd64 builds only), `run-demos.sh` (no `demo-s1-arm64`),
 `kvm-smoke.sh` (no aarch64 branch), `sol-left-down.sh` (non-x86 host is FAIL, not
-PENDING); deleted `qemu-arm64-probe.sh` and its index line in
+PENDING); deleted the emulator probe script and its index line in
 `agent_work/scripts/README.md`.
 
 ## Knowledge
 
 Updated `agent_work/kb/vm1-firecracker-facts.md`, `docs/knowledge/README.md`,
 `docs/knowledge/demo-oracles.md` (ARM rows removed, slice 5 rows rewritten, counts
-redone), `docs/knowledge/jailer.md`; deleted `docs/knowledge/arm64-legs.md` and the
+redone), `docs/knowledge/jailer.md`; deleted the knowledge note on the ARM legs and the
 resolved pain point about the emulator console. Updated the open pain point
 `agent_work/pain-points/2026-12-23-websearch-generic-results.md` so it no longer points
 at the removed section.
