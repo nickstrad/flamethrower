@@ -21,7 +21,7 @@ set -u
 cd "$(git rev-parse --show-toplevel)" || exit 2
 RUNS=${1:-6}
 REF=${SOL_REF:-origin/sol/adversarial}
-[ "$(uname -m)" = x86_64 ] || { echo "VERDICT: PENDING (x86_64 host)"; exit 1; }
+[ "$(uname -m)" = x86_64 ] || { echo "VERDICT: FAIL (x86_64 hosts only, PLAN.md D26)"; exit 1; }
 [ -d images/out/x86_64 ] || { echo "sol-left-down: images/out/x86_64 missing (make images, or symlink images/out)" >&2; exit 2; }
 T=$(mktemp -d /tmp/flamethrower-sol-left-down.XXXXXX)
 for f in cluster.py host_runs.py; do

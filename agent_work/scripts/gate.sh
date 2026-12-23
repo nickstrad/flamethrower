@@ -76,13 +76,10 @@ if [ -f internal/pgstore/sqlc.yaml ]; then
   make -s sqlc || bad "sqlc generate"
   git diff --quiet -- internal/pgstore || bad "sqlc output differs from the committed files"
 fi
-step "cross builds"
-for arch in amd64 arm64; do
-  for c in flame flamed flame-agent flame-init; do
-    CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o "$TMPB/$c-$arch" ./cmd/$c || bad "build $c linux/$arch"
-  done
+step "static builds (linux/amd64; the platform is x86_64 only, PLAN.md D26)"
+for c in flame flamed flame-agent flame-init; do
+  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$TMPB/$c-amd64" ./cmd/$c || bad "build $c linux/amd64"
 done
-CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -o "$TMPB/flame-darwin" ./cmd/flame || bad "build flame darwin/arm64"
 step "git diff --check"
 git diff --check "$BASE" || bad "whitespace"
 step "gate self-test (the gate's checks reject what they must)"

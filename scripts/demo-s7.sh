@@ -54,7 +54,7 @@ for i in 1 2; do sub --image demo:v1 -- sh -c "echo queued-$i > out/q" >> "$W/jo
 # An input uploaded by a submit that is then refused: its blob is reachable from nothing.
 head -c 4096 /dev/urandom > "$W/orphan.bin"
 ORPHAN=$(sha256sum < "$W/orphan.bin" | cut -d' ' -f1); ORPHAN=blobs/sha256/${ORPHAN:0:2}/$ORPHAN
-$FLAME job submit --image demo:v1 --arch arm64 --input x="$W/orphan.bin" -- true >/dev/null 2>&1 && no "arm64 job on x86 image accepted"
+$FLAME job submit --image demo:v1 --vcpus 64 --input x="$W/orphan.bin" -- true >/dev/null 2>&1 && no "64-vCPU job accepted"
 for _ in $(seq 1 200); do [ "$(sql "select count(*) from jobs where state='RUNNING'")" = 2 ] && break; sleep 0.1; done
 note "$(sql "select count(*) from jobs where state='RUNNING'") jobs running, $(sql "select count(*) from jobs where state='PENDING'") pending: dropping the database"
 OLD_EPOCH=$(sql "select epoch_id from meta")

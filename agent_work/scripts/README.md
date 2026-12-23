@@ -16,10 +16,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `kvm-smoke.sh [KERNEL] [ROOTFS] [SECONDS]` — checks `/dev/kvm` from the current execution
   context and boots one throwaway Firecracker microVM with `--no-api --config-file`, on a
   copy of the rootfs; passes when the guest kernel starts and a marker (default `login:`,
-  override with `KVM_SMOKE_MARKER`) appears on the serial console. Works on x86_64 and
-  aarch64 hosts (picks boot arguments by `uname -m`). Run from anywhere. Last run: vm-1,
-  2026-12-23, `VERDICT: PASS` (Firecracker v1.17.0, guest Linux 4.14.174 from the shared
-  hello image; aarch64 path not yet run on any device). Added by Fable 5.2, plan, 2026-12-23.
+  override with `KVM_SMOKE_MARKER`) appears on the serial console. x86_64 hosts only;
+  fails on any other. Run from anywhere. Last run: vm-1, 2026-12-23, `VERDICT: PASS`
+  (Firecracker v1.17.0, guest Linux 4.14.174 from the shared hello image). Added by Fable 5.2, plan, 2026-12-23.
 - `check-agent-work.sh <base-ref>|--all` — fails unless the change adds a work-log file
   with all four sections filled, every path it names exists, every script here has an
   index line, and every pain point has a `Reporter:` line; a change to the model files
@@ -30,7 +29,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
 - `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
-  `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
+  `go test ./...`, property budget, import check, static linux/amd64 builds, check-agent-work. Takes the
   host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Since the repair
   round it also fails on integration tests that skip outside `gate-skip-allowlist.txt`
   and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
@@ -38,19 +37,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
   `TestAgentAgainstControlPlane`. Last run: see the strengthening repair-round work log.
   Added by Opus 5.5, build, 2026-12-23.
-- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`,
-  including `demo-s1-arm64`) one after another from an emptied demo bucket, one log per
+- `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
+  one after another from an emptied demo bucket, one log per
   target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
   line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
   it boots VMs, so not beside a gate or another demo. Last run: see the strengthening
   repair-round report. Added by Opus 5.5, strengthening repair round, 2026-12-23.
-- `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
-  under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
-  no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
-  the guest restarted with QEMU exit 0. It attaches no job drives: it checks the profile,
-  not the guest protocol. Prints `VERDICT: PENDING` if QEMU is absent. Last run: vm-1,
-  2026-12-23, `VERDICT: PASS` in about 3 s (QEMU 8.2.2, image from `opus/build`). Added by
-  Fable 5.2, rulings pass, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
