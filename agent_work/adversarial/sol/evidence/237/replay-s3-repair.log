@@ -1,22 +1,20 @@
-case=s3-repair seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+case=s3-repair seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
 crash a exit 86
-signal owned PID 747274 15 cwd /root/Software/flamethrower-adv-sol
-signal owned PID 746218 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 768367 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 767288 15 cwd /root/Software/flamethrower-adv-sol
 crash flamed exit 86
-signal owned PID 748565 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 769369 15 cwd /root/Software/flamethrower-adv-sol
 crash flamed exit 86
 crash flamed exit 86
-signal owned PID 749052 15 cwd /root/Software/flamethrower-adv-sol
 crash flamed exit 86
-  PASS 0faac6a16f7f4a1b88002351e1149c20 SUCCEEDED  
-  PASS 4402a5283a41484e887b91513f8391a3 SUCCEEDED  
-  PASS 7bbf196b851c491e8869b499dde53426 SUCCEEDED  
-  PASS ac2fb160c1cb4036bca0d324f1d32736 SUCCEEDED  
-  jobs=4 specs=4 results=4
+  PASS 7241f5a434a9430ebd630e1b926a5a88 SUCCEEDED
+  PASS 78ea0d3a713e44309882db369d723538 SUCCEEDED
+  PASS a178d6c9420245d9a0a6e4f0b1b7f0fc SUCCEEDED
+  jobs=3 specs=3 results=3
   blobs read back and verified: 2 (0 failed)
 AUDIT: PASS
- 
+
 s3-repair checked autonomous recovery and stable charges
-signal owned PID 748793 15 cwd /root/Software/flamethrower-adv-sol
-signal owned PID 749217 15 cwd /root/Software/flamethrower-adv-sol
-fixture /tmp/flamethrower-sol-repair237-9s61cfp0 schema/prefix sol_4cc0fdbfa7e1
+signal owned PID 769556 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 769839 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-repair237-ggz8wth4 schema/prefix sol_1c11c854a107

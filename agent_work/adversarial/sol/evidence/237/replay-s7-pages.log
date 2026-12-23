@@ -1,6 +1,6 @@
-case=s7-pages seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+case=s7-pages seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
 === RUN   TestSol237Pages
-    adv_sol237_test.go:317: 1000-key first page next=jobs/01a2a201cb73702d840851a94a08ce5c/attempts/01a2a201cc0c73649c4ad3a890067dfd/page-padding/0996; independent 2-row inventory; 2 rebuilds; old Complete refused; new winner=01a2a201df7574b0b6d05e78b329f5fa
---- PASS: TestSol237Pages (8.04s)
+    adv_sol237_test.go:338: 1000-key first page next=jobs/01a2a2076b2d7444ad23710cb3740fb0/attempts/01a2a2076c047c85ad3c26541c06fd1f/page-padding/0996; independent 2-row inventory; 2 rebuilds; old Complete refused; new winner=01a2a2078d6c7e93a7c118530b39bda2
+--- PASS: TestSol237Pages (13.74s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/control	8.050s
+ok  	github.com/nickstrad/flamethrower/internal/control	14.793s

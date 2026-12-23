@@ -1,0 +1,65 @@
+case=s2-submit seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
+=== RUN   TestSol237Submit
+    adv_sol237_test.go:345: [rapid] test #1 start (seed 731)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #1 OK (408.190005ms)
+    adv_sol237_test.go:345: [rapid] test #2 start (seed 732)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #2 OK (381.278249ms)
+    adv_sol237_test.go:345: [rapid] test #3 start (seed 734)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 3
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #3 OK (359.454475ms)
+    adv_sol237_test.go:345: [rapid] test #4 start (seed 737)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #4 OK (333.366178ms)
+    adv_sol237_test.go:345: [rapid] test #5 start (seed 741)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #5 OK (322.431321ms)
+    adv_sol237_test.go:345: [rapid] test #6 start (seed 746)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 2
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #6 OK (358.17505ms)
+    adv_sol237_test.go:345: [rapid] test #7 start (seed 752)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #7 OK (337.204904ms)
+    adv_sol237_test.go:345: [rapid] test #8 start (seed 759)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #8 OK (376.439897ms)
+    adv_sol237_test.go:345: [rapid] test #9 start (seed 767)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 0
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #9 OK (321.976476ms)
+    adv_sol237_test.go:345: [rapid] test #10 start (seed 776)
+    membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
+    membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
+    adv_sol237_test.go:395: ADMITTING observed after spec persistence; moved tag; explicit defaults recover original pin; changed request conflicts; one spec and no accidental grant
+    adv_sol237_test.go:345: [rapid] test #10 OK (355.138231ms)
+    adv_sol237_test.go:345: [rapid] OK, passed 10 tests (3.55545619s)
+--- PASS: TestSol237Submit (3.56s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	4.609s
+  PASS 446a48d49acb4fb184a6023be7f10802 SUCCEEDED
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+
+s2-submit PASS lost durable reply; tag moved; explicit defaults recover original pin; one grant/execution; output fixture matches
+signal owned PID 777418 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 777303 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-submit237-ue2wufmi schema/prefix sol_a2011a38c27d

@@ -1,14 +1,14 @@
 case=s3-backlog seed=731 test_head=937c13f6e812746229493c2fa5c301055de0a69b landed_base=2b8d091
 backlog bound: N=4 max_dispatches=4 stage=120 timeout=5 collect=120 lease=10 reaper=1 claim=2; measured startup= 2.6573298647999763 overhead budget= 6.314659729599953 B= 4134.3146597296
-  PASS 0881a43a96e942089495ba6c49a511e1 SUCCEEDED  
-  PASS 22ac962a450a44ddb9c928b314d816c9 SUCCEEDED  
-  PASS 53e270297db54a0b80810511dbab82a5 SUCCEEDED  
-  PASS cb9be834b6244a4084f415aeb75f056e SUCCEEDED  
-  PASS f8fc57af7566433b86cd4de2e5e9c559 CANCELLED  
+  PASS 0881a43a96e942089495ba6c49a511e1 SUCCEEDED
+  PASS 22ac962a450a44ddb9c928b314d816c9 SUCCEEDED
+  PASS 53e270297db54a0b80810511dbab82a5 SUCCEEDED
+  PASS cb9be834b6244a4084f415aeb75f056e SUCCEEDED
+  PASS f8fc57af7566433b86cd4de2e5e9c559 CANCELLED
   jobs=5 specs=5 results=5
   blobs read back and verified: 2 (0 failed)
 AUDIT: PASS
- 
+
 s3-backlog PASS lost original grant replayed across capacity changes; D23 head-of-line blocking; real backlog drained within computed bound
 signal owned PID 741963 15 cwd /root/Software/flamethrower-adv-sol
 signal owned PID 741760 15 cwd /root/Software/flamethrower-adv-sol

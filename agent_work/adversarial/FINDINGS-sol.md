@@ -59,76 +59,94 @@ Initial named-run audits did not inventory Astra; the repaired replay's per-sign
 
 ## Slices 2/3/7 (reassigned lane)
 
-Sol/Codex · 2026-12-23. Product target: landed `main`
-`2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d`. Merge checkpoint `97f000c`.
-No product source changed relative to that target. Final sequential replay pending;
-the table records the case oracles and is finalized with the replay evidence below.
+Sol/Codex · 2026-12-23. **Tested product:** landed main
+`2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d`. No product source changed.
 
 | Slice | Cases / executed variants | Baseline | Status | Findings / leads |
 |---|---|---|---|---|
-| 2 | s2-submit: lost durable reply, moved tag, concurrent explicit-default replay/conflict, one real grant/execution, fixture output; s2-decide: distinct eligible successes, persisted-result barrier/lost reply/retry; s2-store: conditional bytes/restart, bounded retries/whole-call deadline, pinned cache/overlap/short-fill retry | 2b8d091 | final replay pending | none observed |
-| 3 | s3-repair: two accepted siblings on one session, agent.before_outcome, unavailable outcome reads/repeated reaping, autonomous submit/finalization recovery, never-accepted control; s3-expiry: lease ±1 µs/exact, duplicate/omitted beat, healthy absolute deadline; s3-backlog: lost claim replay across free changes, D23 blocking, reservations, bounded real-agent drain | 2b8d091 | final replay pending | none observed |
-| 7 | s7-pages: real 1000-key page boundary, independent spec/result inventory, abandoned partial and no-object grants, two rebuilds/new epoch/stale Complete; s7-gc: both lock orders, live authorized upload/expiry, exact deletion set, retained bytes/empty repeat; s7-damage: four truncated disposable copies and restored controls | 2b8d091 | leads-only | [L237-1](#l237-1) |
+| 2 | s2-submit: real ADMITTING barrier, tag move, explicit-default/conflicting resends, lost original reply, one real grant/execution and output; s2-decide: two distinct eligible successes, persisted-result barrier/lost reply/retry; s2-store: distinct conditional bodies/restart, bounded retries/whole-call deadline, cache overlap/cap/eviction pressure/short-fill retry | 2b8d091 | clean | none |
+| 3 | s3-repair: two siblings on one session, actual durable stages, blocked outcome reads, two LOST/unsettled grants, exactly one charge/two dispatches each, same job through submit and both finalization crashes, never-accepted control; s3-expiry: ±1 µs/exact, duplicate/omitted beat and healthy absolute deadline; s3-backlog: lost claim replay, D23, reservations, real-agent bounded drain | 2b8d091 | clean | none |
+| 7 | s7-pages: real 1000-key page, independent inventory, abandoned partial/no-object grants, two rebuilds/new epoch, valid old outcome refused unknown_attempt, isolated new winner; s7-gc: both lock orders, live upload/expiry, exact blob/loser/old-epoch deletion sets, protected bytes/empty repeat; s7-damage: four truncated disposable copies and restored controls | 2b8d091 | leads-only | [L237-1](#l237-1) |
 
 ### Case verdicts and reproduction
 
-Use the owned Compose setup in README, build product binaries/images, then from this
-clone root run `bash agent_work/adversarial/sol/run.sh CASE 731`. Each case creates fresh
-schemas/prefixes. The helper is compiled automatically; no external credentials needed.
-`bash agent_work/adversarial/sol/run237-all.sh 731` records the full ordered replay.
-`s2-store` restarts **only** Compose project `flamethrower-adv-sol`, the private service
-created by this campaign. Run it without other users of that private endpoint.
+From this clone root, use the owned Compose/build setup in README, then
+`bash agent_work/adversarial/sol/run.sh CASE 731`. Every named case ran; no requested
+x86 variant is unrun. The helper compiles automatically. `s2-store` restarts only
+Compose project `flamethrower-adv-sol`, created by this campaign on 35432/38333.
+Do not share that private endpoint while running the case.
 
-| Case | Verdict | Evidence / bounded scope |
+| Case | Verdict | Final evidence under sol/evidence/237/ |
 |---|---|---|
-| s3-repair | PASS (initial corrected trial; final pending) | evidence/237/s3-repair.log and s3-repair.json; all four durable accepted jobs audited; sibling actual SQL/object stages recorded; charges stable during unavailable reads |
-| s3-expiry | PASS (initial trial; final pending) | evidence/237/s3-expiry.log; every boundary explicit, plus repeated healthy heartbeats until the absolute deadline |
-| s7-gc | PASS (initial corrected trial; final pending) | evidence/237/s7-gc.json; online refusal, reverse exclusion, old reused blob survives, dry/deleted exact sets, authorized partial upload survives, empty second plan |
-| s7-pages | PASS (initial trial; final pending) | evidence/237/s7-pages-first.log; first backend page has exactly 1000 keys and nonempty cursor; two expected rows independent of listing |
-| s2-decide | PASS (initial trial; final pending) | evidence/237/s2-decide.log; winner bytes read while first call held after persistence, other definite reply and first retry agree |
-| s2-store | PASS (initial trial; added deadline probe final pending) | evidence/237/s2-store-first.log; winner bytes survive owned restart; three-503 recovery, nonretried 412, retry bound; 96-byte cache reservation includes two 40-byte in-flight fills and 16-byte pin |
-| s2-submit | PASS (initial trial; final pending) | evidence/237/s2-submit-first.log and s2-submit.json; one spec/job/grant/execution, original pin after tag move, output extraction and independent audit |
-| s3-backlog | final pending | stopped invalid trials retained; D23-corrected fresh fixture in 937c13f awaits final replay |
-| s7-damage | LEAD | evidence/237/s7-damage-first.log and s7-damage.json; audits fail all damaged copies and pass all restored controls; administrative policy remains unspecified |
+| s3-repair | PASS | replay-s3-repair.log, s3-repair.json: blocked reads observed; both losses charge exactly once; same durable job survives submit.after_spec → decide.after_intent → startup decide.after_result with identical result bytes; 3 accepted specs/results audited |
+| s3-expiry | PASS | replay-s3-expiry.log: all three microsecond boundaries, duplicate and omitted grants; duplicate seq throughout healthy heartbeats cannot extend the absolute deadline |
+| s7-gc | PASS | replay-s7-gc.log, s7-gc.json: explicit maintenance-lock refusal in both directions; upload accepted while maintenance owns the lock; first DELETE after parsed URL expiry; exact 3-key dry/deleted sets; all protected bytes survive; empty second plan |
+| s7-pages | PASS | replay-s7-pages.log: first page exactly 1000 plus cursor; independently constructed two-row projection unchanged across two rebuilds; old valid outcome yields unknown_attempt and no result; new winner/output/digest match the new attempt |
+| s2-decide | PASS | replay-s2-decide.log: stored winner read before first reply release; other definite reply, retry and confirmed row agree byte for byte; distinct output bytes/digests |
+| s2-store | PASS | replay-s2-store.log: winner bytes/one key after owned restart; 503/412/retry counts and 80 ms whole-call deadline; cache reserves 96/96 including two fills and pin, refuses extra fill, evicts only a released entry, retries truncated HTTP download |
+| s2-submit | PASS | replay-s2-submit.log, submit-window-final.log, s2-submit.json: 10 rapid ADMITTING histories plus real spec PUT held after persistence; moved tag; original reply lost; one spec/job/grant/execution; same job output and audit verified |
+| s3-backlog | PASS | replay-s3-backlog.log, s3-backlog.json: invocation/response/persistence history, immutable claim replay, D23 stop, reservation totals, conservative bound printed before backlog; only ineligible job remains pending with no_eligible_node before cleanup cancel |
+| s7-damage | LEAD | replay-s7-damage.log, s7-damage.json: every damaged audit fails, malformed spec inserts no row, malformed result projects PENDING; every restored control audits clean; administrative policy remains unspecified |
+
+**Tally: 9 cases; 8 PASS, 1 LEAD, 0 VERIFIED BREAK, 0 NOT REACHED.**
+The repaired ordered replay used fixture commit
+`5a10fbf555f1e8769a88a76088867c23dc22e812`, with `SOL237_RACE=1` for all Go overlays.
+A final same-job real ADMITTING-window supplement reran s2-submit at
+`c9d5b5b` (full SHA in replay.tsv); other case code is identical to 5a10fbf.
+`ordered-replay.tsv` preserves the single-revision run; `replay.tsv` records the
+strongest executed revision per case. Product SHA is identical throughout.
 
 ### Verified breaks (reassigned lane)
 
-None observed. The earlier slice 4 SOL-1 and slice 5 L5-1 above belong to the original
-lane/base; they are not reassigned-lane findings or reruns on the repaired target.
+None. The earlier SOL-1 and L5-1 above belong to the original lane/base and are not
+reassigned findings or claimed reruns on this repaired target.
 
 ### Leads (reassigned lane)
 
 #### L237-1
 
 **Slice 7 · administrative handling of unreadable durable documents needs a policy.**
-Reproduce `bash agent_work/adversarial/sol/run.sh s7-damage 731`. In four separate
+Reproduce `bash agent_work/adversarial/sol/run.sh s7-damage 731`. In separate fresh
 copies, truncate output.tar, outcome.json, spec.json or result.json to half its bytes.
-Rebuild exits 0 in every variant. Truncated output/outcome leave a SUCCEEDED projection,
-but audit exits 1 naming the bad winner data. A truncated spec is reported unreadable
-and inserts no row; a truncated result is reported unreadable and inserts PENDING.
+Rebuild exits 0 in every variant. Damaged output/outcome leave a SUCCEEDED projection,
+but audit exits 1 identifying bad winner data. A damaged spec is reported unreadable
+and inserts no row; a damaged result is reported unreadable and inserts PENDING.
 Audit rejects both. Restoring the independent inventory and rebuilding restores a
 passing audit for every variant.
 
-This does **not** reproduce a healthy verified winner with wrong bytes: audit detects
-the damage. PLAN's administrative corruption policy is unspecified, so no correctness
-break or severity is assigned. Planner direction: decide whether unreadable documents
-make rebuild exit nonzero and whether serving the partial projection is allowed.
+This does not reproduce a healthy verified winner with wrong bytes: audit detects the
+damage. PLAN's administrative corruption policy is unspecified, so this remains a
+lead with no severity. Planner direction: decide whether unreadable documents require
+a nonzero rebuild exit and whether serving a partial projection is allowed.
 
-### Evidence, limits and proposed elevation
+### Evidence and limits
 
-Initial fixture mistakes are retained in `evidence/237/*first.log`, the stopped backlog
-log and the proxy pain point. They are not product findings. The corrected backlog
-unit is fresh and separate. No Pis, power actions, reboots, host disk filling, shared
-service restarts or product repairs. All tests use real PG/S3/HTTP/files/processes;
-clock injection is restricted to SQL time predicates. Destructive damage uses only
-fresh disposable copies. No deterministic simulation testing.
+Initial invalid proxy/read-limit/backlog trials and the first independent review's
+fixture FAIL are preserved. The first replay's affected PASS assertions were withdrawn,
+then strengthened and rerun; only the repaired evidence above supports final verdicts.
+The independent confirmation is recorded separately at closeout. No product defect was
+inferred from an invalid trial. No product repairs, Pis, power actions, reboots, host
+disk filling, shared-service restarts or deterministic simulation testing. Tests use
+real PG/S3/HTTP/files/processes; injected clocks inspect SQL time predicates only.
 
-`run.sh s7-pages-mutation 731` removes pagination only through a scratch overlay.
-The property rejects the mutant (zero rebuilt specs versus an independent two-spec
-inventory); evidence/237/mutation-pages.log. Product files remain unchanged.
+All rapid overlays ran 10 checks (each lease boundary separately) under -race. The
+backlog's bound is conservative (all possible dispatch budgets); 90-second per-job waits
+also bound the harness. This is finite case coverage, not a universal proof of liveness.
+Service digests and SHA conventions are in versions.json.
 
-- CI: retain microsecond lease-boundary and absolute-deadline checks; duplicate and omitted heartbeats must not renew grants.
-- CI: retain the after-persistence lost-result-reply family on PG/SeaweedFS; all definite responses must name one immutable winner.
-- Shared harness: retain real page crossing and the independent rebuild inventory; listing the expected set with the same code would hide omissions.
-- Make target: retain owned-store restart, whole-call deadline and real-HTTP short-cache-fill cases; avoid restarting shared development services.
+The standard scoped gate is explicitly PENDING(test-int), because its restart target
+hardcodes shared services. Owned integration validation runs separately through
+validate237.sh; it does not turn that earlier gate log into a full PASS.
+
+Mutation checks use scratch Go overlays only: pagination removal, allowing pinned
+entries to be evicted, and removing the cache reservation cap each trigger their
+intended assertion. See mutation-pages.log and mutation-cache-*.log. Product files
+remain unchanged.
+
+### Proposed elevation (Nick decides)
+
+- CI: retain microsecond lease/absolute-deadline checks, including duplicate and omitted heartbeats.
+- CI: retain the after-persistence result reply-loss family and ADMITTING-window submit replay on PG/SeaweedFS; immutable identities must survive uncertainty.
+- Shared harness: retain real page crossing with an independent rebuild inventory and valid stale outcomes; avoid vacuous old-Complete refusals.
+- Make target: retain owned-store restart, total call deadline, cache reservation/eviction pressure and truncated HTTP fill; avoid shared restarts.
 - Planner: settle L237-1 before making corruption recovery exit status a CI oracle.

@@ -1,0 +1,7 @@
+=== RUN   TestSol237Cache
+    adv_sol237_test.go:115: over-cap acquire beside pin and reservations: <nil>
+--- FAIL: TestSol237Cache (0.00s)
+FAIL
+FAIL	github.com/nickstrad/flamethrower/internal/agent	0.013s
+FAIL
+MUTATION: PASS (cache-pin detected; product files untouched)

@@ -90,3 +90,9 @@ and building with `GOMAXPROCS=2 GOFLAGS=-p=2 make -s build images`, run
 `s3-backlog`, and `s7-damage`; storage restart touches only that owned Compose
 project. Coverage and administrative recovery leads are in
 [Sol's findings](agent_work/adversarial/FINDINGS-sol.md).
+
+Supplemental integration against those owned services runs with
+`bash agent_work/adversarial/sol/validate237.sh`. The standard gate's hardcoded shared
+restart is deliberately excluded and reported pending. Scratch overlay mutation checks
+are `bash agent_work/adversarial/sol/mutate237.sh pages`, `cache-pin`, or `cache-cap`;
+case setup supplies the PG/S3 environment for the pages variant via run.sh.

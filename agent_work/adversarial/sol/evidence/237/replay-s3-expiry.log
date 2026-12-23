@@ -1,167 +1,167 @@
-case=s3-expiry seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+case=s3-expiry seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
 === RUN   TestSol237Expiry
 === RUN   TestSol237Expiry/-1µs
     adv_sol237_test.go:100: [rapid] test #1 start (seed 731)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #1 OK (277.021657ms)
+    adv_sol237_test.go:100: [rapid] test #1 OK (449.113432ms)
     adv_sol237_test.go:100: [rapid] test #2 start (seed 732)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #2 OK (225.535477ms)
+    adv_sol237_test.go:100: [rapid] test #2 OK (403.592865ms)
     adv_sol237_test.go:100: [rapid] test #3 start (seed 734)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 3
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #3 OK (225.313926ms)
+    adv_sol237_test.go:100: [rapid] test #3 OK (402.577779ms)
     adv_sol237_test.go:100: [rapid] test #4 start (seed 737)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #4 OK (220.313785ms)
+    adv_sol237_test.go:100: [rapid] test #4 OK (392.75782ms)
     adv_sol237_test.go:100: [rapid] test #5 start (seed 741)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #5 OK (225.238145ms)
+    adv_sol237_test.go:100: [rapid] test #5 OK (396.717729ms)
     adv_sol237_test.go:100: [rapid] test #6 start (seed 746)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 2
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #6 OK (245.776004ms)
+    adv_sol237_test.go:100: [rapid] test #6 OK (379.439018ms)
     adv_sol237_test.go:100: [rapid] test #7 start (seed 752)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #7 OK (260.076699ms)
+    adv_sol237_test.go:100: [rapid] test #7 OK (376.389584ms)
     adv_sol237_test.go:100: [rapid] test #8 start (seed 759)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #8 OK (289.326812ms)
+    adv_sol237_test.go:100: [rapid] test #8 OK (384.535361ms)
     adv_sol237_test.go:100: [rapid] test #9 start (seed 767)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 0
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #9 OK (315.935054ms)
+    adv_sol237_test.go:100: [rapid] test #9 OK (377.180641ms)
     adv_sol237_test.go:100: [rapid] test #10 start (seed 776)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=-1µs live=true charged=0 lease=2026-12-23 12:00:19.999999 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #10 OK (259.058033ms)
-    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (2.544482897s)
+    adv_sol237_test.go:100: [rapid] test #10 OK (346.814654ms)
+    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (3.911740122s)
 === RUN   TestSol237Expiry/0s
     adv_sol237_test.go:100: [rapid] test #1 start (seed 731)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #1 OK (305.507777ms)
+    adv_sol237_test.go:100: [rapid] test #1 OK (397.524239ms)
     adv_sol237_test.go:100: [rapid] test #2 start (seed 732)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #2 OK (267.465567ms)
+    adv_sol237_test.go:100: [rapid] test #2 OK (349.999489ms)
     adv_sol237_test.go:100: [rapid] test #3 start (seed 734)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 3
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #3 OK (254.926184ms)
+    adv_sol237_test.go:100: [rapid] test #3 OK (409.205627ms)
     adv_sol237_test.go:100: [rapid] test #4 start (seed 737)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #4 OK (257.499703ms)
+    adv_sol237_test.go:100: [rapid] test #4 OK (401.414298ms)
     adv_sol237_test.go:100: [rapid] test #5 start (seed 741)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #5 OK (281.577372ms)
+    adv_sol237_test.go:100: [rapid] test #5 OK (415.24314ms)
     adv_sol237_test.go:100: [rapid] test #6 start (seed 746)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 2
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #6 OK (281.165618ms)
+    adv_sol237_test.go:100: [rapid] test #6 OK (376.874872ms)
     adv_sol237_test.go:100: [rapid] test #7 start (seed 752)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #7 OK (270.196945ms)
+    adv_sol237_test.go:100: [rapid] test #7 OK (422.548257ms)
     adv_sol237_test.go:100: [rapid] test #8 start (seed 759)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #8 OK (264.095338ms)
+    adv_sol237_test.go:100: [rapid] test #8 OK (388.947238ms)
     adv_sol237_test.go:100: [rapid] test #9 start (seed 767)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 0
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #9 OK (276.96586ms)
+    adv_sol237_test.go:100: [rapid] test #9 OK (421.675898ms)
     adv_sol237_test.go:100: [rapid] test #10 start (seed 776)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=0s live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #10 OK (258.901421ms)
-    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (2.719325975s)
+    adv_sol237_test.go:100: [rapid] test #10 OK (405.132727ms)
+    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (3.991829105s)
 === RUN   TestSol237Expiry/1µs
     adv_sol237_test.go:100: [rapid] test #1 start (seed 731)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #1 OK (246.624661ms)
+    adv_sol237_test.go:100: [rapid] test #1 OK (396.164165ms)
     adv_sol237_test.go:100: [rapid] test #2 start (seed 732)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #2 OK (248.331918ms)
+    adv_sol237_test.go:100: [rapid] test #2 OK (393.768287ms)
     adv_sol237_test.go:100: [rapid] test #3 start (seed 734)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 3
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #3 OK (262.89164ms)
+    adv_sol237_test.go:100: [rapid] test #3 OK (479.693618ms)
     adv_sol237_test.go:100: [rapid] test #4 start (seed 737)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #4 OK (310.224598ms)
+    adv_sol237_test.go:100: [rapid] test #4 OK (589.754187ms)
     adv_sol237_test.go:100: [rapid] test #5 start (seed 741)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #5 OK (302.319066ms)
+    adv_sol237_test.go:100: [rapid] test #5 OK (570.943643ms)
     adv_sol237_test.go:100: [rapid] test #6 start (seed 746)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 2
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #6 OK (274.730878ms)
+    adv_sol237_test.go:100: [rapid] test #6 OK (428.52975ms)
     adv_sol237_test.go:100: [rapid] test #7 start (seed 752)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 1
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #7 OK (293.468345ms)
+    adv_sol237_test.go:100: [rapid] test #7 OK (433.62864ms)
     adv_sol237_test.go:100: [rapid] test #8 start (seed 759)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 2
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #8 OK (244.468915ms)
+    adv_sol237_test.go:100: [rapid] test #8 OK (397.759983ms)
     adv_sol237_test.go:100: [rapid] test #9 start (seed 767)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 0
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 3
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #9 OK (260.28922ms)
+    adv_sol237_test.go:100: [rapid] test #9 OK (497.5154ms)
     adv_sol237_test.go:100: [rapid] test #10 start (seed 776)
     membership_family_int_test.go:97: [rapid] draw delay0-ms: 1
     membership_family_int_test.go:97: [rapid] draw delay1-ms: 0
     adv_sol237_test.go:138: offset=1µs live=false charged=1 lease=2026-12-23 12:00:10 +0000 UTC deadline=2026-12-23 12:09:00 +0000 UTC
-    adv_sol237_test.go:100: [rapid] test #10 OK (271.990258ms)
-    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (2.71633945s)
+    adv_sol237_test.go:100: [rapid] test #10 OK (380.779701ms)
+    adv_sol237_test.go:100: [rapid] OK, passed 10 tests (4.570122827s)
 === RUN   TestSol237Expiry/absolute-deadline
-    adv_sol237_test.go:180: 49 healthy beats; deadline unchanged; LOST charged once
---- PASS: TestSol237Expiry (8.67s)
-    --- PASS: TestSol237Expiry/-1µs (2.54s)
-    --- PASS: TestSol237Expiry/0s (2.72s)
-    --- PASS: TestSol237Expiry/1µs (2.72s)
-    --- PASS: TestSol237Expiry/absolute-deadline (0.69s)
+    adv_sol237_test.go:192: 49 healthy beats; deadline unchanged; LOST charged once
+--- PASS: TestSol237Expiry (13.86s)
+    --- PASS: TestSol237Expiry/-1µs (3.91s)
+    --- PASS: TestSol237Expiry/0s (3.99s)
+    --- PASS: TestSol237Expiry/1µs (4.57s)
+    --- PASS: TestSol237Expiry/absolute-deadline (1.38s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/control	8.690s
+ok  	github.com/nickstrad/flamethrower/internal/control	14.910s

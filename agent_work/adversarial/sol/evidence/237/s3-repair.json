@@ -1,13 +1,471 @@
 [
   {
-    "stage_at_agent_crash": "0faac6a16f7f4a1b88002351e1149c20|01a2a200ae5870a0b67ade048adf6a4f|da4dcaa0677e4015921a526cc9a10939|RUNNING|t|f\n4402a5283a41484e887b91513f8391a3|01a2a200ae547ea3a1195f207dafe851|da4dcaa0677e4015921a526cc9a10939|RUNNING|t|f",
-    "keys_at_crash": "       318  jobs/0faac6a16f7f4a1b88002351e1149c20/attempts/01a2a200ae5870a0b67ade048adf6a4f/log/000001.log\n       786  jobs/0faac6a16f7f4a1b88002351e1149c20/spec.json\n       318  jobs/4402a5283a41484e887b91513f8391a3/attempts/01a2a200ae547ea3a1195f207dafe851/log/000001.log\n        42  jobs/4402a5283a41484e887b91513f8391a3/attempts/01a2a200ae547ea3a1195f207dafe851/log/000002.log\n      2048  jobs/4402a5283a41484e887b91513f8391a3/attempts/01a2a200ae547ea3a1195f207dafe851/output.tar\n       782  jobs/4402a5283a41484e887b91513f8391a3/spec.json\n",
-    "during_outage": "0faac6a16f7f4a1b88002351e1149c20|RUNNING|0|1\n4402a5283a41484e887b91513f8391a3|RUNNING|0|1",
+    "reaper_blocked_outcome_reads": [
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671776.994132211
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.066586966
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.21937543
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.519456275
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.521130694
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.559663966
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.705140974
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.84955058
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671777.990249908
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.054854777
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.203482063
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.459409665
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.461244596
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.493874257
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.581647793
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.742113685
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671778.990906388
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.044359785
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.161780836
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.343372636
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.345106281
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.395681003
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.475497238
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671779.661137033
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.163126538
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.19464556
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.283282813
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.54007102
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.541789297
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.609302828
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.717580525
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.952243691
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671780.991394011
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.04174984
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.11933961
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.346164808
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.348276332
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.42065634
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.53705619
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.778489921
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671781.991151292
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.046069508
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.113588125
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.283902852
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.28555379
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.334771708
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.41869286
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.624434054
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671782.99032237
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.023745392
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.132083967
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.34851961
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.350354789
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.380383154
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.517740842
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.81762451
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671783.991310583
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.039753962
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.18466129
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.29212794
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.293863392
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.346331773
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.482052214
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/attempts/01a2a20608df745f84f3ca516ab43c46/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.652766429
+      },
+      {
+        "method": "GET",
+        "path": "/flamethrower-sol/sol_1c11c854a107/jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/outcome.json",
+        "status": 503,
+        "blocked": true,
+        "observed_at": 8671784.990375066
+      }
+    ],
+    "exact_counts_after_recovery": "78ea0d3a713e44309882db369d723538|1|2\na178d6c9420245d9a0a6e4f0b1b7f0fc|1|2",
+    "stage_at_agent_crash": "78ea0d3a713e44309882db369d723538|01a2a20608db7102bbae9e64c6f0289a|68e76db68bec49b180fbe9fe01ab0e02|RUNNING|t|f\na178d6c9420245d9a0a6e4f0b1b7f0fc|01a2a20608df745f84f3ca516ab43c46|68e76db68bec49b180fbe9fe01ab0e02|RUNNING|t|f",
+    "keys_at_crash": "        42  jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/log/000001.log\n      2048  jobs/78ea0d3a713e44309882db369d723538/attempts/01a2a20608db7102bbae9e64c6f0289a/output.tar\n       782  jobs/78ea0d3a713e44309882db369d723538/spec.json\n       786  jobs/a178d6c9420245d9a0a6e4f0b1b7f0fc/spec.json\n",
+    "during_outage": "78ea0d3a713e44309882db369d723538|RUNNING|0|1\na178d6c9420245d9a0a6e4f0b1b7f0fc|RUNNING|0|1",
     "charges_stable": "0"
   },
   {
     "point": "submit.after_intent",
-    "job": "dc0b419d5d7746fb822bb01ac9eed722",
+    "job": "a2b4385e9a7347ea8736280195d2c9ce",
     "response": [
       "lost",
       "RemoteDisconnected"
@@ -16,28 +474,43 @@
   },
   {
     "point": "submit.after_spec",
-    "job": "ac2fb160c1cb4036bca0d324f1d32736",
+    "job": "7241f5a434a9430ebd630e1b926a5a88",
     "response": [
       "lost",
       "RemoteDisconnected"
     ],
-    "mid": "FINALIZING",
-    "final": {
-      "job_id": "ac2fb160c1cb4036bca0d324f1d32736",
+    "after_intent": "FINALIZING",
+    "after_result": "FINALIZING",
+    "immutable_result": {
+      "version": 1,
+      "job_id": "7241f5a434a9430ebd630e1b926a5a88",
       "state": "SUCCEEDED",
-      "accepted_at": "2026-12-23T08:25:16.77592Z",
+      "reason": "succeeded",
+      "winning_attempt": "01a2a206a1dc72d7b067f9f5a281043f",
+      "exit_code": 0,
+      "output_digest": "sha256:89a5625a5bc54df541af39083047d60e4f5cea5387c309f207125c2f4a25332a",
+      "charged_attempts": 0,
+      "executions": 1,
+      "dispatches": 1,
+      "decided_at": "2026-12-23T08:31:15.488356Z",
+      "epoch": "01a2a206029377e8bbe57cbdf19a4b80"
+    },
+    "final": {
+      "job_id": "7241f5a434a9430ebd630e1b926a5a88",
+      "state": "SUCCEEDED",
+      "accepted_at": "2026-12-23T08:31:11.085684Z",
       "charged": 0,
       "dispatched": 1,
       "executions": 1,
       "max_attempts": 3,
       "reason": "succeeded",
-      "winner": "01a2a20139dd7b1bbf8b2397f38e22ef",
+      "winner": "01a2a206a1dc72d7b067f9f5a281043f",
       "exit_code": 0,
       "spec": {
         "version": 1,
-        "job_id": "ac2fb160c1cb4036bca0d324f1d32736",
+        "job_id": "7241f5a434a9430ebd630e1b926a5a88",
         "request_sha256": "d71e1eb404b5deb8cf0616f8736ca858b998a824039f88994cd1aa0376cde11c",
-        "accepted_at": "2026-12-23T08:25:16.77592Z",
+        "accepted_at": "2026-12-23T08:31:11.085684Z",
         "image": {
           "version": 1,
           "name": "sol",
@@ -77,118 +550,30 @@
       },
       "result": {
         "version": 1,
-        "job_id": "ac2fb160c1cb4036bca0d324f1d32736",
+        "job_id": "7241f5a434a9430ebd630e1b926a5a88",
         "state": "SUCCEEDED",
         "reason": "succeeded",
-        "winning_attempt": "01a2a20139dd7b1bbf8b2397f38e22ef",
+        "winning_attempt": "01a2a206a1dc72d7b067f9f5a281043f",
         "exit_code": 0,
         "output_digest": "sha256:89a5625a5bc54df541af39083047d60e4f5cea5387c309f207125c2f4a25332a",
         "charged_attempts": 0,
         "executions": 1,
         "dispatches": 1,
-        "decided_at": "2026-12-23T08:25:21.143037Z",
-        "epoch": "01a2a200a8607ce4a12bd7c31a1cef2b"
+        "decided_at": "2026-12-23T08:31:15.488356Z",
+        "epoch": "01a2a206029377e8bbe57cbdf19a4b80"
       },
       "attempts": [
         {
-          "attempt_id": "01a2a20139dd7b1bbf8b2397f38e22ef",
+          "attempt_id": "01a2a206a1dc72d7b067f9f5a281043f",
           "ordinal": 1,
-          "node_id": "d6ab7df3f75441b0a131735f198cb0f4",
-          "session_id": "195746984d094a0f84d1515d93cb3c49",
+          "node_id": "c47e30cd027644db8390f70aee6a9946",
+          "session_id": "c9e9fac48ad54120baad266a42ebf03f",
           "state": "SUCCEEDED",
           "reason": "ok",
           "exit_code": 0,
-          "granted_at": "2026-12-23T08:25:19.065973Z",
-          "lease_expires_at": "2026-12-23T08:25:23.9635Z",
-          "deadline_at": "2026-12-23T08:34:19.065973Z",
-          "stop_requested": false,
-          "settled": true
-        }
-      ]
-    }
-  },
-  {
-    "point": "decide.after_result",
-    "job": "7bbf196b851c491e8869b499dde53426",
-    "final": {
-      "job_id": "7bbf196b851c491e8869b499dde53426",
-      "state": "SUCCEEDED",
-      "accepted_at": "2026-12-23T08:25:21.593402Z",
-      "charged": 0,
-      "dispatched": 1,
-      "executions": 1,
-      "max_attempts": 3,
-      "reason": "succeeded",
-      "winner": "01a2a20144d7774e89ec40a20c536cc5",
-      "exit_code": 0,
-      "spec": {
-        "version": 1,
-        "job_id": "7bbf196b851c491e8869b499dde53426",
-        "request_sha256": "583ce65b7936052fcc0a66a18747cb54380d7bb66f548abbbf472203626a2e75",
-        "accepted_at": "2026-12-23T08:25:21.593402Z",
-        "image": {
-          "version": 1,
-          "name": "sol",
-          "tag": "x86",
-          "init_contract": 1,
-          "archs": {
-            "amd64": {
-              "kernel": "sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2",
-              "rootfs": "sha256:596089338cb98955aba605950cef135911d4176da80a5a04ca8da931ad6f00ec",
-              "boot_args": "console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
-            }
-          }
-        },
-        "command": [
-          "sh",
-          "-c",
-          "echo result-crash > out/x"
-        ],
-        "env": {},
-        "inputs": null,
-        "resources": {
-          "vcpus": 1,
-          "mem_mib": 256,
-          "scratch_mib": 128,
-          "output_mib": 64,
-          "log_mib": 16
-        },
-        "timeout_s": 300,
-        "max_attempts": 3,
-        "arch": "any",
-        "archs": [
-          "amd64"
-        ],
-        "requires": [
-          "firecracker"
-        ]
-      },
-      "result": {
-        "version": 1,
-        "job_id": "7bbf196b851c491e8869b499dde53426",
-        "state": "SUCCEEDED",
-        "reason": "succeeded",
-        "winning_attempt": "01a2a20144d7774e89ec40a20c536cc5",
-        "exit_code": 0,
-        "output_digest": "sha256:bb3e56b863407a86947d9378d39874f9a2d3e1340837091bb9422100413a2906",
-        "charged_attempts": 0,
-        "executions": 1,
-        "dispatches": 1,
-        "decided_at": "2026-12-23T08:25:22.981215Z",
-        "epoch": "01a2a200a8607ce4a12bd7c31a1cef2b"
-      },
-      "attempts": [
-        {
-          "attempt_id": "01a2a20144d7774e89ec40a20c536cc5",
-          "ordinal": 1,
-          "node_id": "d6ab7df3f75441b0a131735f198cb0f4",
-          "session_id": "195746984d094a0f84d1515d93cb3c49",
-          "state": "SUCCEEDED",
-          "reason": "ok",
-          "exit_code": 0,
-          "granted_at": "2026-12-23T08:25:21.870421Z",
-          "lease_expires_at": "2026-12-23T08:25:24.870421Z",
-          "deadline_at": "2026-12-23T08:34:21.870421Z",
+          "granted_at": "2026-12-23T08:31:13.367835Z",
+          "lease_expires_at": "2026-12-23T08:31:18.261413Z",
+          "deadline_at": "2026-12-23T08:40:13.367835Z",
           "stop_requested": false,
           "settled": true
         }

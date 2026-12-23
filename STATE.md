@@ -102,45 +102,31 @@ No work is in flight. Private fixture services/volumes and recorded runtime dire
 
 ## Sol reassigned slices 2/3/7 checkpoint
 
-In progress in this clone on `sol/adversarial`. Landed product target: origin/main
-`2b8d091`; merge checkpoint `97f000c` incorporates it without product edits. Priority
-sequence: repair, expiry, GC, pages, decide, store, then submit/backlog/damage.
-Case drivers live in `agent_work/adversarial/sol/`; new evidence in `evidence/237/`.
-Owned Compose project `flamethrower-adv-sol` uses 35432/38333. First repair trial exposed
-a proxy fixture error (GET body decoded as PUT), documented in pain points. No product
-finding attributed. Resume from case logs and process pidfiles printed by Cluster.
+Goal/spec: run the nine cases in /root/runs/flamethrower-2026-12-22/adv-plan.md against
+landed product `2b8d091b6e3b6ce64f303e54a8ffedbd39604a6d`, without product edits.
 
-Priority cases now passed in owned trials: s3-repair, s3-expiry, s7-gc,
-s7-pages, s2-decide, s2-store. s2-submit passed with one grant/execution.
-Backlog chain stopped after two fixture failures (DTO shape, then oracle wrongly
-expected head-of-line bypass; D23 requires stopping). A fresh correction unit is
-needed; no product break is asserted. Damage copies are running.
+Status: all nine reached; repaired evidence is 8 PASS / 1 LEAD / no verified product
+breaks. Owned integration validation and fresh independent confirmation remain.
 
-Backlog fixture correction prepared by fresh Codex unit on `sol/backlog237` in
-`/tmp/flamethrower-sol237-backlog`. It loses the first occupied grant's reply,
-replays its identity while free changes, checks D23 blocking behind the two-slot
-job, then releases twice and lets a real agent drain. Syntax and whitespace checks
-pass; runtime execution is deliberately left to the parent in the lane clone.
+Done: main merged at 97f000c; fixtures strengthened after Sonnet's initial fixture
+FAIL at 5a10fbf; repaired ordered replay passed with all Go overlays under -race,
+10 rapid checks each (lease boundaries separately). Real same-job ADMITTING supplement
+at c9d5b5b passed. Effective per-case revisions: agent_work/adversarial/sol/evidence/237/replay.tsv.
+Single-revision replay: ordered-replay.tsv beside it. Initial review and invalid trials
+are preserved separately and do not support final PASS claims. No product source diff.
 
-Corrected backlog trial passed at `937c13f`: immutable replay, D23 blocking,
-conserved reservations and all four runnable outputs verified within the derived
-bound; only ARM-ineligible work remained pending. All nine cases reached in initial
-trials. No verified product break; L237-1 tracks administrative damage policy.
-Final ordered replay and independent review are next. Standard scoped gate ended
-PENDING(test-int); it intentionally avoided the shared-store restart target.
+In progress: validate237.sh uses only the owned Compose project flamethrower-adv-sol,
+ports 35432/38333. Its output is evidence/237/owned-validation.log and owned-integration.log.
+The standard gate's log remains explicitly PENDING(test-int), avoiding its shared restart.
 
-Independent Sonnet review of 6f5306e returned FAIL on three test oracles (not product
-findings): stale Complete error identity, cache eviction/cap pressure, exact post-loss
-charges. The initial ordered replay completed 8 PASS / 1 LEAD, but those three PASS
-claims are withdrawn pending strengthened reruns. Initial review and replay are kept
-in evidence/237/review-initial.md and v1-* files. One repair round adds exact oracles,
-same-job dual finalization crashes, ADMITTING-window submit, full GC deletion categories,
-lock reasons and explicit damage projections. New ordered replay and fresh confirmation
-must pass before closeout.
+Next: fresh cross-family confirmation; record owned validation; clean owned fixtures and
+review worktrees; write adv-report-sol-237.md, push sol/adversarial and write advsol237.done.
+No merge to main is authorized or planned.
 
-Fresh submit-window fixture unit prepared on `sol/submit237-window` in
-`/tmp/flamethrower-sol237-submit`: the real binary's first spec PUT is held after
-persistence while SQL says ADMITTING, the tag moves, and normalized/conflicting
-resends race. Only the original API acknowledgement is then lost; one real agent
-executes that same job. Syntax/diff checks pass. Runtime validation belongs to the
-parent in the lane clone; no services or VMs were launched by this unit.
+Open: planner owns L237-1 (rebuild administrative policy on corrupt documents); no product
+break is alleged. Original lane SOL-1/L5-1 are separate and were not rerun here.
+
+Resume: this clone, branch sol/adversarial. Process identity/exit receipts are under
+/root/runs/flamethrower-2026-12-22/. Per-case reproduction is run.sh CASE 731 after README's
+owned Compose/build setup. Inspect logs/exit receipts before relaunching; do not interrupt
+shared services or select signal targets by pattern.

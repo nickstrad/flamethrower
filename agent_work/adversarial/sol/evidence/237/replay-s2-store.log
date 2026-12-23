@@ -1,18 +1,18 @@
-case=s2-store seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
+case=s2-store seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
 === RUN   TestSol237StoreRestart
     adv_sol237_test.go:70: winner bytes before release, after different-body retry and after owned restart equal; one key
---- PASS: TestSol237StoreRestart (34.03s)
+--- PASS: TestSol237StoreRestart (28.62s)
 === RUN   TestSol237CallDeadline
-    adv_sol237_test.go:91: whole-call Timeout=80ms; observed 81.489808ms including retry handling
+    adv_sol237_test.go:91: whole-call Timeout=80ms; observed 81.421953ms including retry handling
 --- PASS: TestSol237CallDeadline (0.25s)
 === RUN   TestS3RetryRidesOut503s
---- PASS: TestS3RetryRidesOut503s (0.87s)
+--- PASS: TestS3RetryRidesOut503s (0.85s)
 === RUN   TestS3RetryStopsAtBound
---- PASS: TestS3RetryStopsAtBound (0.12s)
+--- PASS: TestS3RetryStopsAtBound (0.14s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/objstore	35.284s
+ok  	github.com/nickstrad/flamethrower/internal/objstore	30.926s
 === RUN   TestSol237Cache
-    adv_sol237_test.go:139: HTTP fills overlap: 96/96 reserved; pinned 16 bytes survived; truncated fill absent, intact retry performed second GET
---- PASS: TestSol237Cache (0.00s)
+    adv_sol237_test.go:168: HTTP fills overlap: 96/96 reserved; over-cap acquisition timed out; pinned 16 bytes survived eviction pressure; truncated fill absent, intact retry performed second GET
+--- PASS: TestSol237Cache (0.07s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/agent	0.015s
+ok  	github.com/nickstrad/flamethrower/internal/agent	1.109s

@@ -8,14 +8,14 @@ crash flamed exit 86
 crash flamed exit 86
 signal owned PID 713165 15 cwd /root/Software/flamethrower-adv-sol
 crash flamed exit 86
-  PASS 45c99a0c698a4459b88f1bcbf1349b3a SUCCEEDED  
-  PASS 70bfd24cbabf48538f33fc2b9a5aca97 SUCCEEDED  
-  PASS 82472f7a009a4a87b81ec541394400bf SUCCEEDED  
-  PASS fe5d72361e994fab8f8032a55e91b2e2 SUCCEEDED  
+  PASS 45c99a0c698a4459b88f1bcbf1349b3a SUCCEEDED
+  PASS 70bfd24cbabf48538f33fc2b9a5aca97 SUCCEEDED
+  PASS 82472f7a009a4a87b81ec541394400bf SUCCEEDED
+  PASS fe5d72361e994fab8f8032a55e91b2e2 SUCCEEDED
   jobs=4 specs=4 results=4
   blobs read back and verified: 2 (0 failed)
 AUDIT: PASS
- 
+
 s3-repair checked autonomous recovery and stable charges
 signal owned PID 712946 15 cwd /root/Software/flamethrower-adv-sol
 signal owned PID 713317 15 cwd /root/Software/flamethrower-adv-sol

@@ -1,12 +1,12 @@
-case=s7-gc seed=731 test_head=6f5306e8f8a02f910960ee2e74b5fb9bd777f964 landed_base=2b8d091
-signal owned PID 750337 15 cwd /root/Software/flamethrower-adv-sol
-signal owned PID 750170 15 cwd /root/Software/flamethrower-adv-sol
-  PASS 064721d197764e0e818bde3ba8268aaf SUCCEEDED  
-  PASS faeb6bd552714eacb716df4031f23298 RUNNING    
+case=s7-gc seed=731 test_head=5a10fbf555f1e8769a88a76088867c23dc22e812 landed_base=2b8d091
+signal owned PID 771760 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 771625 15 cwd /root/Software/flamethrower-adv-sol
+  PASS bba5f0b19ecc487da8a51f727ba21852 SUCCEEDED
+  PASS ed010ec0ec4d4d26b6c7424298dd9a98 RUNNING
   jobs=2 specs=2 results=1
   blobs read back and verified: 3 (0 failed)
 AUDIT: PASS
- 
+
 s7-gc PASS lock orders; upload drained; exact deletion set; all protected bytes unchanged
-signal owned PID 751558 15 cwd /root/Software/flamethrower-adv-sol
-fixture /tmp/flamethrower-sol-gc237-umbe9o_o schema/prefix sol_32524de9d794
+signal owned PID 773056 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-gc237-owt0ssi5 schema/prefix sol_4290aad21d45
