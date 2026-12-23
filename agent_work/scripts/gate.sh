@@ -59,6 +59,17 @@ else
   echo "gate: integration tests skipped: $nskip (not allowlisted: $nbad)"
   [ $nbad = 0 ] || bad "$nbad integration tests skipped outside gate-skip-allowlist.txt"
   [ "$(grep -c -- '^=== RUN' "$TMPB/test-int.log")" -gt 0 ] || bad "test-int ran no tests"
+  step "model coverage (a property that never reached a region is not a pass)"
+  # Each model property prints "MODEL COVERAGE <test>: <reached>/<required>" and fails
+  # itself when a required event was never reached (model_coverage_int_test.go). The
+  # gate shows the lines and fails if a profile did not run or reached less than all.
+  for t in TestModelControlPlane TestModelControlPlane_Disruptions; do
+    line=$(grep -m1 -- "^MODEL COVERAGE $t: [0-9]*/[0-9]*$" "$TMPB/test-int.log")
+    echo "  ${line:-MODEL COVERAGE $t: did not run}"
+    grep -- "^MODEL COVERAGE $t: never reached" "$TMPB/test-int.log" | sed 's/^/  /'
+    n=${line##*: }
+    [ -n "$line" ] && [ "${n%/*}" = "${n#*/}" ] || bad "model coverage: $t reached ${n:-nothing}"
+  done
   step "pinned regression seeds"
   # Seeds that once failed, rerun on the generator that found them (the named test
   # TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 replays the same case).

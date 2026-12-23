@@ -53,3 +53,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   vacuums; `--prefix` deletes one run's prefix; refuses a full clean while a demo's
   recorded PID is alive. Last run: vm-1, 2026-12-23, full clean: volumes 100/100 →
   35/100, ~4.3 GB deleted. Added by Opus 5.5, repair round, 2026-12-23.
+- `model-mutations.sh [--tree DIR] [--run REGEX] [--checks N] NAME... | --list` — plants one
+  named mutation (product or test code), runs the model property that should catch it,
+  restores the file and any rapid failure file it left, and prints `CAUGHT <name>` with
+  the seed and failure line, or `SURVIVED <name>`; exit 0 only if every mutation was
+  caught. `--tree` runs it in another checkout (a worktree of `main` shows what the old
+  property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
+  `spec-lost-reply`, `no-scenarios`, `no-crash-draws`. Needs the compose Postgres.
+  Last run: vm-1, 2026-12-23, see `agent_work/worklog/2026-12-23-strengthen-opus.md`.
+  Added by Opus 5.5, strengthen, 2026-12-23.

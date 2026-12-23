@@ -247,6 +247,22 @@ a story header above `package`:
   replayed and reordered form of each call). After each action, compare the real
   component's observable state to the model's and check every safety invariant. The real
   component is the real code on real Postgres; the injected clock is the only stand-in.
+  Draw disruptions inside the model too: a fault on any store operation the call reaches
+  (fail, or lose the reply after the store acted) and a crash at any named crash point.
+  The call is then retried and the reaper ticks; the state must equal the model that
+  applied the call once, undisturbed (`model_disrupt_int_test.go`). A draw that cannot
+  fire anything is decoration: show a mutation each new draw class catches
+  (`agent_work/scripts/model-mutations.sh`).
+- **Coverage is a verdict.** A model property declares the events its cases must reach:
+  every state the code declares, and the named events (lease expiry, late success wins
+  and loses, dispatch limit, fenced takeover, each fault kind, each crash point). It
+  fails when they are not reached, and the gate prints its `MODEL COVERAGE` line. A run
+  that never reached a region is not a pass for that region.
+- **The model follows the plan, and the code cannot outrun it.** `TestModelDriftGuard`
+  reads the code's states, crash points, store operations and `Store` methods from
+  source and fails when the model has not accounted for one. A change to the model
+  follows the PLAN.md section 2.2-2.4 rows, never the implementation: the work log names
+  them under `## Model changes` (check-agent-work enforces it).
 - **Concurrent families** for anything two callers can race on. A one-at-a-time history
   cannot show an overwritten winner or an overcommit between two steps. Generate a small
   family (two to four) of calls with distinct IDs; issue them at the same time from real
@@ -327,7 +343,9 @@ It runs, and must exit 0: `gofmt` check, `go vet ./...`, `go build ./...`,
 dependents, `make test-int`, the import-boundary check (including `cmd/flame-init`'s
 allowed imports), the `sqlc` regenerate-and-diff check, `CGO_ENABLED=0` builds for
 linux/amd64 and linux/arm64 (plus darwin/arm64 for `cmd/flame`), `git diff --check`, and
-`agent_work/scripts/check-agent-work.sh <base-ref>`. Binaries go to a temporary directory.
+`agent_work/scripts/check-agent-work.sh <base-ref>`. It also prints each model
+property's `MODEL COVERAGE` line and fails unless every profile ran and reached all of
+its required events. Binaries go to a temporary directory.
 vm-1 has four shared vCPUs: the gate takes a host-wide lock for its resource-heavy parts,
 so two gates in different worktrees queue instead of colliding.
 

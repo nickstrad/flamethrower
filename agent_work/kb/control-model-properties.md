@@ -33,3 +33,40 @@ and their runs on vm-1 (`go test ./internal/control/ -run ... -rapid.checks=N`).
 - Calls made of several transactions are modelled as several `call`s whose `apply`
   refuses to run out of order (`rPhase`), so `explain` only tries orders the code can
   produce: the reaper's loss path is expire → charge → decide.
+
+## Disruptions, coverage and drift (Opus 5.5, strengthen, 2026-12-23)
+
+Evidence: `internal/control/model_disrupt_int_test.go`, `model_coverage_int_test.go`,
+`model_drift_test.go`, `agent_work/scripts/model-mutations.sh`.
+
+- The disrupt action does not model partial effects. It draws a call and one fault (an
+  operation that call reaches; fail or lose-reply; 1st-3rd matching call) or one crash
+  point, lets the call's own action make the disturbed call first (`r.disrupt`), then
+  makes the normal call as the retry, then one reaper tick at the same instant. Only then
+  is the state compared with the model, which applied the call once, undisturbed. In
+  between, `r.lenient` skips reply comparisons (`r.answerf`) and the model comparison,
+  but `safety` still runs on the state right after the disturbed call. Keep new actions
+  in that shape: draws first, `r.disrupt(closure)` right before the real call, then
+  `r.checkFirst(got)`.
+- Crashes in process: `env.crash` (a `crasher`) is the Service's CrashFunc; an armed
+  point panics with `crashed`, `r.disrupt` recovers it and builds a new Service
+  (`env.tryRestart`). Crash points sit between transactions, so the unwinding is a
+  rollback at worst.
+- A draw that cannot fire is decoration. The first version drew faults on operations
+  no modelled call makes, and drew calls with nothing to act on (about 1 attempt per
+  case: most claims are fenced or find nothing eligible). Then "fault did not fire" was
+  most of the draws, and reverting review finding 1 survived 60 cases. `makeBusy`
+  (submit + claim on an ACTIVE capable node) and `evict-busy` fixed that. The coverage
+  verdict now fails a profile whose draws never fired.
+- Coverage is a verdict. `TestModelControlPlane` must reach every job, attempt and node
+  state the code declares, plus the events review named; `_Disruptions` must reach every
+  drawn operation, both modes, a read fault in the loss path and every crash point. The
+  old generator never produced a late success that wins or a dispatch-limit failure, even
+  at 60 cases. The `late-success` and `dispatch-limit` scenario actions drive the real
+  calls there. Coverage is probabilistic: keep each required event comfortably above
+  zero at the default 30 cases, or the gate turns flaky.
+- `TestModelDriftGuard` parses the source (go/parser): states, `x.crash("...")` literals,
+  `objstore.Op` constants and `control.Store` methods. A new one must be added to the
+  model's lists (and is then required by the coverage verdict). It found six Store
+  methods that had never been accounted for, including `MarkStopRequested`, which nothing
+  in `internal/control` calls.
