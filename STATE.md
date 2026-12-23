@@ -5,12 +5,13 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, after the strengthening confirm review).** Slices 0–8 and Fable's
-strengthening plan, steps 2–6, are on `main`: `opus/build` and then `opus/strengthen` were
-merged after passing reviews (`git log --merges -2 main`). The full gate passes, with
-three coverage verdicts, and every demo prints `VERDICT: PASS` except slice 5 and the
-slice 1 ARM leg (`PENDING`: ARM legs). Slice 9 is planned and not built. The repository
-has no CI; the gate run is the verification.
+**Status (2026-12-23, after the follow-up batch's confirm review).** Slices 0–8, Fable's
+strengthening plan (steps 2–6) and the follow-up batch are on `main`: `opus/build`,
+`opus/strengthen` and `opus/followups` were merged after passing reviews
+(`git log --merges -3 main`). The full gate passes, with three coverage verdicts, and
+every demo prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM
+legs). Slice 9 is planned and not built. The repository has no CI; the gate run is the
+verification.
 
 ## Done
 
@@ -53,36 +54,31 @@ has no CI; the gate run is the verification.
   `agent_work/worklog/2026-12-23-strengthen-confirm-fable.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
+- Follow-up batch on Nick's rulings of 2026-12-23, branch `opus/followups`, built by Opus
+  5.5, merged: SOL-1 fix (a guard per attempt removes its directory and cgroup when the
+  agent dies, PLAN.md 2.4), the slice 4 cancel leg (`internal/clustertest`),
+  `gc --delete` re-checks its lock, Sol's cases promoted (`make probe-s8` added), the
+  rebuild ruling recorded. Fable's review found F1 (the guard left the cgroup when the
+  VMM was running); Opus repaired it (ffbc097, dbfe019, e1e3f8d); Fable's confirm review
+  passed at e1e3f8d: Sol's `s4-left-down` 12 of 12, red again with the fix reverted, gate
+  `PASS` on its first run. Reports: `followups-report.md`, `followups-review-report.md`,
+  `followups-repair-report.md` and `followups-confirm-report.md` under
+  `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-followups-confirm-fable.md`.
 
 ## In progress
 
-- Follow-up batch on Nick's rulings of 2026-12-23, branch `opus/followups` (pushed), built
-  by Opus 5.5: SOL-1 fix (attempt guard, PLAN.md 2.4), the slice 4 cancel leg
-  (`internal/clustertest`), `gc --delete` re-checks its lock, Sol's cases promoted
-  (`make probe-s8` added), the rebuild ruling recorded. Build report:
-  `/root/runs/flamethrower-2026-12-22/followups-report.md`.
-- **Fable's review (2026-12-23, at c391876): findings, not merged.** Report:
-  `/root/runs/flamethrower-2026-12-22/followups-review-report.md`; work log
-  `agent_work/worklog/2026-12-23-followups-review-fable.md`. One finding blocks the merge
-  (F1): the attempt guard removes the directory but usually not the cgroup when the dead
-  agent's VMM was running; Sol's `s4-left-down` failed 10 of 15 runs
-  (`agent_work/scripts/sol-left-down.sh`). Items B, C, D and E and the scope check passed.
-  The gate at c391876 failed once and passed once: the failure is the agent property's
-  flake, which `main` has too
-  (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
-- **F1 repair (Opus 5.5, 2026-12-23): done, awaiting Fable's confirm review.** ffbc097:
-  the guard retries `rmdir` until the cgroup is gone (30 s bound, failure reported on the
-  agent's stderr); `WaitEmpty` waits for `populated 0`; `Remove`/`Sweep` retry `EBUSY`.
-  dbfe019: the gate case `TestLeftDownNodeKeepsNoAttemptState` uses a slow-dying stand-in
-  VMM (5/5 FAIL with the old guard, 5/5 PASS fixed). Sol's `s4-left-down` 15/15. Report:
-  `/root/runs/flamethrower-2026-12-22/followups-repair-report.md`. Next: Fable confirm
-  review; it merges on PASS. F2 (agent property flake) stays a separate unit.
+- Nothing.
 
 ## Next, in order
 
+0. The gate's flake, its own unit of work on `main`: `TestAgentAgainstControlPlane`
+   intermittently ends at coverage 14/15 (`stopped:collect_timeout` never reached);
+   `agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`. Until it is fixed, a
+   gate that fails only with that signature is rerun once.
 1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
-   from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done on
-   `opus/followups`). The Complete retry that can hold a drain past its deadline (A2)
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done in
+   the follow-up batch). The Complete retry that can hold a drain past its deadline (A2)
    waits for Nick's ruling; do not start it. Known and unbuilt: the blob cache trusts any
    file named by a digest after a restart (PLAN.md slice 9).
    Small, from the confirm review: make the agent property's `prepVM` always start its
@@ -123,7 +119,7 @@ has no CI; the gate run is the verification.
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- `opus/build` and `opus/strengthen` are merged; start new work from `main`. The build run was
+- `opus/build`, `opus/strengthen` and `opus/followups` are merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.

@@ -102,3 +102,8 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
   `internal/vmm/cgroup/guard_linux_test.go` and `internal/clustertest/leftdown_int_test.go`).
   Without `Pdeathsig` the guard's own `cgroup.kill` comes first, the first `cgroup.procs`
   read still lists it, the loop sleeps 50 ms and the race is missed.
+  The gate case is a strong catcher, not a certain one: with the old cleanup restored,
+  `TestLeftDownNodeKeepsNoAttemptState` failed 4 of 5 single runs in Fable's confirm
+  review (5 of 5 in the repair's own witness). When using it as a witness, run it several
+  times; `TestGuardRemovesCgroupOfASlowDyingVMM` (5 trials a run) failed 3 of 3. Added by
+  Fable 5.2, follow-up batch confirm review, 2026-12-23.

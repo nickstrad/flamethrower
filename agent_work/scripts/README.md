@@ -121,5 +121,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `VERDICT: PASS (3/3 runs)` and then `VERDICT: FAIL (5 of 6 runs …)`, the attempt cgroup
   left each time (review finding F1; 10 of 15 runs failed in all). Then, after the F1
   repair (Opus 5.5, 2026-12-23, at dbfe019): `VERDICT: PASS (15/15 runs)`, a VMM in the
-  cgroup at the kill in every run, about 35 s a run as stated. Added by Fable 5.2,
+  cgroup at the kill in every run, about 35 s a run as stated. Fable's confirm review
+  (2026-12-23, at e1e3f8d): `VERDICT: PASS (12/12 runs)`; with ffbc097's two product files
+  reverted in a scratch worktree, `VERDICT: FAIL (5 of 6 runs …)`. Added by Fable 5.2,
   follow-up batch review, 2026-12-23.
