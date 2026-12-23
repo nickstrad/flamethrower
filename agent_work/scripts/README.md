@@ -98,5 +98,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
   worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
   `orphan-sweep` all `CAUGHT` on the first run. Repair round, 2026-12-23, in the main
   checkout with nothing else running: the five agent mutations `CAUGHT (3/3 runs)` each
-  (`--repeat 3`). Added by Opus 5.5, strengthen,
+  (`--repeat 3`; runs 2 and 3 of each replayed run 1's fail file, see below). Confirm
+  review, 2026-12-23, Fable, in a scratch worktree: the script now passes
+  `-rapid.nofailfile` so every repeat draws its own cases; `a2-selffence` `CAUGHT (4/4
+  runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
+  `collect-wallclock` caught on their independent first runs. Added by Opus 5.5, strengthen,
   2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.

@@ -93,3 +93,13 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   revert, the stage and collect budgets put back on the wall clock, and the watch reading
   the wall clock (which fences forever and fails a crash scenario's liveness bound, not the
   self-fence oracle).
+- *The fence scenario does not reach the region in every case, only in every run so far*
+  (Fable's confirm review, 2026-12-23). `prepVM` accepts any VM already running, so when
+  an earlier random job's short VM is alive it submits no hang job, and that VM can end
+  before SelfFence (read from the code, not traced). The green run at 3ba1607 counted the region in 4
+  crossing steps over 6 cases. A run is still red whenever a2 is reverted: any case that
+  reaches the region fails the oracle (4 of 4 independently seeded runs), and a run in
+  which no case reached it fails the coverage verdict. Making `prepVM` always start its
+  own hang job would make it per case.
+- *`--repeat` evidence before the confirm review was one draw counted K times*:
+  `agent_work/pain-points/2026-12-23-mutation-repeat-replays-failfile.md`.

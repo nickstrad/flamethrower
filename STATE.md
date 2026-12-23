@@ -5,11 +5,12 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, after the re-review).** Slices 0–8 are on `main`: Fable's re-review
-of the repair round passed and `opus/build` was merged (the merge commit is the tip of
-`main` at that point; `git log --merges -1 main`). The full gate passes and every demo
-prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM legs). Slice
-9 is planned and not built. The repository has no CI; the gate run is the verification.
+**Status (2026-12-23, after the strengthening confirm review).** Slices 0–8 and Fable's
+strengthening plan, steps 2–6, are on `main`: `opus/build` and then `opus/strengthen` were
+merged after passing reviews (`git log --merges -2 main`). The full gate passes, with
+three coverage verdicts, and every demo prints `VERDICT: PASS` except slice 5 and the
+slice 1 ARM leg (`PENDING`: ARM legs). Slice 9 is planned and not built. The repository
+has no CI; the gate run is the verification.
 
 ## Done
 
@@ -41,24 +42,21 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
   findings 1 and 2 rerun, `demo-s3`, `demo-s4` and `demo-s7` `PASS` on an emptied store.
   Report `/root/runs/flamethrower-2026-12-22/build-rereview-report.md`; work log
   `agent_work/worklog/2026-12-23-build-rereview-fable.md`.
+- Strengthening plan, steps 2–6 (`/root/runs/flamethrower-2026-12-22/dst-tla-analysis.md`
+  section 5), branch `opus/strengthen`, merged: store-fault and crash draws in the control
+  model, the agent on an injected clock with a stateful property, coverage verdicts the
+  gate reads, demo oracles held to PLAN.md's text, the drift guard. Fable's review found
+  two mediums; Opus repaired them (4c6b147 … 3ba1607); Fable's confirm review passed at
+  3ba1607 (gate `PASS`; the self-fence revert caught in 4 of 4 independently seeded
+  runs). Reports: `strengthen-review-report.md`, `strengthen-repair-report.md` and
+  `strengthen-confirm-report.md` under `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-strengthen-confirm-fable.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
 ## In progress
 
-- Fable's strengthening plan, steps 2-6 (`/root/runs/flamethrower-2026-12-22/dst-tla-analysis.md`
-  section 5), on branch `opus/strengthen`: Fable's review (findings, not merged) and **the
-  repair round are done; Fable's confirm review is next, and it merges on PASS.** Repair
-  round (Opus, 2026-12-23, commits after a0b3069): M1, the agent property now forces every
-  region with scenario actions and has a coverage verdict the gate reads
-  (`MODEL COVERAGE TestAgentAgainstControlPlane: 15/15`); the a2 revert, the drain revert,
-  both budgets on the wall clock and the watch on the wall clock were each caught 3 runs
-  out of 3. M2, the stage and collect budgets run on the node's clock and the property
-  reaches `stage_timeout` and `collect_timeout`. Minors 3-5 fixed. Gate `PASS` at
-  38046c6; demos s0-s4 and s6-s8 `PASS`, s1-arm64 and s5 `PENDING` (ARM legs). Report:
-  `/root/runs/flamethrower-2026-12-22/strengthen-repair-report.md`; work log
-  `agent_work/worklog/2026-12-23-strengthen-repair-opus.md`. Review report:
-  `/root/runs/flamethrower-2026-12-22/strengthen-review-report.md`. Nothing is running.
+Nothing is running.
 
 ## Next, in order
 
@@ -68,6 +66,9 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
    owed), then the Complete retry that can hold a drain past its deadline. Known and
    unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
    slice 9).
+   Small, from the confirm review: make the agent property's `prepVM` always start its
+   own hang job, so the self-fence region is reached in every case and not only in every
+   run (`agent_work/kb/agent-property.md`).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
 3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
@@ -100,7 +101,7 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- `opus/build` is merged; start new work from `main`. The build run was
+- `opus/build` and `opus/strengthen` are merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.

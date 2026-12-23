@@ -94,7 +94,10 @@ for name in "$@"; do
   flags=(); [ -n "$CHECKS" ] && flags=(-rapid.checks="$CHECKS")
   caught=0
   for k in $(seq 1 "$REPEAT"); do
-    go test -count=1 -v "$pkg" -run "$test_re" "${flags[@]}" > "$SCR/log" 2>&1; trc=$?
+    # -rapid.nofailfile: a failing run must not leave a fail file, or the next --repeat run
+    # replays that saved case ("failed after 0 tests") instead of drawing its own, and K
+    # runs are one draw counted K times (Fable's confirm review, 2026-12-23).
+    go test -count=1 -v "$pkg" -run "$test_re" -rapid.nofailfile "${flags[@]}" > "$SCR/log" 2>&1; trc=$?
     [ -n "${MUTATION_LOGS:-}" ] && cp "$SCR/log" "$MUTATION_LOGS/$name.$k.log"
     if [ $trc -ne 0 ]; then
       caught=$((caught + 1))
