@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"pgregory.net/rapid"
 
 	"github.com/nickstrad/flamethrower/internal/control"
@@ -315,30 +316,86 @@ func TestMaintenanceLockExcludesServe_I14(t *testing.T) {
 	url := pgstoretest.URL(t)
 	ctx := context.Background()
 	pg := pgstoretest.Open(t, url)
-	unserve, err := pg.HoldServeLock(ctx)
+	serve, err := pg.HoldServeLock(ctx)
 	if err != nil {
 		t.Fatalf("serve lock: %v", err)
 	}
-	unserve2, err := pg.HoldServeLock(ctx)
+	serve2, err := pg.HoldServeLock(ctx)
 	if err != nil {
 		t.Fatalf("a second flamed may serve beside the first: %v", err)
 	}
 	if _, err := pg.HoldMaintenanceLock(ctx); err == nil {
 		t.Fatal("gc --delete took the lock while flamed serves")
 	}
-	unserve()
-	unserve2()
-	ungc, err := pg.HoldMaintenanceLock(ctx)
+	if err := serve.Check(ctx); err != nil {
+		t.Fatalf("Check on a held serve lock: %v", err)
+	}
+	serve.Release()
+	serve2.Release()
+	gc, err := pg.HoldMaintenanceLock(ctx)
 	if err != nil {
 		t.Fatalf("maintenance lock with no flamed serving: %v", err)
+	}
+	if err := gc.Check(ctx); err != nil {
+		t.Fatalf("Check on a held maintenance lock: %v", err)
 	}
 	if _, err := pg.HoldServeLock(ctx); err == nil {
 		t.Fatal("flamed started while gc --delete holds the lock")
 	}
-	ungc()
+	gc.Release()
 	rel, err := pg.HoldServeLock(ctx)
 	if err != nil {
 		t.Fatalf("serve after gc: %v", err)
 	}
-	rel()
+	rel.Release()
+}
+
+// Fable review finding 4: the serve lock lives on one Postgres session. When that
+// session ends (here pg_terminate_backend; a Postgres restart is the same), the lock is
+// gone and gc --delete can take it beside a serving flamed. Check and Watch must report
+// the loss, so flamed stops serving (cmd/flamed exits non-zero on it; demo-s7 checks the
+// binary). Before the fix nothing ever looked at the lock again.
+func TestServeLockLossIsDetected_I14(t *testing.T) {
+	url := pgstoretest.URL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pg := pgstoretest.Open(t, url)
+	serve, err := pg.HoldServeLock(ctx)
+	if err != nil {
+		t.Fatalf("serve lock: %v", err)
+	}
+	defer serve.Release()
+	watched := make(chan error, 1)
+	wctx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	go func() { watched <- serve.Watch(wctx, 50*time.Millisecond) }()
+	if err := serve.Check(ctx); err != nil {
+		t.Fatalf("Check before the loss: %v", err)
+	}
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer admin.Close(ctx)
+	var ok bool
+	if err := admin.QueryRow(ctx, "SELECT pg_terminate_backend($1)", serve.PID()).Scan(&ok); err != nil || !ok {
+		t.Fatalf("pg_terminate_backend(%d): %v, %v", serve.PID(), ok, err)
+	}
+	if err := serve.Check(ctx); err == nil {
+		t.Fatal("Check passed after the lock's backend was terminated")
+	}
+	select {
+	case err := <-watched:
+		if err == nil {
+			t.Fatal("Watch returned nil after the loss")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("Watch did not report the lost lock within 10 s")
+	}
+	// The danger the check exists for: with the lock gone, gc --delete gets it.
+	gc, err := pg.HoldMaintenanceLock(ctx)
+	if err != nil {
+		t.Fatalf("maintenance lock after the serve lock was lost: %v", err)
+	}
+	gc.Release()
 }

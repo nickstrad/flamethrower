@@ -13,7 +13,9 @@
 # epoch were fenced (they registered again) and no attempt of the old epoch won after the
 # rebuild; unfinished jobs ran again and finished; after GC every retained spec, result,
 # image manifest and winning attempt is read back and verified, blob by blob, and the
-# deletable set is empty. Prints VERDICT: PASS / FAIL.
+# deletable set is empty; when the serve lock's Postgres session is terminated
+# (pg_terminate_backend, as a Postgres restart would), flamed notices within a few
+# seconds and exits non-zero rather than serve unlocked. Prints VERDICT: PASS / FAIL.
 set -u
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
@@ -104,5 +106,20 @@ $FLAME debug audit --blobs > "$W/audit-gc.txt" && ok "after GC: every spec, resu
 grep 'blobs read back' "$W/audit-gc.txt" | sed 's/^ */  /'
 left=$($FLAME gc | sed -n 2p)
 echo "$left" | grep -q 'deletable: 0 losing-attempt files, 0 old-epoch attempt files, 0 unreachable blobs' && ok "nothing left to collect" || no "after GC: $left"
+
+echo "-- serve lock lost"
+LP=$(grep '"flamed serving"' "$W/logs/flamed.log" | tail -1 | sed -n 's/.*"serve_lock_backend":\([0-9]*\).*/\1/p')
+P=$(pid_of flamed)
+if [ -z "$LP" ]; then no "flamed did not log its serve-lock backend"
+else
+  t=$(psql "$FLAME_PG_URL" -qAt -c "select pg_terminate_backend($LP)")
+  note "terminated the serve lock's backend $LP ($t)"
+  for _ in $(seq 1 100); do kill -0 "$P" 2>/dev/null || break; sleep 0.1; done
+  if kill -0 "$P" 2>/dev/null; then no "flamed still serving 10 s after losing its serve lock"
+  else wait "$P"; rc=$?; rm -f "$W/pids/flamed"
+    [ $rc != 0 ] && ok "flamed exited $rc after losing its serve lock: $(grep -o 'serve lock lost[^"]*' "$W/logs/flamed.log" | tail -1)" \
+      || no "flamed exited 0 after losing its serve lock"
+  fi
+fi
 verdict $FAIL
 exit $FAIL
