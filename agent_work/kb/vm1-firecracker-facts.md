@@ -27,3 +27,6 @@ Fable 5.2, plan, 2026-12-23. Every line was observed on vm-1 on that date.
   dated 2022-08-31. The machine kb records an SDK-driven boot against v1.17.0 on
   2026-09-18 from `/root/Software/agent-handler`; that directory no longer exists, so the
   code that proved it cannot be reread. PLAN.md section 6.1 re-proves it in slice 0.
+- Pushing: the clone's `origin` must be the SSH URL (`git@github.com:nickstrad/flamethrower.git`).
+  The HTTPS URL fails non-interactively with "could not read Username"; `gh` on this
+  machine is set up for SSH (Fable 5.2, 2026-12-23).
