@@ -51,7 +51,17 @@ start_agent() { # NAME [extra flags]
 }
 demo_cleanup() {
   for f in "$W"/pids/*; do [ -e "$f" ] && stop_proc "$(basename "$f")"; done
-  if [ -n "${DEMO_KEEP:-}" ]; then echo "  kept $W"; else rm -rf "$W"; fi
+  if [ -n "${DEMO_KEEP:-}" ]; then
+    echo "  kept $W, bucket prefix $FLAME_S3_BUCKET/$RUNID and schema $RUNID"
+    return 0
+  fi
+  rm -rf "$W"
+  # The run's objects and schema go with it, or the development store fills up (each
+  # run pushes the ~110 MB image). scripts/clean-demo-store.sh empties the whole bucket.
+  FLAME_S3_BUCKET=$FLAME_S3_BUCKET "$REPO/scripts/clean-demo-store.sh" --prefix "$RUNID" >/dev/null \
+    || echo "  warning: could not delete bucket prefix $FLAME_S3_BUCKET/$RUNID (scripts/clean-demo-store.sh)"
+  psql "$FLAME_PG_URL" -qAt -c "drop schema if exists \"$RUNID\" cascade" >/dev/null 2>&1 \
+    || echo "  warning: could not drop schema $RUNID"
 }
 verdict() { # FAIL-count
   if [ "$1" = 0 ]; then echo "VERDICT: PASS"; else echo "VERDICT: FAIL"; fi
