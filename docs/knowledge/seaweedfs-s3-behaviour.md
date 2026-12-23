@@ -12,4 +12,5 @@ suite (`objstoretest.Run`, `make test-int`) and `flame preflight`; Opus 5.5 buil
 - ETag is the quoted hex MD5 of the body.
 - ListObjectsV2 order is not plain byte order where `/` meets a smaller byte
   (`k/a/x` sorts before `k/a-x`). Never rely on list order; sort client-side.
-- An acknowledged write survives a container restart.
+- An acknowledged write survives a container restart (`TestS3WriteSurvivesRestart`, run by
+  `make test-s3-restart` in every gate since the repair round; first run vm-1, 2026-12-23).
