@@ -146,50 +146,68 @@ def submit_case():
    print('s2-submit PASS lost durable reply; tag moved; explicit defaults recover original pin; one grant/execution; output fixture matches',flush=True)
 
 def backlog():
- # This is a wall-clock bound, derived before fixture creation. Each job may consume
- # four dispatches with a full stage+execution+collect budget, lease and claim latency.
- bound=4*4*(120+5+120+10+2+1)+30
- print('backlog bound: N=4 max_dispatches=4 stage=120 timeout=5 collect=120 lease=10 reaper=1 claim=2 overhead allowance=30; B=',bound,flush=True)
+ # Measure fixture startup before starting the backlog. Every possible dispatch
+ # gets its full stage/run/collect budgets plus lease/reaper/claim time.
  began=time.monotonic()
  with Cluster('backlog237') as c:
+  setup_overhead=time.monotonic()-began
+  bound=4*4*(120+5+120+10+2+1)+2*setup_overhead+1
+  print('backlog bound: N=4 max_dispatches=4 stage=120 timeout=5 collect=120 lease=10 reaper=1 claim=2; measured startup=',setup_overhead,'overhead budget=',2*setup_overhead+1,'B=',bound,flush=True)
   cap={'vcpus':2,'mem_mib':1024,'disk_mib':8192};one={**cap,'vcpus':1};n,s=uuid.uuid4().hex,uuid.uuid4().hex
   st,_,b=c.api(f'/v1/nodes/{n}/sessions/{s}','PUT',{'name':'backlog-barrier','arch':'amd64','capabilities':['firecracker'],'capacity':cap},agent=True);assert st==200,(st,b)
   occupied,st,_=c.submit('echo occupied > out/x',timeout_s=5,max_attempts=1);assert st==200
+  history=[]
   def claim(cid,free):
-   st,_,b=c.api(f'/v1/sessions/{s}/claims/{cid}','PUT',{'free':free},agent=True);assert st==200,(st,b);return json.loads(b)['grants']
-  first=claim(uuid.uuid4().hex,one);assert len(first)==1 and first[0]['spec']['job_id']==occupied,first
-  older,st,_=c.submit('echo older > out/x',resources={'vcpus':2},timeout_s=5,max_attempts=1);assert st==200
-  small=[]
-  for i in range(2):j,st,_=c.submit(f'echo small-{i} > out/x',timeout_s=5,max_attempts=1);assert st==200;small.append(j)
-  tag=json.loads(c.cli('image','get','sol:x86').stdout)['manifest'];st,_,b=c.api('/v1/images/sol/tags/multi','PUT',{'init_contract':1,'archs':{'amd64':tag['archs']['amd64'],'arm64':tag['archs']['amd64']}});assert st==200,(st,b)
-  ineligible,st,_=c.submit('true',image='sol:multi',arch='arm64');assert st==200
+   event={'claim_id':cid,'free':free,'invoke':time.monotonic()};history.append(event)
+   try:st,_,b=c.api(f'/v1/sessions/{s}/claims/{cid}','PUT',{'free':free},agent=True)
+   except (OSError,http.client.HTTPException):event.update(response=time.monotonic(),reply='lost');raise
+   assert st==200,(st,b);grants=json.loads(b)['grants']
+   event.update(response=time.monotonic(),reply='definite',attempts=[x['attempt_id'] for x in grants],jobs=[x['spec']['job_id'] for x in grants])
+   return grants
   cid=uuid.uuid4().hex
   with Proxy(int(c.env['FLAME_LISTEN'].split(':')[1])) as cp:
    cp.drop_path=f'/v1/sessions/{s}/claims/{cid}';url=c.url;c.url=cp.url
    try:claim(cid,one);raise AssertionError('claim reply not lost')
    except (OSError,http.client.HTTPException):pass
    assert cp.drop_done
-   # A changed free advertisement on replay cannot mint another grant.
-   replay=claim(cid,cap);assert len(replay)==1 and replay[0]['spec']['job_id']==small[0],replay
-   replay2=claim(cid,{'vcpus':0,'mem_mib':0,'disk_mib':0});assert [x['attempt_id'] for x in replay2]==[x['attempt_id'] for x in replay] and [x['spec'] for x in replay2]==[x['spec'] for x in replay], 'replay changed grant identity/spec'
+   durable=c.sql(f"select attempt_id from attempts where job_id='{occupied}'")
+   assert durable and c.sql('select count(*) from attempts')=='1','lost first claim did not persist exactly one grant'
+   persistence={'attempt_id':durable,'observed_at':time.monotonic(),'proxy_events':[x for x in cp.events if x['path']==cp.drop_path]}
+   older,st,_=c.submit('echo older > out/x',resources={'vcpus':2},timeout_s=5,max_attempts=1);assert st==200
+   small=[]
+   for i in range(2):j,st,_=c.submit(f'echo small-{i} > out/x',timeout_s=5,max_attempts=1);assert st==200;small.append(j)
+   tag=json.loads(c.cli('image','get','sol:x86').stdout)['manifest'];st,_,b=c.api('/v1/images/sol/tags/multi','PUT',{'init_contract':1,'archs':{'amd64':tag['archs']['amd64'],'arm64':tag['archs']['amd64']}});assert st==200,(st,b)
+   ineligible,st,_=c.submit('true',image='sol:multi',arch='arm64');assert st==200
+   # Replaying the original lost claim cannot mint another grant when free changes.
+   replay=claim(cid,cap);assert len(replay)==1 and replay[0]['attempt_id']==durable and replay[0]['spec']['job_id']==occupied,'replay changed the durable occupied grant'
+   replay2=claim(cid,{'vcpus':0,'mem_mib':0,'disk_mib':0});assert [x['attempt_id'] for x in replay2]==[durable] and [x['spec'] for x in replay2]==[x['spec'] for x in replay],'replay changed grant identity/spec'
+   assert c.sql('select count(*) from attempts')=='1'
+   totals=c.sql("select sum(vcpus),sum(mem_mib),sum(disk_mib) from attempts where state in ('LEASED','RUNNING')");assert totals=='1|256|208',totals
+   # D23 blocks both younger jobs behind the two-slot eligible job. The node's
+   # advertised free is a ceiling: saying two free cannot erase the occupied slot.
+   assert claim(uuid.uuid4().hex,cap)==[],'younger job bypassed the blocked older job (D23)'
+   assert c.sql('select count(*) from attempts')=='1'
+   st,_,b=c.api('/v1/attempts/'+durable+'/release','POST',{'session_id':s},agent=True);assert st==200,(st,b)
+   # The released oldest job is pending again and must precede the older two-slot
+   # job, which still blocks the younger jobs after this one-slot grant.
+   full=claim(uuid.uuid4().hex,cap);assert len(full)==1 and full[0]['spec']['job_id']==occupied,'full-capacity claim did not start with oldest pending job'
    assert c.sql('select count(*) from attempts')=='2'
-   totals=c.sql("select sum(vcpus),sum(mem_mib),sum(disk_mib) from attempts where state in ('LEASED','RUNNING')");assert int(totals.split('|')[0])==2,totals
-   for a in first+replay:
-    st,_,b=c.api('/v1/attempts/'+a['attempt_id']+'/release','POST',{'session_id':s},agent=True);assert st==200,(st,b)
-   # With full capacity, the oldest fitting job is occupied again, then older.
-   full=claim(uuid.uuid4().hex,cap);assert full and full[0]['spec']['job_id']==occupied,full
    for a in full:
     st,_,b=c.api('/v1/attempts/'+a['attempt_id']+'/release','POST',{'session_id':s},agent=True);assert st==200,(st,b)
+   assert c.sql("select count(*) from attempts where state in ('LEASED','RUNNING')")=='0'
+   assert c.sql(f"select charged||'|'||dispatched from jobs where job_id='{occupied}'")=='0|2'
    c.url=url
-  # No manual completions. Real agents drain all accepted runnable work after releases.
+  # No manual completions: one real two-slot agent drains the four runnable jobs.
   c.agent('real',flags=['--vcpus','2','--mem-mib','1024'])
-  for j in [occupied,older,*small]:c.success(j,90)
+  for j,want in [(occupied,b'occupied\n'),(older,b'older\n'),(small[0],b'small-0\n'),(small[1],b'small-1\n')]:assert (c.success(j,90)/'x').read_bytes()==want
+  for j in small:
+   assert c.sql(f"select min(granted_at) <= (select min(granted_at) from attempts where job_id='{j}') from attempts where job_id='{older}'")=='t','younger small job granted before older two-slot job'
   assert c.job(ineligible)['state']=='PENDING' and c.job(ineligible)['wait_reason']=='no_eligible_node',c.job(ineligible)
   assert c.sql("select count(*) from jobs where state not in ('SUCCEEDED','FAILED','CANCELLED')")=='1'
   elapsed=time.monotonic()-began;assert elapsed<bound
-  (E/'s3-backlog.json').write_text(json.dumps({'bound_s':bound,'elapsed_s':elapsed,'replayed_grant':[{'attempt_id':x['attempt_id'],'spec':x['spec']} for x in replay],'live_reservations':totals,'jobs':[c.job(j) for j in [occupied,older,*small,ineligible]]},indent=2))
+  (E/'s3-backlog.json').write_text(json.dumps({'bound_s':bound,'measured_setup_overhead_s':setup_overhead,'elapsed_s':elapsed,'claim_history':history,'first_grant_persistence':persistence,'replayed_grant':[{'attempt_id':x['attempt_id'],'spec':x['spec']} for x in replay],'live_reservations':totals,'jobs':[c.job(j) for j in [occupied,older,*small,ineligible]]},indent=2))
   st,_,b=c.api('/v1/jobs/'+ineligible+'/cancel','POST',{});assert st==200,(st,b)
-  audit(c);print('s3-backlog PASS original claim grant replayed across free-capacity changes; oldest fitting grants; real backlog drained within bound',flush=True)
+  audit(c);print('s3-backlog PASS lost original grant replayed across capacity changes; D23 head-of-line blocking; real backlog drained within computed bound',flush=True)
 
 def damage():
  reports=[]

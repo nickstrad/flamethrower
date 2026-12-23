@@ -115,3 +115,9 @@ s7-pages, s2-decide, s2-store. s2-submit passed with one grant/execution.
 Backlog chain stopped after two fixture failures (DTO shape, then oracle wrongly
 expected head-of-line bypass; D23 requires stopping). A fresh correction unit is
 needed; no product break is asserted. Damage copies are running.
+
+Backlog fixture correction prepared by fresh Codex unit on `sol/backlog237` in
+`/tmp/flamethrower-sol237-backlog`. It loses the first occupied grant's reply,
+replays its identity while free changes, checks D23 blocking behind the two-slot
+job, then releases twice and lets a real agent drain. Syntax and whitespace checks
+pass; runtime execution is deliberately left to the parent in the lane clone.
