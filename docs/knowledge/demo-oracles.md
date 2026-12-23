@@ -71,7 +71,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "no `ADMITTING` or `FINALIZING` row left" | `demo-s3.sh:203`, `demo-s3.sh:204` | holds | holds |  |
 | "every convergence happened with no new user request" | `demo-s3.sh:55`, `demo-s3.sh:97` | weaker | holds | At `submit.after_spec` the client stayed alive and could resend; it is now killed with flamed. |
 | "20 jobs including failures and a timeout" | `demo-s3.sh:185` | weaker | holds | Printed before, not checked. |
-| "`flamed` killed ... at each named crash point in turn and restarted" | `demo-s3.sh:192` | holds | holds | New: the set of points reached is compared with the source. |
+| "`flamed` killed ... at each named crash point in turn and restarted" | `demo-s3.sh:192` | holds | holds | New: the set of points reached is compared with the source. Strengthening step 3 added `agent.after_register` and `agent.after_session_file`; the demo crashes the agent at each and requires a new registration (after the session TTL for `after_register`: deferred minor a6). |
 | "the agent killed mid-run and mid-upload" | `demo-s3.sh:117`, `demo-s3.sh:129` | weaker | holds | A kill with no VMM found passed. Mid-upload is a crash point, the method of section 7. |
 | "the object store stopped for ten seconds while heartbeats continue" | `demo-s3.sh:152` | weaker | holds | Only "agent still alive" was checked. |
 
