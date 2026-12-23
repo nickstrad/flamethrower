@@ -4,7 +4,8 @@ A control plane that sends work to a cluster of Firecracker microVMs. Nodes join
 while work runs. Object storage is the durable record; Postgres holds the live and cached
 data.
 
-**Status: slices 0 and 1 built on branch `opus/build`** (awaiting review). Read
+**Status: slices 0–7 built on branch `opus/build`** (awaiting review; slice 5's ARM legs are
+`PENDING` until a Pi or qemu is available). Read
 [PLAN.md](PLAN.md) for the design and the order it is built in, and [STATE.md](STATE.md) for
 where things stand.
 
@@ -22,6 +23,29 @@ where things stand.
 | Slice 0: preflight | Static per-arch artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
 | Slice 1: one job, one microVM | `flame run-local` classification cases, children left running, launcher killed mid-run leaves no VMM | `make demo-s1` |
 | Slice 1, emulated ARM | Reports `PENDING` until qemu-system-aarch64 is installed (PLAN.md 11 q5) | `make demo-s1-arm64` |
+| Slice 2: the first distributed job | `flamed` + one agent: image push, five jobs (one failing), bucket tree, rows, the audit oracle; the object-store contract table on SeaweedFS | `make demo-s2` |
+| Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
+| Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node | `make demo-s4` |
+| Slice 5: mixed architectures | Cross-build and aarch64 image (PASS), emulated and native ARM legs `PENDING`; arch-aware placement and refusal on vm-1; the agent as a `Delegate=yes` systemd unit | `make demo-s5` |
+| Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s); `flame top`; `/metrics` | `make demo-s6` |
+| Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
+
+Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They
+need `make deps-up images build` first and run as root (KVM, cgroups). A cluster by hand:
+
+```sh
+export FLAME_PG_URL='postgres://flame:flame-dev@127.0.0.1:25432/flame?sslmode=disable' \
+  FLAME_S3_ENDPOINT=http://127.0.0.1:28333 FLAME_S3_ACCESS_KEY=flamed FLAME_S3_SECRET_KEY=flamed-dev-secret
+bin/flamed migrate && bin/flamed serve &                      # API on 127.0.0.1:7700
+bin/flame-agent --state-dir /tmp/agent1 --vcpus 2 --mem-mib 1024 &
+bin/flame image push demo:v1 images/out/x86_64
+bin/flame job submit --wait --image demo:v1 -- sh -c 'uname -a > out/u.txt'
+bin/flame job logs -f <job_id>; bin/flame job result <job_id> --extract /tmp/out
+bin/flame node ls; bin/flame node drain <node_id>; bin/flame job cancel <job_id>; bin/flame gc
+```
+
+Operating details (every variable, crash point and route): [docs/knowledge/operating-flamethrower.md](docs/knowledge/operating-flamethrower.md).
+Systemd packaging for nodes: `deploy/systemd/`.
 
 Run a command in a microVM yourself (as root, after `make build images`):
 
@@ -33,7 +57,6 @@ Flags: `--launcher sdk|config-file`, `--timeout`, `--vcpus`, `--mem-mib`, `--scr
 `--json`. Tests: `make test` (offline), `make test-prop`, `make test-int` (needs
 `make deps-up`), `make test-vm` (boots VMs). Gate: `agent_work/scripts/gate.sh <base>`.
 
-Each slice in the plan adds a row here.
 
 ## Watching a cluster
 

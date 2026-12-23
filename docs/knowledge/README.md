@@ -12,3 +12,5 @@ what was verified, how, when and by whom. Working notes and gotchas belong in
   PUTs, slow losers, list order, durability.
 - [guest-contract.md](guest-contract.md) — what flame-init gives a job: drives, `/work`, exit
   codes, deterministic output tars.
+- [operating-flamethrower.md](operating-flamethrower.md) — flamed/flame-agent configuration,
+  crash points, the maintenance lock, rebuild, extra routes, CLI retry and the audit oracle.

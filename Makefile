@@ -14,7 +14,7 @@ LDFLAGS := -s -w
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-vm deps-up deps-down vet fmt sqlc \
-        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 gate clean
+        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 gate clean
 
 all: build
 
@@ -87,6 +87,15 @@ demo-s3: build images
 
 demo-s4: build images
 	scripts/demo-s4.sh
+
+demo-s5: build images
+	scripts/demo-s5.sh
+
+demo-s6: build images
+	scripts/demo-s6.sh
+
+demo-s7: build images
+	scripts/demo-s7.sh
 
 gate:
 	agent_work/scripts/gate.sh $${BASE:-main}

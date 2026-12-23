@@ -5,32 +5,37 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, Opus build run).** Slices 0 and 1 built on branch `opus/build`,
-harnesses `VERDICT: PASS` (`make demo-s0`, `make demo-s1`); not yet reviewed (Fable reviews
-Opus builds) or merged to `main`. Slice 2 is next.
+**Status (2026-12-23, Opus build run).** Slices 0–7 built on branch `opus/build`; every
+harness `VERDICT: PASS` except slice 5 (`PENDING`: emulated and native ARM legs) and the
+slice 1 ARM leg (`PENDING`: no qemu). Not yet reviewed (Fable reviews Opus builds) or
+merged to `main`.
 
 ## Done
 
 - Plan final (2e4e09f … 30704ed); dispositions in PLAN.md section 12.
-- Slice 0: skeleton, compose, Makefile budgets, pins and image recipe, slot locks, cgroups,
-  `flame preflight`, gate and import check. Launcher decision: SDK default, config-file
-  fallback (`docs/knowledge/launcher-qualification.md`).
-- Slice 1: flame-init, guestio, both runners, runner contract suite, `flame run-local`,
-  `scripts/demo-s1.sh`. Emulated ARM leg: `PENDING` (no qemu).
-- Written ahead, not yet exercised against services: `internal/pgstore`, `internal/control`,
-  `internal/httpapi`, `internal/agent` node loop.
+- Slice 0 (1156acb): skeleton, compose, gate, slot locks, cgroups, `flame preflight`.
+- Slice 1 (1156acb): flame-init, guestio, runners, `flame run-local`, `demo-s1`.
+- Slice 2 (6723a49, 13ea891, d04abe7): `flamed`, `flame-agent`, `flame debug audit`,
+  `demo-s2`; I4/I11/I12 concurrent families; blob-cache properties.
+- Slices 3–4 (10b17fb and the CLI-resend commit): crash points, `demo-s3`, `demo-s4`.
+- Slice 5 (d24dec8): aarch64 image, env config, systemd unit, `demo-s5`.
+- Slice 6 (9dd9dbc, 444dbb4): live logs, `flame job logs -f`, `/v1/status`, `flame top`,
+  `/metrics`, `demo-s6`.
+- Slice 7 (f5930e6, 5568068): `flamed rebuild`, `flamed gc`, maintenance lock, I10/I14
+  property, `demo-s7`.
+- Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
+  demo: README.md.
 
 ## In progress
 
-- Slice 2 (first distributed job): `cmd/flamed`, `cmd/flame-agent`, pgstore/control
-  integration tests, `scripts/demo-s2.sh`. Progress rows:
-  `/root/runs/flamethrower-2026-12-22/build-progress.md`.
+- Helper branch `helper/model-props`: stateful model properties for slices 3–5; merged
+  into `opus/build` only if its checks pass.
 
 ## Next, in order
 
-1. Slice 2, then 3 and 4 on `opus/build`.
-2. Fable review of `opus/build`; merge to `main` only on PASS.
-3. Slices 5 and 6 (slice 5's Pi leg stays `PENDING` while the Pis are down).
+1. Fable review of `opus/build`; merge to `main` only on PASS.
+2. Slice 8 (hardening: admission bound, contained bombs, jailer).
+3. ARM legs once Nick answers PLAN.md section 11 q5 and a Pi is back.
 
 ## Open decisions and blockers
 
