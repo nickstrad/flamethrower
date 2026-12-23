@@ -407,6 +407,7 @@ func (m *model) lossPath(a *mAttempt) {
 			return
 		}
 		m.stats["loss path: success outcome, another decision stands"]++
+		m.stats["late success loses"]++
 	}
 	if spent := m.settleFailure(a, domain.AttemptLost, a.outcome != ""); spent != "" {
 		m.decide(j, "failure", nil, spent, fNone)
@@ -576,6 +577,8 @@ type realState struct {
 	nodes   map[domain.NodeID]control.NodeRow
 	results map[domain.JobID][]byte
 	keys    []string // every object under jobs/
+
+	admitting []domain.JobID // ADMITTING rows, left out of jobs
 }
 
 func equalState(a, b realState) bool {
@@ -619,6 +622,13 @@ type mrun struct {
 	// membership: the current action may have changed which nodes are ACTIVE, so compare
 	// GetJob's wait reason for every pending job (I5) after it.
 	membership bool
+	// disruption (model_disrupt_int_test.go): pending is drawn by the disrupt action and
+	// consumed by the next real call; lenient is set once a disrupted call ran, so the
+	// retry's reply and state are checked against the model only after recovery;
+	// firstKind is the disrupted call's own reply.
+	pending   *disruption
+	lenient   bool
+	firstKind string
 }
 
 func (r *mrun) fatalf(format string, a ...any) {
@@ -635,6 +645,12 @@ func (r *mrun) read() realState {
 		r.fatalf("ListJobs: %v", err)
 	}
 	for _, j := range jobs {
+		if j.State == domain.JobAdmitting {
+			// Only a disrupted submit leaves one, until its retry; the model never holds
+			// one. Its spec.json, if written, is not counted either (safety).
+			st.admitting = append(st.admitting, j.JobID)
+			continue
+		}
 		st.jobs[j.JobID] = j
 		atts, err := r.e.pg.JobAttempts(r.ctx, j.JobID)
 		if err != nil {
@@ -671,8 +687,20 @@ func (r *mrun) done(unchanged bool) {
 		r.fatalf("the call changed the state; it must change nothing (I7/I8)\n%s", diffState(r.prev, cur))
 	}
 	r.safety(r.prev, cur)
-	r.compare(cur)
+	if !r.lenient {
+		r.compare(cur)
+	}
 	r.prev = cur
+}
+
+// answerf fails on a reply that differs from the model's, unless the call is the retry of
+// a disrupted call (its reply may reflect the first try's partial work; the state after
+// recovery is what must agree).
+func (r *mrun) answerf(format string, a ...any) {
+	r.rt.Helper()
+	if !r.lenient {
+		r.fatalf(format, a...)
+	}
 }
 
 func diffState(a, b realState) string {
@@ -750,6 +778,10 @@ func (r *mrun) safety(prev, cur realState) {
 			r.fatalf("attempt %s lease %v past its deadline %v (S2)", id, a.LeaseExpiresAt, a.DeadlineAt)
 		}
 		p, existed := prev.atts[id]
+		r.stats["reached attempt "+string(a.State)]++
+		if existed && p.State != a.State {
+			r.stats["edge attempt "+string(p.State)+" -> "+string(a.State)]++
+		}
 		if !existed {
 			// A new attempt is a grant (I6): to the then-current session of a node that
 			// was ACTIVE, of an eligible arch, with the capability.
@@ -791,6 +823,9 @@ func (r *mrun) safety(prev, cur realState) {
 			r.fatalf("attempt %s disappeared", id)
 		}
 	}
+	for _, n := range cur.nodes {
+		r.stats["reached node "+string(n.State)]++
+	}
 	for nid, c := range resv {
 		if n := cur.nodes[nid]; !n.Capacity.Fits(c) {
 			r.fatalf("node %s reserves %+v of %+v (I6)", nid, c, n.Capacity)
@@ -810,7 +845,11 @@ func (r *mrun) safety(prev, cur realState) {
 			r.fatalf("job %s: %d attempt rows, dispatched %d/%d, charged %d/%d (I3)", id, rows[id], j.Dispatched,
 				j.MaxDispatches, j.Charged, j.MaxAttempts)
 		}
+		r.stats["reached job "+string(j.State)]++
 		if p, ok := prev.jobs[id]; ok {
+			if p.State != j.State {
+				r.stats["edge job "+string(p.State)+" -> "+string(j.State)]++
+			}
 			if p.State != j.State && !reachable(jobNext, p.State, j.State) {
 				r.fatalf("job %s moved %s → %s (I1)", id, p.State, j.State)
 			}
@@ -861,7 +900,9 @@ func (r *mrun) safety(prev, cur realState) {
 	}
 	specs := 0
 	for _, k := range cur.keys {
-		if strings.HasSuffix(k, "/spec.json") {
+		if strings.HasSuffix(k, "/spec.json") && !slices.ContainsFunc(cur.admitting, func(id domain.JobID) bool {
+			return strings.HasPrefix(k, domain.JobPrefix(id))
+		}) {
 			specs++
 		}
 	}
@@ -1084,8 +1125,10 @@ func (r *mrun) resubmit(t *rapid.T) {
 func (r *mrun) doSubmit(id domain.JobID, req jobReq) {
 	r.rt.Helper()
 	hash := req.request().Normalize().Hash()
+	r.disrupt(func() error { _, err := r.e.svc.Submit(r.ctx, id, req.request()); return err })
 	spec, err := r.e.svc.Submit(r.ctx, id, req.request())
 	got := errKind(err)
+	r.checkFirst(got)
 	j := r.m.jobs[id]
 	switch {
 	case j != nil && j.hash != hash:
@@ -1190,8 +1233,18 @@ func (r *mrun) register(t *rapid.T) {
 		old := rapid.SampledFrom(staleSup).Draw(t, "session")
 		spec, sid, sup = m.nodes[m.sessions[old].node].spec, domain.NewSessionID(), &old
 	}
+	r.doRegister(spec, sid, sup)
+}
+
+// doRegister is Register of node spec with session sid (superseding sup), checked
+// against the model.
+func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.SessionID) {
+	r.rt.Helper()
+	m := r.m
+	r.disrupt(func() error { _, err := r.e.svc.Register(r.ctx, r.registerInput(spec, sid, sup)); return err })
 	ans, err := r.e.svc.Register(r.ctx, r.registerInput(spec, sid, sup))
 	got := errKind(err)
+	r.checkFirst(got)
 
 	// The model.
 	n := m.nodes[spec.id]
@@ -1260,12 +1313,15 @@ func (r *mrun) replayClaim(t *rapid.T) {
 func (r *mrun) doClaim(sid domain.SessionID, cid domain.ClaimID, free control.Capacity) {
 	r.rt.Helper()
 	m := r.m
+	r.disrupt(func() error { _, err := r.e.svc.Claim(r.ctx, sid, cid, free); return err })
 	grants, err := r.e.svc.Claim(r.ctx, sid, cid, free)
 	got := errKind(err)
+	r.checkFirst(got)
 	if f := m.fence(sid); f != "" {
 		if got != "fenced:"+f {
 			r.fatalf("Claim from a %s session: %s, want fenced:%s (I7)", f, got, f)
 		}
+		r.stats["fenced "+f]++
 		r.done(true)
 		return
 	}
@@ -1324,14 +1380,22 @@ func (r *mrun) doClaim(sid domain.SessionID, cid domain.ClaimID, free control.Ca
 	if len(grants) != len(order) {
 		r.fatalf("Claim granted %d jobs; model %d", len(grants), len(order))
 	}
+	inOrder := slices.Clone(order)
 	for i, g := range grants {
-		if g.Spec.JobID != order[i].id {
-			r.fatalf("grant %d is job %s; model %s (D23 order)", i, g.Spec.JobID, order[i].id)
+		if g.Spec.JobID != inOrder[i].id {
+			// The retry of a disrupted claim replays grants the first try committed, in
+			// replay order (ordinal, attempt ID), not in D23 order: match them by job.
+			r.answerf("grant %d is job %s; model %s (D23 order)", i, g.Spec.JobID, inOrder[i].id)
+		}
+		k := slices.IndexFunc(order, func(j *mJob) bool { return j != nil && j.id == g.Spec.JobID })
+		if k < 0 {
+			r.fatalf("grant %d is job %s, which the model does not grant", i, g.Spec.JobID)
 		}
 		if _, dup := m.atts[g.AttemptID]; dup {
 			r.fatalf("attempt ID %s granted twice (I3)", g.AttemptID)
 		}
-		m.grant(order[i], g.AttemptID, n, cid)
+		m.grant(order[k], g.AttemptID, n, cid)
+		order[k] = nil
 	}
 	r.done(false)
 }
@@ -1389,12 +1453,15 @@ func (r *mrun) heartbeat(t *rapid.T) {
 func (r *mrun) doHeartbeat(req control.HeartbeatReq) {
 	r.rt.Helper()
 	m, sid, seq := r.m, req.SessionID, req.Seq
+	r.disrupt(func() error { _, err := r.e.svc.Heartbeat(r.ctx, req); return err })
 	ans, err := r.e.svc.Heartbeat(r.ctx, req)
 	got := errKind(err)
+	r.checkFirst(got)
 	if f := m.fence(sid); f != "" {
 		if got != "fenced:"+f {
 			r.fatalf("Heartbeat from a %s session: %s (I7)", f, got)
 		}
+		r.stats["fenced "+f]++
 		r.done(true)
 		return
 	}
@@ -1445,7 +1512,7 @@ func (r *mrun) doHeartbeat(req control.HeartbeatReq) {
 	}
 	r.stats[fmt.Sprintf("heartbeat accepted=%v stops=%v lost=%d", accepted, len(stop) > 0, len(lost))]++
 	if ans.Accepted != accepted || !slices.Equal(ans.Stop, stop) || ans.Draining != (n.state == control.NodeDraining) {
-		r.fatalf("Heartbeat answered accepted %v stop %v draining %v; model %v %v %v", ans.Accepted, ans.Stop, ans.Draining,
+		r.answerf("Heartbeat answered accepted %v stop %v draining %v; model %v %v %v", ans.Accepted, ans.Stop, ans.Draining,
 			accepted, stop, n.state == control.NodeDraining)
 	}
 	r.done(!accepted)
@@ -1509,24 +1576,32 @@ func (r *mrun) complete(t *rapid.T) {
 		return
 	}
 	id, known := r.drawAttempt(t, "attempt", (*mAttempt).completable)
-	if known && r.m.atts[id].outcome == "" && rapid.IntRange(0, 3).Draw(t, "write-first") > 0 {
+	if known && r.m.atts[id].outcome == "" && (r.pending != nil || rapid.IntRange(0, 3).Draw(t, "write-first") > 0) {
 		r.writeOutcome(r.m.atts[id], rapid.SampledFrom([]string{"success", "success", "failure", "timeout"}).Draw(t, "outcome"))
 	}
 	f := drawFault(t)
-	dup := f == fNone && rapid.Bool().Draw(t, "duplicate")
+	if r.pending != nil {
+		f = fNone // the drawn disruption is this call's fault
+	}
+	dup := f == fNone && r.pending == nil && rapid.Bool().Draw(t, "duplicate")
 	r.begin(fmt.Sprintf("complete(known %v, fault %s, duplicate %v)", known, f, dup))
 	if known {
 		r.installFault(r.m.atts[id].job, f)
 	}
+	r.disrupt(func() error { _, err := r.e.svc.Complete(r.ctx, id); return err })
 	ans, err := r.e.svc.Complete(r.ctx, id)
 	r.e.fault.Reset()
 	got := errKind(err)
+	r.checkFirst(got)
 	want, wantRec, wantRes, unchanged := r.modelComplete(id, known, f)
 	r.stats[fmt.Sprintf("complete -> %s recorded=%v result=%v", want, wantRec, wantRes != "none")]++
-	if got != want || (err == nil && (ans.Recorded != wantRec || resultKey(ans.Result) != wantRes)) {
-		r.fatalf("Complete: %s recorded %v result %s; model %s %v %s", got, ans.Recorded, resultKey(ans.Result), want, wantRec, wantRes)
+	if r.lenient && got == "infra" {
+		r.fatalf("the retry of a disrupted Complete, with no fault left, answered infra: %v", err)
 	}
-	if err == nil && ans.Result != nil {
+	if got != want || (err == nil && (ans.Recorded != wantRec || resultKey(ans.Result) != wantRes)) {
+		r.answerf("Complete: %s recorded %v result %s; model %s %v %s", got, ans.Recorded, resultKey(ans.Result), want, wantRec, wantRes)
+	}
+	if err == nil && ans.Result != nil && !r.lenient {
 		r.checkAcked(*ans.Result)
 	}
 	r.done(unchanged)
@@ -1539,6 +1614,27 @@ func (r *mrun) complete(t *rapid.T) {
 		}
 		r.done(true)
 	}
+}
+
+// doComplete is Complete of a known attempt with no result fault, checked against the
+// model (the retry, if a disruption is pending).
+func (r *mrun) doComplete(id domain.AttemptID) {
+	r.rt.Helper()
+	r.disrupt(func() error { _, err := r.e.svc.Complete(r.ctx, id); return err })
+	ans, err := r.e.svc.Complete(r.ctx, id)
+	got := errKind(err)
+	r.checkFirst(got)
+	want, wantRec, wantRes, unchanged := r.modelComplete(id, true, fNone)
+	if r.lenient && got == "infra" {
+		r.fatalf("the retry of a disrupted Complete, with no fault left, answered infra: %v", err)
+	}
+	if got != want || (err == nil && (ans.Recorded != wantRec || resultKey(ans.Result) != wantRes)) {
+		r.answerf("Complete: %s recorded %v result %s; model %s %v %s", got, ans.Recorded, resultKey(ans.Result), want, wantRec, wantRes)
+	}
+	if err == nil && ans.Result != nil && !r.lenient {
+		r.checkAcked(*ans.Result)
+	}
+	r.done(unchanged)
 }
 
 // checkAcked: an acknowledged result is the published one (I12).
@@ -1574,8 +1670,12 @@ func (r *mrun) modelComplete(id domain.AttemptID, known bool, f rfault) (string,
 		case infra:
 			return "infra", false, "", false
 		case ok:
+			if d.winner != id {
+				m.stats["late success loses"]++ // another decision stood
+			}
 			return "ok", true, d.key(), false
 		}
+		m.stats["late success loses"]++
 		return "ok", false, answer(), false
 	}
 	state := domain.AttemptFailed
@@ -1605,8 +1705,15 @@ func (r *mrun) release(t *rapid.T) {
 		sid = r.drawSession(t, "session")
 	}
 	r.begin(fmt.Sprintf("release(known %v)", known))
+	r.doRelease(sid, id, known)
+}
+
+func (r *mrun) doRelease(sid domain.SessionID, id domain.AttemptID, known bool) {
+	r.rt.Helper()
+	r.disrupt(func() error { return r.e.svc.Release(r.ctx, sid, id) })
 	err := r.e.svc.Release(r.ctx, sid, id)
 	got := errKind(err)
+	r.checkFirst(got)
 	m := r.m
 	want, unchanged := "ok", true
 	switch {
@@ -1697,10 +1804,204 @@ func (r *mrun) drain(t *rapid.T) {
 	r.done(unchanged)
 }
 
-func (r *mrun) evict(t *rapid.T) {
-	s := r.drawNode(t)
+func (r *mrun) evict(t *rapid.T) { r.doEvict(r.drawNode(t)) }
+
+// evictBusy evicts a node that holds live attempts, after the agent wrote the outcome of
+// some of them (the node died after finishing them, before Complete): every one goes
+// through the loss path, which reads outcome.json and output.tar.
+func (r *mrun) evictBusy(t *rapid.T) {
+	var busy []nodeSpec
+	for _, s := range r.pool {
+		for _, a := range r.m.atts {
+			if a.node == s.id && a.live() && !slices.ContainsFunc(busy, func(b nodeSpec) bool { return b.id == s.id }) {
+				busy = append(busy, s)
+			}
+		}
+	}
+	if len(busy) == 0 {
+		// Make one busy: an eligible job claimed by an ACTIVE node.
+		if a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, true); a != nil {
+			busy = append(busy, r.m.nodes[a.node].spec)
+		}
+	}
+	if len(busy) == 0 {
+		r.evict(t)
+		return
+	}
+	s := rapid.SampledFrom(busy).Draw(t, "busy-node")
+	for _, id := range r.m.attIDs {
+		if a := r.m.atts[id]; a.node == s.id && a.live() && a.outcome == "" && rapid.IntRange(0, 3).Draw(t, "busy-outcome") > 0 {
+			r.writeOutcome(a, rapid.SampledFrom([]string{"success", "success", "success", "failure", "timeout"}).Draw(t, "outcome"))
+		}
+	}
+	r.doEvict(s)
+}
+
+// makeBusy submits req and claims it on an ACTIVE node with the capability; it returns
+// the new attempt, or nil if the claim granted it nothing (older jobs come first, D23).
+// With hold, a pending disruption waits for the caller's own call.
+func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
+	r.rt.Helper()
+	p := r.pending
+	if hold {
+		r.pending = nil
+		defer func() { r.pending = p }()
+	}
+	for _, sp := range r.pool {
+		if !slices.Contains(sp.caps, domain.CapFirecracker) {
+			continue
+		}
+		n := r.m.nodes[sp.id]
+		if n == nil || n.session == nil || n.state != control.NodeActive {
+			// Bring the node (back) in: a rejoin, or a takeover of a draining session.
+			pend := r.pending
+			r.pending = nil
+			var sup *domain.SessionID
+			if n != nil && n.session != nil {
+				cur := *n.session
+				sup = &cur
+			}
+			r.begin("register(scenario)")
+			r.doRegister(sp, domain.NewSessionID(), sup)
+			r.pending = pend
+			n = r.m.nodes[sp.id]
+		}
+		id := domain.NewJobID()
+		pend := r.pending
+		r.pending = nil
+		r.begin("submit(scenario)")
+		r.doSubmit(id, req)
+		r.pending = pend
+		r.begin("claim(scenario)")
+		r.doClaim(*n.session, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+		for _, a := range r.m.atts {
+			if a.job == id && a.live() {
+				return a
+			}
+		}
+		r.stats["scenario: claim did not grant the new job"]++
+		return nil
+	}
+	r.stats["scenario: no ACTIVE node with the capability"]++
+	return nil
+}
+
+// lateSuccess drives the history a late success needs: attempt A's lease runs out with
+// no outcome, the reaper charges it and the job is claimed again (B), then A's success
+// arrives and Complete(A) races B (D11: the earlier attempt's success may still win).
+func (r *mrun) lateSuccess(t *rapid.T) {
+	a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	if a == nil {
+		return
+	}
+	n := r.m.nodes[a.node]
+	r.begin("heartbeat(scenario: renew the session, not A)")
+	r.doHeartbeat(control.HeartbeatReq{SessionID: *n.session, Seq: n.lastSeq + 1})
+	d := a.lease.Sub(r.m.now)
+	r.begin(fmt.Sprintf("advance(%v, scenario: to A's lease)", d))
+	r.e.clock.Advance(d)
+	r.m.now = r.m.now.Add(d)
+	r.done(true)
+	r.reaper(t)
+	if n.session != nil {
+		r.begin("claim(scenario: B)")
+		r.doClaim(*n.session, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+	}
+	var b *mAttempt
+	for _, x := range r.m.jobAtts(a.job) {
+		if x.live() {
+			b = x
+		}
+	}
+	bFirst := b != nil && rapid.Bool().Draw(t, "b-first")
+	if bFirst {
+		// B succeeds first: A's late success then loses (and is not charged).
+		r.writeOutcome(b, "success")
+		r.begin("complete(scenario: B first)")
+		r.doComplete(b.id)
+	}
+	r.writeOutcome(a, "success")
+	r.begin("complete(scenario: A late)")
+	r.doComplete(a.id)
+	if b != nil && !bFirst {
+		// A won; B's timeout arrives after the decision and charges nothing (D11).
+		r.writeOutcome(b, rapid.SampledFrom([]string{"timeout", "failure"}).Draw(t, "b-outcome"))
+		r.begin("complete(scenario: B after A won)")
+		r.doComplete(b.id)
+	}
+}
+
+// cancelRunning cancels a job while its attempt runs, then the agent reports the stop:
+// the attempt ends CANCELLED, not LOST (PLAN.md section 2.4, stop_requested).
+func (r *mrun) cancelRunning(t *rapid.T) {
+	a := r.makeBusy(jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	if a == nil {
+		return
+	}
+	r.begin("cancel(scenario: running)")
+	res, err := r.e.svc.Cancel(r.ctx, a.job)
+	d, _, _ := r.m.decide(r.m.jobs[a.job], "cancel", nil, "", fNone)
+	if err != nil || resultKey(&res) != d.key() {
+		r.fatalf("Cancel: %v %s; model %s", err, resultKey(&res), d.key())
+	}
+	r.done(false)
+	n := r.m.nodes[a.node]
+	if n.session == nil || *n.session != a.session {
+		return
+	}
+	r.begin("heartbeat(scenario: stopped)")
+	r.doHeartbeat(control.HeartbeatReq{SessionID: a.session, Seq: n.lastSeq + 1,
+		Stopped: []control.StoppedAttempt{{AttemptID: a.id, Reason: domain.ReasonStopped}}})
+}
+
+// completeBusy: a fresh attempt finishes with a drawn outcome and Complete is called,
+// often on a job with max_attempts 1 so a failure spends the budget and Decide runs.
+func (r *mrun) completeBusy(t *rapid.T) {
+	req := jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: rapid.IntRange(1, 2).Draw(t, "busy-max-attempts"), timeoutS: 30}
+	a := r.makeBusy(req, true)
+	if a == nil {
+		return
+	}
+	r.writeOutcome(a, rapid.SampledFrom([]string{"success", "failure", "timeout"}).Draw(t, "busy-outcome"))
+	r.begin("complete(busy)")
+	r.doComplete(a.id)
+}
+
+// dispatchLimit drives a job with max_attempts 1 (2 dispatches) through two releases:
+// the second hands it back at the limit and Decide fails it (dispatch_limit, D10).
+func (r *mrun) dispatchLimit(*rapid.T) {
+	req := jobReq{tag: "multi", arch: domain.ArchAny, vcpus: 1, maxAttempts: 1, timeoutS: 30}
+	a := r.makeBusy(req, false)
+	for range 2 {
+		if a == nil {
+			return
+		}
+		r.begin("release(scenario)")
+		r.doRelease(a.session, a.id, true)
+		j := r.m.jobs[a.job]
+		if j.state != domain.JobPending {
+			return
+		}
+		a = nil
+		n := r.m.nodes[r.m.atts[r.m.jobAtts(j.id)[0].id].node]
+		if n.session == nil {
+			return
+		}
+		r.begin("claim(scenario: again)")
+		r.doClaim(*n.session, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+		for _, x := range r.m.jobAtts(j.id) {
+			if x.live() {
+				a = x
+			}
+		}
+	}
+}
+
+func (r *mrun) doEvict(s nodeSpec) {
 	r.begin("evict")
+	r.disrupt(func() error { return r.e.svc.Evict(r.ctx, s.id) })
 	err := r.e.svc.Evict(r.ctx, s.id)
+	r.checkFirst(errKind(err))
 	m := r.m
 	n := m.nodes[s.id]
 	want := "ok"
@@ -1726,7 +2027,9 @@ func (r *mrun) evict(t *rapid.T) {
 func (r *mrun) deregister(t *rapid.T) {
 	sid := r.drawSession(t, "session")
 	r.begin("deregister")
+	r.disrupt(func() error { return r.e.svc.Deregister(r.ctx, sid) })
 	err := r.e.svc.Deregister(r.ctx, sid)
+	r.checkFirst(errKind(err))
 	if err != nil {
 		r.fatalf("Deregister: %v (it is idempotent: a fenced session answers nil)", err)
 	}
@@ -1753,11 +2056,16 @@ func (r *mrun) cancel(t *rapid.T) {
 		id = rapid.SampledFrom(r.m.jobIDs).Draw(t, "job")
 	}
 	f := drawFault(t)
+	if r.pending != nil {
+		f = fNone // the drawn disruption is this call's fault
+	}
 	r.begin("cancel(fault " + f.String() + ")")
 	r.installFault(id, f)
+	r.disrupt(func() error { _, err := r.e.svc.Cancel(r.ctx, id); return err })
 	res, err := r.e.svc.Cancel(r.ctx, id)
 	r.e.fault.Reset()
 	got := errKind(err)
+	r.checkFirst(got)
 	j := r.m.jobs[id]
 	if j == nil {
 		if got != "not_found" {
@@ -1829,6 +2137,7 @@ func (r *mrun) tick(t *rapid.T) {
 
 func (r *mrun) reaper(*rapid.T) {
 	r.begin("reaper")
+	r.disrupt(func() error { return r.e.svc.ReaperTick(r.ctx) })
 	if err := r.e.svc.ReaperTick(r.ctx); err != nil {
 		r.fatalf("ReaperTick: %v", err)
 	}
@@ -1838,6 +2147,7 @@ func (r *mrun) reaper(*rapid.T) {
 
 func (r *mrun) restart(*rapid.T) {
 	r.begin("restart")
+	r.disrupt(func() error { return r.e.tryRestart(r.ctx) })
 	r.e.restart(r.rt, r.ctx)
 	for _, j := range r.m.sortedJobs() {
 		if j.state == domain.JobFinalizing {
@@ -1849,10 +2159,29 @@ func (r *mrun) restart(*rapid.T) {
 
 // Pins: I1, I2, I3, I4, I6, I7, I8, I11, I12, I13 (and I5's no_eligible_node).
 func TestModelControlPlane(t *testing.T) {
+	runModel(t, 40, map[string]int{"disrupt": 2}, baseCoverage)
+}
+
+// TestModelControlPlane_Disruptions is the same model with the disrupt action drawn far
+// more often (model_disrupt_int_test.go): faults on every store operation the modelled
+// calls make and crashes at every control crash point, each a coverage verdict.
+// Pins: I3, I4, I12 under faults and crashes; section 2.3's "charged only after its
+// outcome was checked" (review finding 1).
+func TestModelControlPlane_Disruptions(t *testing.T) {
+	runModel(t, 40, map[string]int{"disrupt": 24, "submit": 2}, disruptCoverage)
+}
+
+// runModel runs the model property: cases rapid cases (unless -rapid.checks is given),
+// the action weights below with weight overrides, and coverage as a verdict
+// (model_coverage_int_test.go).
+func runModel(t *testing.T, cases int, weights map[string]int, required func(*testing.T) []string) {
 	pgURL := pgstoretest.URL(t)
-	budget := newCaseBudget(30)
+	budget := newCaseBudget(cases)
 	stats := modelStats{}
-	defer func() { t.Logf("what the cases reached:\n%s", stats) }()
+	defer func() {
+		t.Logf("what the cases reached:\n%s", stats)
+		coverageVerdict(t, stats, required(t))
+	}()
 	budget.check(t, func(rt *rapid.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer cancel()
@@ -1891,7 +2220,11 @@ func TestModelControlPlane(t *testing.T) {
 			"agent-finish": {2, r.agentFinish}, "complete": {3, r.complete}, "release": {1, r.release}, "drain-release": {1, r.drainRelease},
 			"drain": {1, r.drain}, "evict": {1, r.evict}, "deregister": {1, r.deregister}, "cancel": {1, r.cancel},
 			"advance": {2, r.advance}, "tick": {3, r.tick}, "reaper": {1, r.reaper}, "restart": {1, r.restart},
+			"disrupt": {0, r.disrupted}, "late-success": {2, r.lateSuccess}, "dispatch-limit": {1, r.dispatchLimit}, "cancel-running": {1, r.cancelRunning},
 		} {
+			if n, ok := weights[name]; ok {
+				w.n = n
+			}
 			for i := range w.n {
 				actions[fmt.Sprintf("%s-%d", name, i)] = w.f
 			}
