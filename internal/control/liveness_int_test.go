@@ -2,10 +2,10 @@
 // finishes in bounded time while what cannot run says why.
 //
 // What these tests prove (I5, with I3 and I4 on the way): take a finite backlog of
-// three to six jobs (image amd64-only, multi-arch or arm64-only; arch any, amd64 or
-// arm64; one or two vcpus; one to three attempts; 1 s or 5 s timeouts) and one amd64 node
-// whose fake agent heartbeats, claims and completes every second of injected time, plus
-// an arm64 node that joins late or never. The first F grants (F = 0..6) meet generated
+// three to six jobs (two image tags; arch any or amd64; one, two or eight vcpus; one to
+// three attempts; 1 s or 5 s timeouts) and one node of two to four vcpus whose fake agent
+// heartbeats, claims and completes every second of injected time, plus a large node of
+// eight vcpus that joins late or never. The first F grants (F = 0..6) meet generated
 // faults: a failure or timeout outcome, an attempt the agent stops naming (its lease
 // runs out), one the agent reports stopped, one released (drain), the agent restarting
 // and taking its node over, or the agent freezing past the session TTL and rejoining.
@@ -14,9 +14,7 @@
 // eligible node joining, the bound for one attempt at a time; with exactly one
 // result.json each, charged ≤ max_attempts and dispatched ≤ max_dispatches. A job whose
 // only eligible node never joins stays PENDING and GetJob reports no_eligible_node (also
-// while the arm64 node has not joined yet, for one that later runs: it waits, then runs);
-// a job pinned to an architecture its image lacks is refused at submit and written
-// nowhere.
+// while the large node has not joined yet, for one that later runs: it waits, then runs).
 // How they probe: the real Service on real Postgres and the in-memory store with the
 // model property's timing (10 s lease, 15 s session TTL, 3 s stage and collect budgets);
 // the test is the agent, the clock moves one second per step and the reaper ticks each
@@ -51,6 +49,7 @@ type lAtt struct {
 }
 
 type lAgent struct {
+	name      string // small or large
 	spec      nodeSpec
 	sid       domain.SessionID
 	seq       int64
@@ -58,6 +57,10 @@ type lAgent struct {
 	frozenTil time.Time
 	joined    bool
 }
+
+// bigVCPUs is the large node's capacity and the largest job's need: more than the small
+// node ever has.
+const bigVCPUs = 8
 
 // Pins: I5 (and I3, I4 at the end).
 func TestLivenessAfterFaults(t *testing.T) {
@@ -69,64 +72,50 @@ func TestLivenessAfterFaults(t *testing.T) {
 		reqs := make([]jobReq, nJobs)
 		for i := range reqs {
 			reqs[i] = jobReq{variant: i,
-				tag:         rapid.SampledFrom([]string{imageTag, "multi", "multi", "arm"}).Draw(rt, fmt.Sprintf("job%d-tag", i)),
-				arch:        rapid.SampledFrom([]string{domain.ArchAny, domain.ArchAny, domain.ArchAMD64, domain.ArchARM64}).Draw(rt, fmt.Sprintf("job%d-arch", i)),
-				vcpus:       rapid.IntRange(1, 2).Draw(rt, fmt.Sprintf("job%d-vcpus", i)),
+				tag:         rapid.SampledFrom([]string{imageTag, "stable", "stable"}).Draw(rt, fmt.Sprintf("job%d-tag", i)),
+				arch:        rapid.SampledFrom([]string{domain.ArchAny, domain.ArchAny, domain.ArchAMD64}).Draw(rt, fmt.Sprintf("job%d-arch", i)),
+				vcpus:       rapid.SampledFrom([]int{1, 1, 2, 2, bigVCPUs}).Draw(rt, fmt.Sprintf("job%d-vcpus", i)),
 				maxAttempts: rapid.IntRange(1, 3).Draw(rt, fmt.Sprintf("job%d-attempts", i)),
 				timeoutS:    rapid.SampledFrom([]int{1, 5}).Draw(rt, fmt.Sprintf("job%d-timeout", i))}
 		}
 		faults := rapid.SliceOfN(rapid.SampledFrom([]string{"failure", "timeout", "vanish", "stopped", "release", "restart", "freeze"}), 0, 6).Draw(rt, "faults")
-		armJoins := rapid.IntRange(-1, 12).Draw(rt, "arm-node-joins-at-step") // -1: never
-		amdCap := rapid.IntRange(2, 4).Draw(rt, "amd-vcpus")
+		bigJoins := rapid.IntRange(-1, 12).Draw(rt, "large-node-joins-at-step") // -1: never
+		smallCap := rapid.IntRange(2, 4).Draw(rt, "small-vcpus")
 
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		defer cancel()
 		e := newEnvWith(rt, pgURL, memoryBackend, modelConfig)
-		e.publishImage(rt, ctx, "multi", domain.ArchAMD64, domain.ArchARM64)
-		e.publishImage(rt, ctx, "arm", domain.ArchARM64)
+		e.publishImage(rt, ctx, "stable", domain.ArchAMD64)
 		lim := e.cfg.Limits
 
-		// The backlog: refused pins are written nowhere (slice 5).
+		// The backlog.
 		var jobs []domain.JobID
-		armOnly := map[domain.JobID]bool{}
+		bigOnly := map[domain.JobID]bool{}
 		for i, r := range reqs {
 			id := domain.NewJobID()
-			_, err := e.svc.Submit(ctx, id, r.request())
-			if len(r.archs()) == 0 {
-				if !errors.Is(err, domain.ErrValidation) {
-					rt.Fatalf("job %d pinned to %s on image %s: %v; want refused at submit", i, r.arch, r.tag, err)
-				}
-				if _, gerr := e.pg.GetJob(ctx, id); !errors.Is(gerr, domain.ErrNotFound) {
-					rt.Fatalf("refused job %d has a row (%v)", i, gerr)
-				}
-				if keys := listKeys(rt, ctx, e.raw, domain.JobPrefix(id)); len(keys) != 0 {
-					rt.Fatalf("refused job %d wrote %v", i, keys)
-				}
-				continue
-			}
-			if err != nil {
+			if _, err := e.svc.Submit(ctx, id, r.request()); err != nil {
 				rt.Fatalf("Submit %d: %v", i, err)
 			}
 			jobs = append(jobs, id)
-			armOnly[id] = !slices.Contains(r.archs(), domain.ArchAMD64)
+			bigOnly[id] = r.vcpus > smallCap
 		}
 
-		agents := []*lAgent{{spec: nodeSpec{id: domain.NewNodeID(), arch: domain.ArchAMD64, caps: []string{domain.CapFirecracker},
-			capy: control.Capacity{VCPUs: amdCap, MemMiB: 4096, DiskMiB: 8192}}}}
-		if armJoins >= 0 {
-			agents = append(agents, &lAgent{spec: nodeSpec{id: domain.NewNodeID(), arch: domain.ArchARM64,
-				caps: []string{domain.CapFirecracker}, capy: control.Capacity{VCPUs: 2, MemMiB: 4096, DiskMiB: 8192}}})
+		agents := []*lAgent{{name: "small", spec: nodeSpec{id: domain.NewNodeID(), arch: domain.ArchAMD64, caps: []string{domain.CapFirecracker},
+			capy: control.Capacity{VCPUs: smallCap, MemMiB: 4096, DiskMiB: 8192}}}}
+		if bigJoins >= 0 {
+			agents = append(agents, &lAgent{name: "large", spec: nodeSpec{id: domain.NewNodeID(), arch: domain.ArchAMD64,
+				caps: []string{domain.CapFirecracker}, capy: control.Capacity{VCPUs: bigVCPUs, MemMiB: 4096, DiskMiB: 8192}}})
 		}
 		join := func(a *lAgent, takeover bool) {
 			old := a.sid
 			a.sid, a.seq, a.held = domain.NewSessionID(), 0, nil
-			in := control.RegisterInput{NodeID: a.spec.id, SessionID: a.sid, Name: "node-" + a.spec.arch, Arch: a.spec.arch,
+			in := control.RegisterInput{NodeID: a.spec.id, SessionID: a.sid, Name: "node-" + a.name, Arch: a.spec.arch,
 				Capabilities: a.spec.caps, FCVersion: "v1.19.0", Capacity: a.spec.capy}
 			if takeover {
 				in.Supersedes = &old
 			}
 			if _, err := e.svc.Register(ctx, in); err != nil {
-				rt.Fatalf("Register %s: %v", a.spec.arch, err)
+				rt.Fatalf("Register %s: %v", a.name, err)
 			}
 			a.joined = true
 		}
@@ -139,22 +128,22 @@ func TestLivenessAfterFaults(t *testing.T) {
 			}
 			return v.WaitReason
 		}
-		// Before the arm64 node joins, an arm-only job waits with a reason.
+		// Before the large node joins, a job only it can hold waits with a reason.
 		for _, id := range jobs {
-			if armOnly[id] {
+			if bigOnly[id] {
 				if w := waitReason(id); w != domain.ReasonNoEligibleNode {
-					rt.Fatalf("arm-only job waits %q with no arm64 node; want %s (I5)", w, domain.ReasonNoEligibleNode)
+					rt.Fatalf("job too large for the small node waits %q; want %s (I5)", w, domain.ReasonNoEligibleNode)
 				}
 			}
 		}
 
-		eligible := func(id domain.JobID) bool { return !armOnly[id] || armJoins >= 0 }
+		eligible := func(id domain.JobID) bool { return !bigOnly[id] || bigJoins >= 0 }
 		lastFault, joinedAt := 0, 0
 		bound := int((lim.SessionTTL+lim.Lease)/time.Second) + 3*len(jobs) + 4
 		finishedAt := -1
 		for step := 0; step < 400; step++ {
 			now := e.clock.Now()
-			if step == armJoins {
+			if step == bigJoins {
 				join(agents[1], false)
 				joinedAt = step
 			}
@@ -280,7 +269,7 @@ func TestLivenessAfterFaults(t *testing.T) {
 				states = append(states, fmt.Sprintf("%s(charged %d/%d, dispatched %d/%d)", row.State, row.Charged, row.MaxAttempts,
 					row.Dispatched, row.MaxDispatches))
 			}
-			rt.Fatalf("eligible jobs not all terminal by step %d (faults stopped at %d, arm node at %d, bound %d): %v (I5)",
+			rt.Fatalf("eligible jobs not all terminal by step %d (faults stopped at %d, large node at %d, bound %d): %v (I5)",
 				finishedAt, lastFault, joinedAt, bound, states)
 		}
 		for _, id := range jobs {
@@ -302,10 +291,10 @@ func TestLivenessAfterFaults(t *testing.T) {
 				rt.Fatalf("terminal job %s: result.json %q, decision %q (I4)", row.State, res, row.Decision)
 			}
 		}
-		rt.Logf("finished at step %d (faults stopped at %d, arm node at %d, bound %d)", finishedAt, lastFault, joinedAt, bound)
+		rt.Logf("finished at step %d (faults stopped at %d, large node at %d, bound %d)", finishedAt, lastFault, joinedAt, bound)
 		stats[fmt.Sprintf("finished within %2d%% of the bound", 10*((10*(finishedAt-start))/bound))]++
-		if !slices.ContainsFunc(jobs, eligible) || len(jobs) < len(reqs) {
-			stats["backlog had refused or never-eligible jobs"]++
+		if !slices.ContainsFunc(jobs, eligible) {
+			stats["backlog had never-eligible jobs"]++
 		}
 	})
 }

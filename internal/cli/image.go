@@ -49,7 +49,7 @@ uploaded through signed URLs, then the tag is published create-if-absent, or mov
 				if err != nil {
 					return err
 				}
-				goarch := map[string]string{"x86_64": "amd64", "aarch64": "arm64"}[m.Arch]
+				goarch := map[string]string{"x86_64": "amd64"}[m.Arch]
 				if goarch == "" {
 					return fmt.Errorf("%s: unknown arch %q", dir, m.Arch)
 				}

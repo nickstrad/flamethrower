@@ -40,9 +40,10 @@ const (
 )
 
 // Arch names as used in manifests, specs and node registration (Go's GOARCH names).
+// The platform is x86_64 only (PLAN.md D26): amd64 is the one architecture a node, a
+// manifest or a job pin may name.
 const (
 	ArchAMD64 = "amd64"
-	ArchARM64 = "arm64"
 	ArchAny   = "any"
 )
 
@@ -211,9 +212,9 @@ func (r JobRequest) Validate() error {
 		return vErr("max_attempts out of range")
 	}
 	switch r.Arch {
-	case ArchAny, ArchAMD64, ArchARM64:
+	case ArchAny, ArchAMD64:
 	default:
-		return vErr("arch must be any, amd64 or arm64")
+		return vErr("arch must be any or amd64")
 	}
 	return nil
 }
@@ -267,7 +268,7 @@ func (m Manifest) Validate() error {
 		return vErr("manifest has no architectures")
 	}
 	for a, im := range m.Archs {
-		if a != ArchAMD64 && a != ArchARM64 {
+		if a != ArchAMD64 {
 			return vErr("manifest arch %q", a)
 		}
 		if im.Kernel.IsZero() || im.Rootfs.IsZero() || len(im.BootArgs) > 2048 {

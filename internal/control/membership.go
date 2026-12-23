@@ -48,7 +48,7 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (RegisterAnswe
 	if in.NodeID.IsZero() || in.SessionID.IsZero() {
 		return RegisterAnswer{}, errf(domain.ErrValidation, "node_id and session_id are required")
 	}
-	if in.Arch != domain.ArchAMD64 && in.Arch != domain.ArchARM64 {
+	if in.Arch != domain.ArchAMD64 {
 		return RegisterAnswer{}, errf(domain.ErrValidation, "arch %q", in.Arch)
 	}
 	if in.Name == "" || len(in.Name) > 128 || in.Capacity.VCPUs < 0 || in.Capacity.MemMiB < 0 || in.Capacity.DiskMiB < 0 {

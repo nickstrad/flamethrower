@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# build-images.sh — build the Flamethrower guest image for one or both architectures.
+# build-images.sh — build the Flamethrower x86_64 guest image (the platform is x86_64
+# only, PLAN.md D26).
 #
-# Usage: images/build-images.sh [x86_64|aarch64|all]   (default: the host architecture)
-# Output: images/out/<arch>/{vmlinux,rootfs.ext4,image.json}. Idempotent: an existing
+# Usage: images/build-images.sh [x86_64]
+# Output: images/out/x86_64/{vmlinux,rootfs.ext4,image.json}. Idempotent: an existing
 # output whose stamp matches the inputs is kept.
 #
 # The image is the pinned Firecracker CI kernel plus an Alpine minirootfs with
 # flame-init at /sbin/flame-init, packed with `mkfs.ext4 -d` (no loop mount). This
-# script never executes code of the target architecture: it downloads, verifies,
-# extracts and cross-compiles only.
+# script never executes guest code: it downloads, verifies, extracts and compiles only.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # shellcheck disable=SC1091
@@ -17,8 +17,8 @@ CACHE=${FLAME_IMAGE_CACHE:-/var/tmp/flamethrower-image-cache}
 OUT=$ROOT/images/out
 mkdir -p "$CACHE" "$OUT"
 
-want=${1:-$(uname -m)}
-case "$want" in all) arches="x86_64 aarch64" ;; x86_64|aarch64) arches=$want ;; *) echo "unknown arch $want" >&2; exit 2 ;; esac
+want=${1:-x86_64}
+case "$want" in x86_64|all) arches=x86_64 ;; *) echo "unknown arch $want (x86_64 only)" >&2; exit 2 ;; esac
 
 fetch() { # url sha256 dest
   local url=$1 sum=$2 dest=$3
@@ -32,7 +32,7 @@ for arch in $arches; do
   up=$(echo "$arch" | tr a-z A-Z)
   ksum_var=KERNEL_SHA256_$up; ksum=${!ksum_var}
   asum_var=ALPINE_SHA256_$up; asum=${!asum_var}
-  goarch=amd64; [ "$arch" = aarch64 ] && goarch=arm64
+  goarch=amd64
   d=$OUT/$arch; mkdir -p "$d"
 
   kernel=$CACHE/$KERNEL_NAME-$arch
@@ -65,11 +65,7 @@ for arch in $arches; do
   cp "$kernel" "$d/vmlinux"
   rm -rf "$tree"; trap - EXIT
 
-  if [ "$arch" = x86_64 ]; then
-    args="console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
-  else
-    args="keep_bootcon console=ttyS0 reboot=k panic=1 quiet loglevel=1 sysctl.vm.panic_on_oom=1"
-  fi
+  args="console=ttyS0 reboot=k panic=1 pci=off quiet loglevel=1 sysctl.vm.panic_on_oom=1"
   ks=$(sha256sum "$d/vmlinux" | cut -d' ' -f1); rs=$(sha256sum "$d/rootfs.ext4" | cut -d' ' -f1)
   cat > "$d/image.json" <<JSON
 {"arch":"$arch","kernel":"vmlinux","kernel_sha256":"$ks","rootfs":"rootfs.ext4","rootfs_sha256":"$rs","boot_args":"$args","init_contract":1}

@@ -107,8 +107,8 @@ correctness: the state machines, the commit protocol, the lease rules, the guest
   mapped to domain values at the boundary. Errors use the one shape in PLAN.md section
   2.5. Every mutating route states its replay rule there; implement exactly that rule.
 - **Platform files.** Anything that needs Linux (`preflight`, `run-local`, cgroups,
-  `flock`, the VMM) lives in `_linux.go` files with a stub for other platforms, so
-  `cmd/flame` builds for darwin/arm64. `cmd/flame-init` imports only the standard library,
+  `flock`, the VMM) lives in `_linux.go` files with a stub for other platforms. Every
+  binary is built for linux/amd64 only (PLAN.md D26). `cmd/flame-init` imports only the standard library,
   `golang.org/x/sys` and `internal/guestio`.
 
 ## 4. Errors, logging, concurrency
@@ -342,7 +342,7 @@ It runs, and must exit 0: `gofmt` check, `go vet ./...`, `go build ./...`,
 `go test ./...` (the fast budget), `go test -race ./...` for changed packages and their
 dependents, `make test-int`, the import-boundary check (including `cmd/flame-init`'s
 allowed imports), the `sqlc` regenerate-and-diff check, `CGO_ENABLED=0` builds for
-linux/amd64 and linux/arm64 (plus darwin/arm64 for `cmd/flame`), `git diff --check`, and
+linux/amd64, `git diff --check`, and
 `agent_work/scripts/check-agent-work.sh <base-ref>`. It also prints each model
 property's `MODEL COVERAGE` line and fails unless every profile ran and reached all of
 its required events. Binaries go to a temporary directory.

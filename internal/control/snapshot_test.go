@@ -65,7 +65,7 @@ func TestNodeStatesProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		class := rapid.Custom(func(t *rapid.T) NodeClass {
 			return NodeClass{rapid.SampledFrom([]NodeState{NodeActive, NodeDraining, NodeLost, NodeLeft}).Draw(t, "s"),
-				rapid.SampledFrom([]string{domain.ArchAMD64, domain.ArchARM64}).Draw(t, "a")}
+				domain.ArchAMD64}
 		})
 		s := Snapshot{Nodes: rapid.MapOf(class, rapid.IntRange(1, 100)).Draw(t, "nodes")}
 		got := s.NodeStates()

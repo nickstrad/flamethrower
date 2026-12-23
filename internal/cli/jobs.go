@@ -186,7 +186,7 @@ Output (--json): {"job_id", "spec"}; with --wait, the published result.`,
 	f.IntVar(&res.LogMiB, "log-mib", 0, "console log cap MiB (default 16)")
 	f.IntVar(&timeout, "timeout", 0, "run timeout seconds (default 300)")
 	f.IntVar(&maxAttempts, "max-attempts", 0, "charged attempts allowed (default 3)")
-	f.StringVar(&arch, "arch", "", "any, amd64 or arm64 (default any)")
+	f.StringVar(&arch, "arch", "", "any or amd64 (default any)")
 	f.BoolVar(&wait, "wait", false, "wait for the result")
 	_ = c.MarkFlagRequired("image")
 	return c

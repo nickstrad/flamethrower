@@ -24,7 +24,6 @@
 #    and runs to the right output.
 # Negative legs: an admitted ID added to the refused list is found by the row and spec
 # queries; the claims counter sees claims (it would not, were the agent not claiming).
-# x86_64 only: ARM is out of scope here and prints VERDICT: PENDING (x86_64 host).
 # Unjailed (demo-s8 covers the jailer). Prints VERDICT: PASS / FAIL.
 set -u
 # The whole body is one { ... } group, so bash parses it all before running any of it
@@ -33,7 +32,7 @@ set -u
 {
 . "$(dirname "$0")/lib-demo.sh"
 cd "$REPO"
-if [ "$(uname -m)" != x86_64 ]; then echo "VERDICT: PENDING (x86_64 host)"; exit 0; fi
+if [ "$(uname -m)" != x86_64 ]; then echo "  FAIL x86_64 hosts only (PLAN.md D26)"; echo "VERDICT: FAIL"; exit 1; fi
 demo_init probe-s8
 export FLAME_MAX_SUBMITS=4 FLAME_SUBMIT_RATE=0.5 FLAME_SUBMIT_BURST=2
 FAIL=0

@@ -1,5 +1,5 @@
-# flame-agent as a systemd service (PLAN.md slice 5: Pi packaging; works on any Linux node).
-# Install: copy the static flame-agent-linux-<arch> to /usr/local/bin/flame-agent, this
+# flame-agent as a systemd service (PLAN.md slice 5: agent packaging; any x86_64 Linux node).
+# Install: copy the static flame-agent-linux-amd64 to /usr/local/bin/flame-agent, this
 # unit to /etc/systemd/system/, and agent.env.example to /etc/flamethrower/agent.env
 # (mode 0600: it holds the join token). Then: systemctl daemon-reload; systemctl enable
 # --now flame-agent.

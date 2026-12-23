@@ -4,8 +4,8 @@ A control plane that sends work to a cluster of Firecracker microVMs. Nodes join
 while work runs. Object storage is the durable record; Postgres holds the live and cached
 data.
 
-**Status: slices 0–8 built on branch `opus/build`** (awaiting review; slice 5's ARM legs
-are `PENDING`: the emulated leg needs its driver, and the Pis cannot run Firecracker). Read
+**Status: slices 0–8 are on `main`**, reviewed and passing; slice 9 is planned. The
+platform runs on x86_64 hosts with KVM only (PLAN.md D26). Read
 [PLAN.md](PLAN.md) for the design and the order it is built in, and [STATE.md](STATE.md) for
 where things stand.
 
@@ -20,18 +20,17 @@ where things stand.
 
 | Demo | Shows | Run |
 |---|---|---|
-| Slice 0: preflight | Static per-arch artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes; `preflight --remote` against this run's flamed; wrong digests must FAIL | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
+| Slice 0: preflight | Static linux/amd64 artifacts; KVM, pinned Firecracker/kernel/rootfs digests, cgroup v2, slot locks, the launcher qualification table, Postgres, object-store conditional writes; `preflight --remote` against this run's flamed; wrong digests must FAIL | `make deps-up images && make demo-s0` (or `bin/flame preflight [--json]`) |
 | Slice 1: one job, one microVM | `flame run-local` classification cases, children left running, launcher killed mid-run leaves no VMM | `make demo-s1` |
-| Slice 1, emulated ARM | Reports `PENDING`: qemu-system-aarch64 is installed and the arm64 guest boots under it (`agent_work/scripts/qemu-arm64-probe.sh`), but the driver that runs a job is not written (PLAN.md section 9) | `make demo-s1-arm64` |
 | Slice 2: the first distributed job | `flamed` + one agent: image push, five jobs (one failing), bucket tree, rows, the audit oracle; the object-store contract table on SeaweedFS | `make demo-s2` |
 | Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
 | Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node; then a drain that hands a running job back | `make demo-s4` |
-| Slice 5: mixed architectures | Cross-build and aarch64 image (PASS), emulated and native ARM legs `PENDING`; arch-aware placement and refusal on vm-1; the agent as a `Delegate=yes` systemd unit | `make demo-s5` |
+| Slice 5: placement and packaging | The agent as a `Delegate=yes` systemd unit; jobs run only on a node whose arch is in their set; a job too large for the node waits with `no_eligible_node` and is never dispatched; a pin to an unsupported arch is refused at submit and writes nothing; stopping the unit drains and deregisters the node | `make demo-s5` |
 | Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s), byte for byte equal to the segments the harness concatenates itself; `flame top`; `/metrics` | `make demo-s6` |
 | Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
 | Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed and ends `PENDING (jailer)`) |
-| Slice 8 probe: exact boundaries | x86_64, unjailed, one agent. Admission with burst 2 and a token every 2 s: of three simultaneous submits two are admitted; three sent 0.2 s before the refill are all refused, three sent 0.2 s after it admit exactly one, a refused ID resent later is admitted, and admissions never pass 2 + 0.5 per second; refused IDs leave no row and no spec; a long job runs through it on one attempt. Disk reserve to the 4 KiB block on a private tmpfs: no grant one block under the reserve or one block under reserve + the job's disk (while the node keeps claiming), a grant one block over, and the right output | `make probe-s8` (root: mounts a tmpfs; boots VMs, not part of the gate; about 1.5 minutes; on a non-x86_64 host prints `PENDING (x86_64 host)`) |
+| Slice 8 probe: exact boundaries | x86_64, unjailed, one agent. Admission with burst 2 and a token every 2 s: of three simultaneous submits two are admitted; three sent 0.2 s before the refill are all refused, three sent 0.2 s after it admit exactly one, a refused ID resent later is admitted, and admissions never pass 2 + 0.5 per second; refused IDs leave no row and no spec; a long job runs through it on one attempt. Disk reserve to the 4 KiB block on a private tmpfs: no grant one block under the reserve or one block under reserve + the job's disk (while the node keeps claiming), a grant one block over, and the right output | `make probe-s8` (root: mounts a tmpfs; boots VMs, not part of the gate; about 1.5 minutes; on a non-x86_64 host it fails at once) |
 
 What each demo checks, against the plan's own sentences, and where a check is weaker than
 the plan (slice 4's upload kill): [docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md).
