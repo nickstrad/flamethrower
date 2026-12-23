@@ -1,0 +1,31 @@
+# flame-agent as a systemd service (PLAN.md slice 5: Pi packaging; works on any Linux node).
+# Install: copy the static flame-agent-linux-<arch> to /usr/local/bin/flame-agent, this
+# unit to /etc/systemd/system/, and agent.env.example to /etc/flamethrower/agent.env
+# (mode 0600: it holds the join token). Then: systemctl daemon-reload; systemctl enable
+# --now flame-agent.
+[Unit]
+Description=Flamethrower node agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/flamethrower/agent.env
+ExecStart=/usr/local/bin/flame-agent --cgroup-root self
+# The agent creates one child cgroup per attempt under its own cgroup and kills VMMs with
+# cgroup.kill; Delegate=yes hands it that subtree.
+Delegate=yes
+# Stop: SIGTERM to the agent only (it drains, kills what is left through each attempt's
+# cgroup and deregisters); anything still alive after the timeout gets SIGKILL.
+KillMode=mixed
+TimeoutStopSec=90
+StateDirectory=flamethrower/agent
+StateDirectoryMode=0700
+Restart=on-failure
+RestartSec=2
+# Exit status 3: superseded by another process on this identity, or the identity is busy.
+# Restarting would only fight the other agent (PLAN.md 2.4); an operator decides.
+RestartPreventExitStatus=3
+
+[Install]
+WantedBy=multi-user.target

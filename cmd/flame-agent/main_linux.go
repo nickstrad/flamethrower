@@ -19,6 +19,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -62,19 +64,20 @@ func goArch() string {
 func run(args []string) error {
 	host, _ := os.Hostname()
 	fs := flag.NewFlagSet("flame-agent", flag.ContinueOnError)
-	url := fs.String("url", envOr("FLAME_URL", "http://127.0.0.1:7700"), "flamed URL")
-	stateDir := fs.String("state-dir", "/var/lib/flamethrower/agent", "state directory (identity, cache, attempts)")
-	name := fs.String("name", host, "node name (also names this agent's cgroup)")
-	vcpus := fs.Int("vcpus", runtime.NumCPU(), "vCPUs offered")
-	mem := fs.Int("mem-mib", 4096, "guest memory offered (MiB)")
-	disk := fs.Int("disk-mib", 8192, "attempt disk offered (MiB)")
-	cacheMiB := fs.Int64("cache-mib", 4096, "blob cache cap (MiB)")
-	reserveMiB := fs.Int64("disk-reserve-mib", 1024, "free disk kept back (MiB)")
-	launcher := fs.String("launcher", "sdk", "sdk or config-file (PLAN.md 6.1)")
-	fcBin := fs.String("firecracker", envOr("FLAME_FIRECRACKER", "/opt/lab-firecracker/bin/firecracker"), "firecracker binary")
-	fcVersion := fs.String("firecracker-version", "v1.19.0", "reported Firecracker version")
-	cgRoot := fs.String("cgroup-root", cgroup.DefaultRoot, "cgroup v2 directory this agent may create children in")
-	allowNoVM := fs.Bool("allow-no-vm", false, "start without KVM/Firecracker; register with no firecracker capability (PLAN.md 6.2)")
+	url := fs.String("url", envOr("FLAME_URL", "http://127.0.0.1:7700"), "flamed URL (env FLAME_URL)")
+	stateDir := fs.String("state-dir", envOr("FLAME_STATE_DIR", "/var/lib/flamethrower/agent"), "state directory: identity, cache, attempts (env FLAME_STATE_DIR)")
+	name := fs.String("name", envOr("FLAME_NODE_NAME", host), "node name, also names this agent's cgroup (env FLAME_NODE_NAME)")
+	vcpus := fs.Int("vcpus", envInt("FLAME_VCPUS", runtime.NumCPU()), "vCPUs offered (env FLAME_VCPUS)")
+	mem := fs.Int("mem-mib", envInt("FLAME_MEM_MIB", 4096), "guest memory offered, MiB (env FLAME_MEM_MIB)")
+	disk := fs.Int("disk-mib", envInt("FLAME_DISK_MIB", 8192), "attempt disk offered, MiB (env FLAME_DISK_MIB)")
+	cacheMiB := fs.Int64("cache-mib", int64(envInt("FLAME_CACHE_MIB", 4096)), "blob cache cap, MiB (env FLAME_CACHE_MIB)")
+	reserveMiB := fs.Int64("disk-reserve-mib", int64(envInt("FLAME_DISK_RESERVE_MIB", 1024)), "free disk kept back, MiB (env FLAME_DISK_RESERVE_MIB)")
+	launcher := fs.String("launcher", envOr("FLAME_LAUNCHER", "sdk"), "sdk or config-file, PLAN.md 6.1 (env FLAME_LAUNCHER)")
+	fcBin := fs.String("firecracker", envOr("FLAME_FIRECRACKER", "/opt/lab-firecracker/bin/firecracker"), "firecracker binary (env FLAME_FIRECRACKER)")
+	fcVersion := fs.String("firecracker-version", envOr("FLAME_FIRECRACKER_VERSION", "v1.19.0"), "reported Firecracker version")
+	cgRoot := fs.String("cgroup-root", envOr("FLAME_CGROUP_ROOT", cgroup.DefaultRoot),
+		"cgroup v2 directory this agent creates its children in; \"self\" = the agent's own (systemd Delegate=yes) cgroup (env FLAME_CGROUP_ROOT)")
+	allowNoVM := fs.Bool("allow-no-vm", os.Getenv("FLAME_ALLOW_NO_VM") == "1", "start without KVM/Firecracker; register with no firecracker capability, PLAN.md 6.2 (env FLAME_ALLOW_NO_VM=1)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -95,7 +98,13 @@ func run(args []string) error {
 		}
 		caps = []string{domain.CapFirecracker}
 	}
-	root, err := cgroup.Open(filepath.Join(*cgRoot, "agent-"+*name))
+	base := *cgRoot
+	if base == "self" {
+		if base, err = ownCgroup(); err != nil {
+			return err
+		}
+	}
+	root, err := cgroup.Open(filepath.Join(base, "agent-"+*name))
 	if err != nil {
 		return err
 	}
@@ -141,4 +150,29 @@ func checkVM(fcBin string) error {
 		return fmt.Errorf("firecracker binary %s not executable: %v", fcBin, err)
 	}
 	return nil
+}
+
+func envInt(k string, def int) int {
+	if v := os.Getenv(k); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+// ownCgroup is the agent's own cgroup v2 directory. Under systemd with Delegate=yes the
+// agent may create children there; no controllers are enabled, so the agent process can
+// stay in the parent (cgroup.kill needs none).
+func ownCgroup() (string, error) {
+	b, err := os.ReadFile("/proc/self/cgroup")
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "0::"); ok {
+			return filepath.Join("/sys/fs/cgroup", rest), nil
+		}
+	}
+	return "", fmt.Errorf("no cgroup v2 entry in /proc/self/cgroup")
 }
