@@ -1,0 +1,70 @@
+case=s7-damage seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+signal owned PID 725427 15 cwd /root/Software/flamethrower-adv-sol
+  PASS 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+signal owned PID 725375 15 cwd /root/Software/flamethrower-adv-sol
+output damaged key jobs/8a88a6491dc4428b8840d092c59851d9/attempts/01a2a1fb3d5e7cb8ad7dbacf935427b5/output.tar rebuild exit 0 row SUCCEEDED|01a2a1fb3d5e7cb8ad7dbacf935427b5 audit exit 1
+flamed rebuild: epoch 01a2a1fb546d77dcb19f44352204a549 (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0
+   FAIL 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  output.tar hashes to sha256:6f229bc0f0be3d91514262fc9e2578847f1c37a1adf06f28fb5177a4894ce244, not the outcome digest
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: FAIL (1 problems)
+ flame: audit failed
+
+  PASS 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+fixture /tmp/flamethrower-sol-damage-output-141teven schema/prefix sol_f131967cd055
+outcome damaged key jobs/8a88a6491dc4428b8840d092c59851d9/attempts/01a2a1fb3d5e7cb8ad7dbacf935427b5/outcome.json rebuild exit 0 row SUCCEEDED|01a2a1fb3d5e7cb8ad7dbacf935427b5 audit exit 1
+flamed rebuild: epoch 01a2a1fb6247771787043187f8f00251 (new: true); specs 1, rows inserted 1, decided 1, unchanged 0, unreadable 0
+   FAIL 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  winner outcome.json invalid: validation: decode: unexpected EOF
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: FAIL (1 problems)
+ flame: audit failed
+
+  PASS 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+fixture /tmp/flamethrower-sol-damage-outcome-7mmc79ru schema/prefix sol_c61c68f88bca
+spec damaged key jobs/8a88a6491dc4428b8840d092c59851d9/spec.json rebuild exit 0 row  audit exit 1
+flamed rebuild: epoch 01a2a1fb71f17708af034fc9f27d869a (new: true); specs 1, rows inserted 0, decided 0, unchanged 0, unreadable 1
+  unreadable: jobs/8a88a6491dc4428b8840d092c59851d9/spec.json
+   FAIL bucket object with no row: result 8a88a6491dc4428b8840d092c59851d9
+  FAIL bucket object with no row: spec 8a88a6491dc4428b8840d092c59851d9
+  jobs=0 specs=1 results=1
+  FAIL spec jobs/8a88a6491dc4428b8840d092c59851d9/spec.json unreadable
+  blobs read back and verified: 2 (1 failed)
+AUDIT: FAIL (3 problems)
+ flame: audit failed
+
+  PASS 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+fixture /tmp/flamethrower-sol-damage-spec-zu5l90uc schema/prefix sol_a355c934e575
+result damaged key jobs/8a88a6491dc4428b8840d092c59851d9/result.json rebuild exit 0 row PENDING|- audit exit 1
+flamed rebuild: epoch 01a2a1fb80447ac6b821cf297b7584e0 (new: true); specs 1, rows inserted 1, decided 0, unchanged 0, unreadable 1
+  unreadable: jobs/8a88a6491dc4428b8840d092c59851d9/result.json
+   FAIL 8a88a6491dc4428b8840d092c59851d9 PENDING    result.json exists for a non-terminal row
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: FAIL (1 problems)
+ flame: audit failed
+
+  PASS 8a88a6491dc4428b8840d092c59851d9 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+fixture /tmp/flamethrower-sol-damage-result-_ed5dody schema/prefix sol_ccb2c426c8ef
+s7-damage PASS four truncated disposable copies rejected or diagnosed; restored inventory audits healthy
+fixture /tmp/flamethrower-sol-damage-source237-lga5sld7 schema/prefix sol_8d82524c4c92

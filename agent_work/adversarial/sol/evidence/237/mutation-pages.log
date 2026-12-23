@@ -1,0 +1,8 @@
+case=s7-pages-mutation seed=731 test_head=69ae8e7fbddf13d8ff60d619a92e51345139a732 landed_base=2b8d091
+=== RUN   TestSol237Pages
+    adv_sol237_test.go:280: rebuild {Epoch:01a2a1fd7699726eb1014828f7edf0fb NewEpoch:true Specs:0 Inserted:0 Decided:0 Unchanged:0 Unreadable:[]} <nil>
+--- FAIL: TestSol237Pages (7.50s)
+FAIL
+FAIL	github.com/nickstrad/flamethrower/internal/control	7.513s
+FAIL
+MUTATION: PASS (pagination removal detected; product files untouched)

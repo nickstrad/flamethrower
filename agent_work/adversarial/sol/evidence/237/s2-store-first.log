@@ -1,0 +1,15 @@
+case=s2-store seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+=== RUN   TestSol237StoreRestart
+    adv_sol237_test.go:16: winner bytes before release, after different-body retry and after owned restart equal; one key
+--- PASS: TestSol237StoreRestart (34.27s)
+=== RUN   TestS3RetryRidesOut503s
+--- PASS: TestS3RetryRidesOut503s (0.70s)
+=== RUN   TestS3RetryStopsAtBound
+--- PASS: TestS3RetryStopsAtBound (0.11s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/objstore	35.087s
+=== RUN   TestSol237Cache
+    adv_sol237_test.go:132: HTTP fills overlap: 96/96 reserved; pinned 16 bytes survived; truncated fill absent, intact retry performed second GET
+--- PASS: TestSol237Cache (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	0.013s

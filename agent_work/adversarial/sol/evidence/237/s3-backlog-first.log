@@ -1,0 +1,11 @@
+case=s3-backlog seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+backlog bound: N=4 max_dispatches=4 stage=120 timeout=5 collect=120 lease=10 reaper=1 claim=2 overhead allowance=30; B= 4158
+signal owned PID 723012 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-backlog237-n2eep8vw schema/prefix sol_69ad01277884
+Traceback (most recent call last):
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/lane237.py", line 215, in <module>
+    {'s3-repair':repair,'s7-gc':gc,'s2-submit':submit_case,'s3-backlog':backlog,'s7-damage':damage}[sys.argv[1]]()
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/lane237.py", line 152, in backlog
+    first=claim(uuid.uuid4().hex,one);assert len(first)==1 and first[0]['job_id']==occupied,first
+                                                               ~~~~~~~~^^^^^^^^^^
+KeyError: 'job_id'

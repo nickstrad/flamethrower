@@ -121,3 +121,10 @@ Backlog fixture correction prepared by fresh Codex unit on `sol/backlog237` in
 replays its identity while free changes, checks D23 blocking behind the two-slot
 job, then releases twice and lets a real agent drain. Syntax and whitespace checks
 pass; runtime execution is deliberately left to the parent in the lane clone.
+
+Corrected backlog trial passed at `937c13f`: immutable replay, D23 blocking,
+conserved reservations and all four runnable outputs verified within the derived
+bound; only ARM-ineligible work remained pending. All nine cases reached in initial
+trials. No verified product break; L237-1 tracks administrative damage policy.
+Final ordered replay and independent review are next. Standard scoped gate ended
+PENDING(test-int); it intentionally avoided the shared-store restart target.

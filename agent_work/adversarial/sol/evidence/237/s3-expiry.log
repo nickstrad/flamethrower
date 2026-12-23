@@ -1,0 +1,17 @@
+case=s3-expiry seed=731 test_head=97f000cabbe242cb77c44f8b29dac903e0502da8 landed_base=2b8d091
+=== RUN   TestSol237Expiry
+=== RUN   TestSol237Expiry/-1µs
+    adv_sol237_test.go:100: [rapid] OK, passed 3 tests (903.142895ms)
+=== RUN   TestSol237Expiry/0s
+    adv_sol237_test.go:100: [rapid] OK, passed 3 tests (939.087285ms)
+=== RUN   TestSol237Expiry/1µs
+    adv_sol237_test.go:100: [rapid] OK, passed 3 tests (859.452441ms)
+=== RUN   TestSol237Expiry/absolute-deadline
+    adv_sol237_test.go:180: 49 healthy beats; deadline unchanged; LOST charged once
+--- PASS: TestSol237Expiry (3.84s)
+    --- PASS: TestSol237Expiry/-1µs (0.90s)
+    --- PASS: TestSol237Expiry/0s (0.94s)
+    --- PASS: TestSol237Expiry/1µs (0.86s)
+    --- PASS: TestSol237Expiry/absolute-deadline (1.14s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	3.862s

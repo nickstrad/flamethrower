@@ -1,0 +1,14 @@
+case=s7-gc seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+signal owned PID 715411 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 715257 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-gc237-5_fewpqm schema/prefix sol_50c715669284
+Traceback (most recent call last):
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/lane237.py", line 215, in <module>
+    {'s3-repair':repair,'s7-gc':gc,'s2-submit':submit_case,'s3-backlog':backlog,'s7-damage':damage}[sys.argv[1]]()
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/lane237.py", line 95, in gc
+    inventory={x['Key']:store(c,'get',x['Key']).stdout for x in json.loads(store(c,'list','').stdout)}
+                        ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/lane237.py", line 9, in store
+    if check:assert p.returncode==0,(op,key,p.stderr.decode())
+                    ^^^^^^^^^^^^^^^
+AssertionError: ('get', 'blobs/sha256/59/596089338cb98955aba605950cef135911d4176da80a5a04ca8da931ad6f00ec', 'objstore: get "blobs/sha256/59/596089338cb98955aba605950cef135911d4176da80a5a04ca8da931ad6f00ec": 67108864 bytes > 16777216: object larger than the caller\'s bound: validation\n')

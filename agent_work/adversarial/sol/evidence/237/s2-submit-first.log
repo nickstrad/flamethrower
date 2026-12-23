@@ -1,0 +1,10 @@
+case=s2-submit seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+  PASS 0ba153960da842df9c15a3f3ee1b0d74 SUCCEEDED  
+  jobs=1 specs=1 results=1
+  blobs read back and verified: 2 (0 failed)
+AUDIT: PASS
+ 
+s2-submit PASS lost durable reply; tag moved; explicit defaults recover original pin; one grant/execution; output fixture matches
+signal owned PID 722077 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 721957 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-submit237-95qommes schema/prefix sol_7a9dd9560d30

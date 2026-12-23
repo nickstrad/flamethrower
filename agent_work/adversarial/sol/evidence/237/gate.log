@@ -1,0 +1,43 @@
+== gate: waiting for the host-wide gate lock
+== gate: gofmt
+== gate: go vet
+== gate: go build
+== gate: go test (fast budget)
+?   	github.com/nickstrad/flamethrower/agent_work/adversarial/sol/storetool	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame-agent	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flame-init	[no test files]
+?   	github.com/nickstrad/flamethrower/cmd/flamed	[no test files]
+ok  	github.com/nickstrad/flamethrower/internal/agent	3.747s
+ok  	github.com/nickstrad/flamethrower/internal/cli	0.024s
+ok  	github.com/nickstrad/flamethrower/internal/control	0.072s
+ok  	github.com/nickstrad/flamethrower/internal/crashpoint	0.003s
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.093s
+ok  	github.com/nickstrad/flamethrower/internal/guestio	2.394s
+ok  	github.com/nickstrad/flamethrower/internal/httpapi	1.612s
+ok  	github.com/nickstrad/flamethrower/internal/objstore	2.591s
+?   	github.com/nickstrad/flamethrower/internal/objstore/objstoretest	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/pgstore	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/pgstore/db	[no test files]
+ok  	github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest	0.008s
+?   	github.com/nickstrad/flamethrower/internal/preflight	[no test files]
+ok  	github.com/nickstrad/flamethrower/internal/secret	0.004s
+ok  	github.com/nickstrad/flamethrower/internal/telemetry	0.017s
+?   	github.com/nickstrad/flamethrower/internal/vmm	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/cgroup	[no test files]
+ok  	github.com/nickstrad/flamethrower/internal/vmm/firecracker	0.020s
+ok  	github.com/nickstrad/flamethrower/internal/vmm/runnertest	0.512s
+?   	github.com/nickstrad/flamethrower/internal/vmm/slots	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/spawn	[no test files]
+?   	github.com/nickstrad/flamethrower/internal/vmm/vmmtest	[no test files]
+== gate: go test -race (changed packages)
+?   	github.com/nickstrad/flamethrower/agent_work/adversarial/sol/storetool	[no test files]
+== gate: make test-int
+== gate: import boundaries
+check-imports: OK
+== gate: sqlc regenerate and diff
+== gate: cross builds
+== gate: git diff --check
+== gate: agent_work
+check-agent-work: OK
+GATE: PENDING ( test-int)

@@ -1,0 +1,6 @@
+case=s2-decide seed=731 test_head=3774c6093fcdc3fe7a591adc530b341e5c14d314 landed_base=2b8d091
+=== RUN   TestSol237Decide
+    adv_sol237_test.go:33: [rapid] OK, passed 3 tests (1.658561613s)
+--- PASS: TestSol237Decide (1.66s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	1.682s
