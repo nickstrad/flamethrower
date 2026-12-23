@@ -79,3 +79,14 @@ refreshing every 2 s; `--once` prints one frame and `--json` the status (`GET /v
 Prometheus metrics at `http://127.0.0.1:27790/metrics` (`--metrics-listen`, env `FLAME_METRICS_LISTEN`; empty
 disables). The endpoint has no token, so keep it on a private address. `job_events` are kept for 7 days after a
 job ends (env `FLAME_EVENTS_RETENTION`).
+
+Sol's reassigned slice 2/3/7 resiliency cases live in
+`agent_work/adversarial/sol/`. After starting the owned campaign Compose project
+(`FLAME_PG_PORT=35432 FLAME_S3_PORT=38333 docker compose -p flamethrower-adv-sol up -d --wait`)
+and building with `GOMAXPROCS=2 GOFLAGS=-p=2 make -s build images`, run
+`bash agent_work/adversarial/sol/run.sh <case-id> 731` or
+`bash agent_work/adversarial/sol/run237-all.sh 731`. The cases are `s3-repair`,
+`s3-expiry`, `s7-gc`, `s7-pages`, `s2-decide`, `s2-store`, `s2-submit`,
+`s3-backlog`, and `s7-damage`; storage restart touches only that owned Compose
+project. Coverage and administrative recovery leads are in
+[Sol's findings](agent_work/adversarial/FINDINGS-sol.md).

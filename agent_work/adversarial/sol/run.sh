@@ -17,6 +17,7 @@ cluster_run() {
  python3 "$driver/cluster.py" "$1"
 }
 case "$case_id" in
+ s7-pages-mutation) exec bash "$S/mutate237.sh" ;;
  s2-store) bash "$S/overlay237.sh" s2-store-object "$seed"; exec bash "$S/overlay237.sh" s2-store-cache "$seed" ;;
  s3-repair|s7-gc|s2-submit|s3-backlog|s7-damage) go build -o bin/sol-storetool "./$S/storetool"; exec python3 "$S/lane237.py" "$case_id" ;;
  s2-decide|s3-expiry|s7-pages) exec bash "$S/overlay237.sh" "$case_id" "$seed" ;;

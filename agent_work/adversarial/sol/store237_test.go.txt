@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 	"github.com/nickstrad/flamethrower/internal/objstore"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"testing"
 	"time"
@@ -66,4 +68,25 @@ func TestSol237StoreRestart(t *testing.T) {
 		t.Fatalf("one key %v %q %v", items, next, err)
 	}
 	t.Log("winner bytes before release, after different-body retry and after owned restart equal; one key")
+}
+
+// A stalled real HTTP response is bounded by the adapter's whole-call deadline.
+func TestSol237CallDeadline(t *testing.T) {
+	cfg := s3Config(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { time.Sleep(250 * time.Millisecond); w.WriteHeader(503) }))
+	defer srv.Close()
+	cfg.Endpoint = srv.URL
+	cfg.Timeout = 80 * time.Millisecond
+	cfg.MaxTries = 4
+	st, err := objstore.NewS3(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = st.Head(context.Background(), "stalled")
+	elapsed := time.Since(start)
+	if err == nil || elapsed > 200*time.Millisecond {
+		t.Fatalf("whole call deadline error=%v elapsed=%s", err, elapsed)
+	}
+	t.Logf("whole-call Timeout=80ms; observed %s including retry handling", elapsed)
 }
