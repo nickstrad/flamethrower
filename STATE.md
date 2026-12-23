@@ -14,8 +14,7 @@ with last say (Nick's ruling). No product code exists. Next is slice 0.
   0ddbe54, b44632d).
 - Astra's critique: 7 blocking, 13 should-fix, 3 nits. All 23 accepted, six of them by a
   different mechanism than the one proposed. Dispositions: PLAN.md section 12; reasons:
-  `/root/runs/flamethrower-2026-12-22/plan-final-response.md`. The commit is the one
-  titled `plan: revise to final after Astra's critique`.
+  `/root/runs/flamethrower-2026-12-22/plan-final-response.md`. Commit 30704ed.
 - vm-1 reality check: KVM usable. Firecracker v1.17.0 boots (`agent_work/scripts/kvm-smoke.sh`,
   `VERDICT: PASS`); Firecracker v1.19.0 with guest kernel 6.1.155 boots and exits cleanly
   (lab-tools smoke test, `/opt/lab-firecracker`). The plan builds on the v1.19.0 pair.
