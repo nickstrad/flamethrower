@@ -104,3 +104,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
   `collect-wallclock` caught on their independent first runs. Added by Opus 5.5, strengthen,
   2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.
+- `ux-walkthrough.sh` — runs every example in `docs/ux-work-guide.md` (image push, submit
+  with an input, resubmit and conflict, a failing job, a timeout, refused submits, a job too
+  big for any node, `flame top`, `logs -f`, cancel, drain, `flame gc`) against a throwaway
+  cluster from `scripts/lib-demo.sh` (own schema and bucket prefix, deleted on exit) and
+  prints the real output. Root, after `make deps-up build images`; one VM slot; about a
+  minute. Not a pass/fail harness: rerun it and diff against the guide when the CLI
+  changes. Last run: vm-1, 2026-12-23, all 46 commands ran with the outputs quoted in the
+  guide. Added by Opus 5.5, UX guide, 2026-12-23.
