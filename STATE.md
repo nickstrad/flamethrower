@@ -61,7 +61,9 @@ has no CI; the gate run is the verification.
   (`internal/clustertest`), `gc --delete` re-checks its lock, Sol's cases promoted
   (`make probe-s8` added), the rebuild ruling recorded. Waiting for Fable's review; merges
   on `PASS`. Report: `/root/runs/flamethrower-2026-12-22/followups-report.md`; work log
-  `agent_work/worklog/2026-12-23-followups-opus.md`. Nothing is running.
+  `agent_work/worklog/2026-12-23-followups-opus.md`. At 89dcf9c: gate `PASS` (three
+  coverage verdicts), and every demo plus `make probe-s8` `PASS` on its x86 legs (slice 5
+  and the slice 1 ARM leg `PENDING` as before). Nothing is running.
 
 ## Next, in order
 
