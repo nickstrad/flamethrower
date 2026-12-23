@@ -125,5 +125,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   cluster from `scripts/lib-demo.sh` (own schema and bucket prefix, deleted on exit) and
   prints the real output. Root, after `make deps-up build images`; one VM slot; about a
   minute. Not a pass/fail harness: rerun it and diff against the guide when the CLI
-  changes. Last run: vm-1, 2026-12-23, all 46 commands ran with the outputs quoted in the
-  guide. Added by Opus 5.5, UX guide, 2026-12-23.
+  changes. Last run: vm-1, 2026-12-23, Fable's review, on the branch with `main` merged in
+  (x86_64 only): all 45 commands ran with the exit statuses and outputs the guide quotes.
+  The review dropped the `--arch arm64` refusal probe (not in the guide; ARM is gone, PLAN.md
+  D26). Added by Opus 5.5, UX guide, 2026-12-23.

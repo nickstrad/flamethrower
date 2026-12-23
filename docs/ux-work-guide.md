@@ -425,7 +425,8 @@ your command left in `/work/out`. Ownership and timestamps are not kept.
 
 **The finished log.** `flame job logs JOB_ID` (without `-f`) prints the console log of the
 winning attempt, or of the last attempt if the job did not succeed. Lines from the guest
-kernel (`[    0.076199] ...`) appear around your own output; filter them with
+kernel (`[    0.783678] reboot: Restarting system` after your command exits, and now and
+then a few boot messages at the start) appear around your own output; filter them with
 `grep -v '^\['` if they are in the way.
 
 **How failure is reported.** A failed job has a result too, with `state` `FAILED`, a reason
@@ -486,7 +487,8 @@ attempts. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 chara
 
 This is the first job of the cluster demo (`scripts/demo-s2.sh`, job `sum-a`): hash an
 input file inside a VM and bring the hash back. The setup assumes a cluster is up (see
-[the README](../README.md)) and that `FLAME_URL` and `FLAME_API_TOKEN` are set.
+[the README](../README.md)). Set `FLAME_URL` and `FLAME_API_TOKEN` if your cluster is not on
+the default address or requires a token; the README's local cluster needs neither.
 
 **Prepare.** Check there is a node, push the image (once per cluster) and make an input.
 
@@ -529,7 +531,8 @@ AT            ACTOR   FROM        TO          REASON          ATTEMPT
 18:22:26.763  flamed  FINALIZING  SUCCEEDED   succeeded       01a2a423
 ```
 
-From submit to result took about two seconds, most of it booting the VM.
+From submit to result took about two seconds, most of it booting the VM. On a job this
+short the `vm_started` row is sometimes absent from the history.
 
 **Collect.**
 
@@ -547,8 +550,6 @@ fc9c9df815f252ebb178356495ea239047c8ce852f65e1b5458505e29804b0f7  a.txt
 
 For a long-running job, add `flame job logs -f $J` in another terminal, as
 `scripts/demo-s6.sh` does with a job that prints one line a second for a minute.
-`agent_work/scripts/ux-walkthrough.sh` runs every example in this guide against a
-throwaway cluster.
 
 ## 10. Rough edges
 
@@ -580,9 +581,10 @@ behaves today, not a recommendation.
 11. The counters are named differently in each view: `attempts=` in `wait` is
     *dispatched*, `charged` is 0 on a success, and `executions` is attempts that started
     the command.
-12. The console log mixes guest kernel messages (an SELinux deprecation notice,
-    `PCI: Fatal: No config space access function found`, `reboot: Restarting system`)
-    with the job's own output, on every job.
+12. The console log mixes guest kernel messages with the job's own output:
+    `reboot: Restarting system` follows the output of every command that exits, and some
+    runs also start with an SELinux deprecation notice and
+    `PCI: Fatal: No config space access function found`.
 13. After a cancel, the attempt still shows `RUNNING` in `flame job get` and in
     `flame top`'s running list until the node confirms the stop.
 14. `flame job logs -f` replays from the start of each new attempt, so a retried job's
@@ -600,3 +602,13 @@ behaves today, not a recommendation.
     transitions (`LEASED → RUNNING`) in the same FROM/TO columns.
 22. `flame node drain` prints `... drained` as soon as the drain starts; the node keeps
     running work for up to 60 seconds afterwards.
+23. Looking up something that does not exist is answered with internals: `flame job get`
+    on an unknown job ID prints `not_found (not_found): not found: no rows in result set`,
+    and `flame image get` on an unknown tag prints an object-store key with `HTTP 404
+    NoSuchKey`.
+24. A failed job can report `exit=0`: when the command succeeded but the attempt failed
+    afterwards (`output_too_large`, for example), the result is `FAILED
+    reason=attempts_exhausted exit=0`.
+25. Once a job is final, `flame job logs` prints one attempt only (the winner, or the last).
+    There is no way to choose an attempt, so the log of an earlier failed attempt of a job
+    that later succeeded cannot be read through the CLI.

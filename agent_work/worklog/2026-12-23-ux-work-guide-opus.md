@@ -19,7 +19,7 @@ from the code (`internal/cli`, `internal/control`, `internal/domain`) and PLAN.m
 
 ## Pain points
 
-`agent_work/pain-points/2026-12-23-readme-status-stale.md`. The product's own UX friction is
+`agent_work/pain-points/resolved/2026-12-23-readme-status-stale.md`. The product's own UX friction is
 the guide's rough-edges section, not pain points: it is behaviour, not tooling that slowed
 the work.
 

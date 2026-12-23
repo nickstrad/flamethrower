@@ -12,3 +12,7 @@ Workaround: trusted STATE.md and git. The UX-guide branch was documentation-only
 not to change project status, so the line was left alone.
 Fix wanted: point README's status line at STATE.md rather than restating it, or update it
 with every STATE.md status change.
+
+Resolved: f0c9cc1 — README's status line now reads "slices 0–8 are on `main`" and points at
+STATE.md; the fix landed on `main` while this branch was open (noted by Fable 5.2, UX guide
+review, 2026-12-23).

@@ -50,7 +50,6 @@ head -c $((70<<20)) /dev/zero > "$W/big.bin"
 x $F job submit --image demo:v1 --input big="$W/big.bin" -- true
 x $F job submit --image nosuch:v1 -- true
 x $F job submit --image demo:v1 --scratch-mib 512 -- true
-x $F job submit --image demo:v1 --arch arm64 -- true
 x $F job submit --image demo:v1
 echo "== too big for any node"
 J4=$($F job submit --image demo:v1 --vcpus 8 --mem-mib 512 -- true)
