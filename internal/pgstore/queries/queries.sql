@@ -60,7 +60,9 @@ SELECT * FROM jobs WHERE state = 'FINALIZING' ORDER BY job_id LIMIT $1;
 
 -- name: PendingCandidates :many
 -- Jobs this node may run, oldest first (D23); jobs larger than the node's total capacity
--- are skipped. Locked so a concurrent claim or decision cannot take the same job.
+-- are skipped. Locked so a concurrent claim or decision cannot take the same job. Not
+-- SKIP LOCKED: a claim on another node waits for the jobs a concurrent claim holds and
+-- then sees which it took, so it never passes over an older job that is still PENDING.
 SELECT * FROM jobs
 WHERE state = 'PENDING'
   AND sqlc.arg(arch)::text = ANY (archs)
@@ -68,7 +70,7 @@ WHERE state = 'PENDING'
   AND vcpus <= sqlc.arg(cap_vcpus) AND mem_mib <= sqlc.arg(cap_mem) AND disk_mib <= sqlc.arg(cap_disk)
 ORDER BY accepted_at, job_id
 LIMIT sqlc.arg(lim)
-FOR UPDATE SKIP LOCKED;
+FOR UPDATE;
 
 -- name: OrphanRunning :many
 -- Jobs RUNNING with no live attempt and no LOST attempt still to settle.
