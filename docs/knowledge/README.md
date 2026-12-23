@@ -19,3 +19,4 @@ what was verified, how, when and by whom. Working notes and gotchas belong in
   PCI serial port.
 - [jailer.md](jailer.md) — the opt-in jailer (slice 8): chroot layout, uid 64000, seccomp,
   cgroup unchanged, the watchdog that replaces Pdeathsig, the slot holder.
+- [adversarial-sol.md](adversarial-sol.md) — Sol's x86 boundary/recovery evidence, the left-down cleanup oracle conflict, raw-console cap fixtures and private reserve thresholds.
