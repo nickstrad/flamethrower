@@ -26,13 +26,15 @@ merged to `main`.
 - Slice 8 (a7309a8, merge of helper/jailer, and the demo-s8 jailer commit): admission
   control (429s), HTTP fault tests, opt-in jailer for both launchers
   ([docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `demo-s8` with jailed agents.
+- Model properties for slices 3–5 (merge 11a29b0): `TestModelControlPlane`, six
+  concurrent families, I5 liveness; three control/pgstore bugs fixed.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
 ## In progress
 
-- Helper branch `helper/model-props`: stateful model properties for slices 3–5; merged
-  into `opus/build` only if its checks pass.
+- Nothing. The build run (`run-opus-build.sh`) ends after its summary; `opus/build`
+  waits for Fable's review.
 
 ## Next, in order
 
@@ -42,6 +44,9 @@ merged to `main`.
 3. ARM legs once Nick answers PLAN.md section 11 q5 and a Pi is back.
 
 ## Open decisions and blockers
+
+- Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
+  already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
 - Nick: the ten questions in PLAN.md section 11. The ones that could change the design are
   1 (is "work" batch jobs?) and 2 (do guests need network?). Question 5 (install
