@@ -9,6 +9,20 @@ Fable 5.2, plan, 2026-12-23. Every line was observed on vm-1 on that date.
   (`/usr/local/bin/firecracker`, `jailer` beside it) booted
   `/var/lib/firecracker/vmlinux.bin` + a copy of `hello-rootfs.ext4` to the Alpine 3.8
   login prompt in under 12 s, started with `--no-api --config-file`.
+- **The install this project builds on** (PLAN.md section 6.1) is a second one:
+  `/opt/lab-firecracker/bin/{firecracker,jailer}` → `releases/v1.19.0/`, with
+  `/opt/lab-firecracker/images/x86_64/vmlinux-6.1.155` (Firecracker CI kernel). It was put
+  there by lab-tools branch `feat/firecracker-host-setup` (33d9482, a5734db), whose smoke
+  test reached PID 1 and shut down with Firecracker exit code 0, also with `--no-net`
+  (`/root/runs/flamethrower-2026-12-22/labtools-report.md`). Release and kernel SHA-256
+  pins for x86_64 and aarch64 are in lab-tools `firecracker/fc-common.sh`. That branch's
+  review is still owed; use the install read-only and never modify it. Aarch64 images are
+  not on disk (`images/` holds `x86_64` only). (Fable 5.2, plan final, 2026-12-23.)
+- cgroup v2 is mounted (`stat -fc %T /sys/fs/cgroup` → `cgroup2fs`), controllers `cpuset
+  cpu io memory hugetlb pids rdma misc`, and non-root cgroups have `cgroup.kill`
+  (`/sys/fs/cgroup/system.slice/cgroup.kill` exists). The plan's per-attempt cgroups rely
+  on this; slice 0's preflight re-checks it from the launching context. (Fable 5.2, plan
+  final, 2026-12-23.)
 - The shared guest kernel is Linux 4.14.174, built 2021. Firecracker validates guest
   kernels 5.10, 6.1 and 6.18 only (its `docs/kernel-policy.md`, read 2026-12-23). Use the
   shared images for smoke checks only; PLAN.md slice 1 builds a 6.1 kernel.
@@ -27,6 +41,9 @@ Fable 5.2, plan, 2026-12-23. Every line was observed on vm-1 on that date.
   dated 2022-08-31. The machine kb records an SDK-driven boot against v1.17.0 on
   2026-09-18 from `/root/Software/agent-handler`; that directory no longer exists, so the
   code that proved it cannot be reread. PLAN.md section 6.1 re-proves it in slice 0.
+  Upstream main is not dead: `go list -m -json …@main` on 2026-12-23 gave
+  `v1.0.1-0.20261110195418-ef254567cf5d` (commit dated 2026-11-10); that revision is the
+  second candidate in the slice 0 launcher qualification.
 - Pushing: the clone's `origin` must be the SSH URL (`git@github.com:nickstrad/flamethrower.git`).
   The HTTPS URL fails non-interactively with "could not read Username"; `gh` on this
   machine is set up for SSH (Fable 5.2, 2026-12-23).

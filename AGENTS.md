@@ -72,6 +72,9 @@ Nothing in `agent_work/` is imported by product code.
   properties pass, and every earlier slice's demo still passes.
 - The invariants in PLAN.md section 7 are numbered. Tests cite them. Changing, adding or
   dropping one is a plan change: edit PLAN.md in the same commit and say so in the work log.
+- The contracts in PLAN.md section 2 (identities, the commit rule, `Decide`, sessions,
+  the wire replay rules) and the drive format in section 4.1 are settled. Build them as
+  written.
 - Decisions in PLAN.md section 10 stand until the plan is changed. If evidence shows one is
   wrong, stop, write the evidence in `agent_work/questions/` marked `owner` or `planner`,
   and carry on with whatever does not depend on it.
@@ -83,7 +86,10 @@ Nothing in `agent_work/` is imported by product code.
   describes. Write the property first.
 - **No deterministic simulation testing in this repository.** No simulated network, no
   virtual scheduler. Stateful properties run the real code against real Postgres with an
-  injected clock.
+  injected clock. Races are tested with real concurrent calls held at I/O barriers, and
+  crashes with the real binaries and `FLAME_CRASH_AT` (PLAN.md section 7).
+- A harness verdict is `PASS`, `FAIL` or `PENDING (<leg>)`. Never report a leg that did
+  not run as a pass.
 - Every `*_test.go` file starts with the story header.
 
 ## 3. Dependencies and boundaries
@@ -97,10 +103,18 @@ Nothing in `agent_work/` is imported by product code.
 ## 4. This host
 
 - vm-1 is shared and small (4 vCPUs, 7 GiB). Serialize tests and demos that boot VMs. Do
-  not run more than four microVMs at once.
+  not run more than four microVMs at once: every launch takes one of the four slot locks
+  in `/run/lock/flamethrower-vm-slots/` (PLAN.md section 2.4), in every worktree.
 - **Kill rule.** Never kill by pattern: no `pkill`, no `killall`, no `pgrep -f`. Kill only
   a PID you recorded when you started the process, after checking `/proc/<pid>/cwd` is your
-  worktree or attempt directory. Then confirm other runs on the host are still alive.
+  worktree or attempt directory; or a VMM through the per-attempt cgroup your own agent
+  created for it. Then confirm other runs on the host are still alive.
+- Firecracker for this project is the v1.19.0 pair under `/opt/lab-firecracker` with
+  guest kernel 6.1.155, used by explicit path and checked by digest (PLAN.md section 6.1).
+  It belongs to lab-tools: never modify it. `/usr/local/bin/firecracker` (v1.17.0) is for
+  `kvm-smoke.sh` only.
+- Never change a Pi's kernel or boot configuration, and never pull a Pi's power as a
+  test, without Nick's word (PLAN.md section 9).
 - Ports 5432, 8333 and 18333 belong to other projects. Use the ports in this repository's
   `compose.yaml` and never stop a container you did not start.
 - `/dev/kvm` can look absent inside a sandbox when it is present on the host. Check with

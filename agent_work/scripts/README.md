@@ -8,7 +8,10 @@ fixed or deleted. Go tools, when there are any, live in their own module in this
 the product module's dependency rules are unaffected.
 
 Planned by slice 0, not yet present: `gate.sh` (the standard gate) and `check-imports.sh`
-(the package boundary check). See CODING-APPROACH.md section 9.
+(the package boundary check, including `cmd/flame-init`'s allowed imports). See
+CODING-APPROACH.md section 9. Slice 0's `flame preflight` wraps and then replaces
+`kvm-smoke.sh`; until then that script tests the old v1.17.0 install, not the v1.19.0
+pair the plan builds on.
 
 ## Index
 
