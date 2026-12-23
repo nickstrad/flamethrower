@@ -66,6 +66,10 @@ var (
 )
 
 func TestMain(m *testing.M) {
+	if v := os.Getenv(hogEnv); v != "" {
+		hog(v) // this binary as the left-down case's stand-in VMM (leftdown_int_test.go)
+		return
+	}
 	code := m.Run()
 	if binDir != "" {
 		os.RemoveAll(binDir)

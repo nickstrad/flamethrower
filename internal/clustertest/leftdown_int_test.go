@@ -10,8 +10,13 @@
 // host inventory, promoted to the integration gate.
 // How it probes: the real flamed and flame-agent binaries on the compose Postgres and
 // SeaweedFS (internal/clustertest). The agent's --firecracker is a stand-in script that
-// execs `sleep`, launched by the real config-file launcher in a real attempt cgroup with
-// the real parent-death signal, so no VM boots and the case runs in the gate. Short lease
+// execs this test binary as a VMM that is slow to die, as a real Firecracker is (512 MiB
+// of touched memory over several threads: after the kill it leaves cgroup.procs while its
+// threads are still exiting, so the cgroup stays populated and rmdir is EBUSY for a
+// while; F1 of the 2026-12-23 review, which a stand-in that exits at once, such as
+// `sleep`, cannot see). The real config-file launcher runs it in a real attempt cgroup
+// with the real parent-death signal, so it is already dying when the guard acts; no VM
+// boots and the case runs in the gate. Short lease
 // and session TTL let the dead node's attempt be lost and re-granted; the survivor is a
 // fake agent (clustertest.Node) that uploads a success and completes.
 // What it does not prove: a real VMM or the jailer (demo-s4 kills a real launch, and
@@ -23,8 +28,10 @@ package clustertest_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -59,6 +66,53 @@ func procAlive(pid string) bool {
 	return len(f) > 0 && f[0] != "Z"
 }
 
+const (
+	hogEnv = "FLAME_CLUSTERTEST_HOG_MIB"
+	hogMiB = 512
+)
+
+// hog touches mib MiB from several goroutines, so the memory is spread over threads that
+// all must exit, then blocks until killed.
+func hog(mib string) {
+	n, err := strconv.Atoi(mib)
+	if err != nil || n <= 0 {
+		os.Exit(2)
+	}
+	const workers = 8
+	bufs := make([][]byte, workers)
+	done := make(chan struct{})
+	for w := range workers {
+		go func() {
+			b := make([]byte, n<<20/workers)
+			for i := 0; i < len(b); i += 4096 {
+				b[i] = 1
+			}
+			bufs[w] = b
+			done <- struct{}{}
+			select {}
+		}()
+	}
+	for range workers {
+		<-done
+	}
+	select {}
+}
+
+// rssMiB is a process's resident set in MiB (0 if it cannot be read).
+func rssMiB(pid string) int {
+	b, err := os.ReadFile("/proc/" + pid + "/status")
+	if err != nil {
+		return 0
+	}
+	for _, l := range strings.Split(string(b), "\n") {
+		if f := strings.Fields(l); len(f) >= 2 && f[0] == "VmRSS:" {
+			kb, _ := strconv.Atoi(f[1])
+			return kb >> 10
+		}
+	}
+	return 0
+}
+
 func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 	cfg := clustertest.Require(t)
 	if os.Geteuid() != 0 {
@@ -77,9 +131,15 @@ func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 	c.PublishImage("leftdown", "v1")
 
 	// The stand-in VMM: the config-file launcher runs it with Firecracker's arguments in
-	// the attempt cgroup, with the parent-death signal, which survives exec.
+	// the attempt cgroup, with the parent-death signal, which survives exec. It is this
+	// test binary in hog mode, slow to die (see hog).
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
 	fake := filepath.Join(c.Dir, "fake-firecracker")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 600\n"), 0o755); err != nil {
+	script := fmt.Sprintf("#!/bin/sh\n%s=%d exec %q -test.run='^$'\n", hogEnv, hogMiB, self)
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	name := c.ID + "-dead"
@@ -99,7 +159,8 @@ func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 		"--vcpus", "1", "--mem-mib", "512", "--disk-reserve-mib", "0")
 
 	// Barrier: the attempt is running on the dead node — its directory holds the drives
-	// and its cgroup holds the stand-in VMM.
+	// and its cgroup holds the stand-in VMM, which holds its memory (a kill before that
+	// would not exercise a slow exit).
 	var attemptDir string
 	var vmm []string
 	clustertest.Poll(t, 60*time.Second, "the dead node's launcher running an attempt", func() bool {
@@ -108,7 +169,7 @@ func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 		}
 		ds, _ := filepath.Glob(filepath.Join(state, "attempts", "*", "input.drive"))
 		vmm = cgroupProcs(cgRoot)
-		if len(ds) == 1 && len(vmm) > 0 {
+		if len(ds) == 1 && len(vmm) > 0 && rssMiB(vmm[0]) >= hogMiB*9/10 {
 			attemptDir = filepath.Dir(ds[0])
 			return true
 		}
@@ -154,9 +215,13 @@ func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 
 	// The inventory, with the dead node still down (never restarted, so no startup sweep
 	// ran): nothing of its attempt is left on the host.
-	clustertest.Poll(t, 15*time.Second, "the dead node's attempt state removed", func() bool {
-		return !pathExists(attemptDir) && !pathExists(attemptCG)
-	})
+	for deadline := time.Now().Add(15 * time.Second); pathExists(attemptDir) || pathExists(attemptCG); time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			procs, _ := os.ReadFile(filepath.Join(attemptCG, "cgroup.procs"))
+			t.Fatalf("15 s after the job finished, the node left down still holds its attempt state: directory %v, cgroup %v (procs %q)",
+				pathExists(attemptDir), pathExists(attemptCG), strings.TrimSpace(string(procs)))
+		}
+	}
 	for _, pid := range vmm {
 		if procAlive(pid) {
 			t.Errorf("the dead node's stand-in VMM %s is still alive", pid)
