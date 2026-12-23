@@ -185,3 +185,24 @@ func TestReleaseAtDispatchLimitStillEnds(t *testing.T) {
 		t.Fatalf("job after the reaper: %s %q (%v); want FAILED dispatch_limit", row.State, row.Reason, err)
 	}
 }
+
+// Fable review minor: PutTag with an expectation on a tag that does not exist answered
+// not_found. The S9 table (PLAN.md section 2.3) sends a replace that finds no tag down the
+// create-if-absent path.
+func TestPutTagExpectingAbsentTagCreates(t *testing.T) {
+	pgURL := pgstoretest.URL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	e := newEnv(t, pgURL, memoryBackend)
+	m := e.manifestFor(t, ctx, "fresh", "3", domain.ArchAMD64)
+	got, err := e.svc.PutTag(ctx, m, &e.d1)
+	if err != nil {
+		t.Fatalf("PutTag on an absent tag with an expectation: %v (code %q); want it created", err, codeOf(err))
+	}
+	if want := domain.DigestOf(domain.Encode(m)); got != want {
+		t.Fatalf("PutTag returned %s; want %s", got, want)
+	}
+	if _, err := e.svc.PutTag(ctx, m, &e.d1); err != nil {
+		t.Fatalf("resent PutTag: %v", err)
+	}
+}

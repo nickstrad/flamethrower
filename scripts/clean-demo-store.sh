@@ -56,6 +56,8 @@ fi
 # threshold is SeaweedFS's own periodic-vacuum default.
 out=$(printf 'lock\n%s\nvolume.vacuum -garbageThreshold 0.3\nunlock\n' "$cmd" | wshell)
 rc=$?
+# An already-absent bucket is already empty.
+if [ $rc -ne 0 ] && [ "$MODE" = all ] && echo "$out" | grep -q 'bucket not found'; then rc=0; fi
 echo "$out" | grep -iE 'error|failed' | grep -viE 'no such|not found' | head -5 >&2
 [ $rc -eq 0 ] || { echo "weed shell failed ($rc)" >&2; exit 1; }
 if [ "$MODE" = all ]; then echo "after:"; status; else echo "deleted $target"; fi
