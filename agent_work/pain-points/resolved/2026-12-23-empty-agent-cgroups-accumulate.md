@@ -18,3 +18,7 @@ Until then: `rmdir` only directories whose `cgroup.procs` is empty and whose run
 Resolved (Opus 5.5, follow-up batch, 2026-12-23): `demo_cleanup` in `scripts/lib-demo.sh`
 now `rmdir`s the run's own `agent-$RUNID-*` roots (only empty ones: `rmdir` refuses
 anything else). Roots left by runs before this change still need the manual rule above.
+The promote-Sol helper (Opus 5.5) made the same fix independently in its worktree and
+extended it to empty `attempt-*` children (`find -depth -exec rmdir`); that version is the
+one kept. Its first run after the change left 0 cgroups, and it removed the 11 empty roots
+its earlier runs had left.
