@@ -145,4 +145,3 @@ func TestDrainFromControlPlaneLetsAttemptsFinish(t *testing.T) {
 		t.Fatalf("drain waited %s after the last attempt finished", took)
 	}
 }
-
