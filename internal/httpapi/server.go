@@ -78,8 +78,21 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	s.handle("POST /v1/attempts/{attempt_id}/uploads", agent, s.uploads)
 	s.handle("POST /v1/attempts/{attempt_id}/complete", agent, s.complete)
 	s.handle("POST /v1/attempts/{attempt_id}/release", agent, s.release)
+	// Health checks the dependencies, bounded: 200 when Postgres and the bucket answer,
+	// 503 naming the one that does not.
 	s.mux.HandleFunc("GET /v1/healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "epoch": svc.Epoch().String()})
+		ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+		defer cancel()
+		pg, bucket := svc.Health(ctx)
+		out := map[string]string{"status": "ok", "epoch": svc.Epoch().String(), "postgres": "ok", "bucket": "ok"}
+		code := http.StatusOK
+		if pg != nil {
+			out["status"], out["postgres"], code = "degraded", pg.Error(), http.StatusServiceUnavailable
+		}
+		if bucket != nil {
+			out["status"], out["bucket"], code = "degraded", bucket.Error(), http.StatusServiceUnavailable
+		}
+		writeJSON(w, code, out)
 	})
 	return s
 }
@@ -394,6 +407,10 @@ func (s *Server) blobUploads(ctx context.Context, r *http.Request) (any, error) 
 			p := signedDTO(*u.Put)
 			d.Put = &p
 		}
+		if u.Get != nil {
+			g := signedDTO(*u.Get)
+			d.Get = &g
+		}
 		out.Uploads = append(out.Uploads, d)
 	}
 	return out, nil
@@ -515,7 +532,8 @@ func (s *Server) heartbeat(ctx context.Context, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := HeartbeatResponse{Accepted: ans.Accepted, Stop: []string{}, LeaseMS: ans.Lease.Milliseconds(), Draining: ans.Draining}
+	out := HeartbeatResponse{Accepted: ans.Accepted, Stop: []string{}, LeaseMS: ans.Lease.Milliseconds(), Draining: ans.Draining,
+		DrainMS: ans.DrainIn.Milliseconds()}
 	for _, a := range ans.Stop {
 		out.Stop = append(out.Stop, a.String())
 	}

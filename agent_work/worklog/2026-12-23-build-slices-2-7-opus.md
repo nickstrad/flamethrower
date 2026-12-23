@@ -43,7 +43,7 @@ full list.
 
 ## Pain points
 
-- `agent_work/pain-points/2026-12-23-seaweedfs-restart-not-ready.md` (new): compose
+- `agent_work/pain-points/resolved/2026-12-23-seaweedfs-restart-not-ready.md` (new): compose
   `--wait` returns before SeaweedFS answers.
 - `agent_work/pain-points/2026-12-23-subagent-worktrees-cut-from-main.md` (existing) bit
   every helper again; each brief now starts with `git checkout -B … origin/opus/build`.

@@ -66,6 +66,7 @@ type HeartbeatResp struct {
 	Stop     []domain.AttemptID
 	Lease    time.Duration
 	Draining bool
+	DrainIn  time.Duration // time left until the drain deadline, when Draining
 }
 
 // BlobRef is a blob a grant needs, with a signed GET.

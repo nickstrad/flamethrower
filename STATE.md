@@ -5,11 +5,11 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, Opus build run).** Slices 0–8 built on branch `opus/build`; every
-harness `VERDICT: PASS` except slice 5 (`PENDING`: emulated and native ARM legs) and the
-slice 1 ARM leg (`PENDING`: qemu is installed, the driver is not written). Not yet reviewed
-(Fable reviews Opus builds) or merged to `main`. Nick's rulings on PLAN.md section 11
-questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
+**Status (2026-12-23, after the re-review).** Slices 0–8 are on `main`: Fable's re-review
+of the repair round passed and `opus/build` was merged (the merge commit is the tip of
+`main` at that point; `git log --merges -1 main`). The full gate passes and every demo
+prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM legs). Slice
+9 is planned and not built. The repository has no CI; the gate run is the verification.
 
 ## Done
 
@@ -33,19 +33,29 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
   (no simulation for power loss), D25 (qemu installed), I15 and slice 9 added; the emulated
   ARM profile corrected and booted ([docs/knowledge/arm64-legs.md](docs/knowledge/arm64-legs.md)).
   Report: `/root/runs/flamethrower-2026-12-22/fable-rulings-report.md`.
+- Build review (Fable, FAIL) and its repair round (Opus): findings 1–7 fixed with
+  catching tests, minors fixed or deferred with reasons. Commits 2d1f6e6 … a98492c;
+  report `/root/runs/flamethrower-2026-12-22/build-repair-report.md`; gate `PASS` at
+  a98492c; demos rerun on a store emptied by `scripts/clean-demo-store.sh`.
+- Re-review (Fable, PASS, 2026-12-23) at 9a1488b: gate `PASS`, the mutation checks for
+  findings 1 and 2 rerun, `demo-s3`, `demo-s4` and `demo-s7` `PASS` on an emptied store.
+  Report `/root/runs/flamethrower-2026-12-22/build-rereview-report.md`; work log
+  `agent_work/worklog/2026-12-23-build-rereview-fable.md`.
 - Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
   demo: README.md.
 
 ## In progress
 
-- Nothing. The build run (`run-opus-build.sh`) ends after its summary; `opus/build`
-  waits for Fable's review.
+- Nothing.
 
 ## Next, in order
 
-1. Fable review of `opus/build`; merge to `main` only on PASS. The review should weigh one
-   defect already found by reading: the blob cache trusts any file named by a digest after
-   a restart (PLAN.md slice 9, "Built").
+1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md`. First: the slice 4
+   cancel leg with `flamed` killed on both sides of the result write (plan-named, still
+   owed), then the Complete retry that can hold a drain past its deadline. Known and
+   unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
+   slice 9).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
 3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
@@ -56,9 +66,8 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 
 ## Open decisions and blockers
 
-- Builder: the gate fails at random on `opus/build`. `TestRebuildAndGCProperty_I10_I14`
-  fails from seed 9700381385910583831 (four cancelled running jobs, then a claim that gets
-  no grant): `agent_work/questions/2026-12-23-rebuild-property-fails-on-four-cancels.md`.
+- Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
+  reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
 - Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
   already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
 
@@ -76,7 +85,7 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- Build branch `opus/build` in `/root/Software/flamethrower`. The build run is
+- `opus/build` is merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.
@@ -88,3 +97,5 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
 Independent Sonnet review and fresh confirmation returned NITS. Their remaining closeout evidence/wording items are addressed in `evidence/closeout.md`; no independent PASS or product landing is claimed. The overlay tests passed -race. No product source changed.
 
 No work is in flight. Private fixture services/volumes and recorded runtime directories are removed, and both review worktrees are removed. Named Opus and Pi runs were independently complete before this lane; final audit also records Astra complete. Resume a reproduction from FINDINGS setup (private Compose project on 35432/38333), then `bash agent_work/adversarial/sol/run.sh <case> 731`. SOL-1 intentionally exits 1. Nick owns elevation proposals and the cleanup-contract decision; the planner retains expired-Release semantics. Report handoff: `/root/runs/flamethrower-2026-12-22/adv-report-sol.md`; completion marker: `advsol.done` beside it. Next: Nick triages SOL-1/L5-1 and elevation proposals. No automated follow-up is queued.
+- If a bucket demo fails with HTTP 500 "no writable volumes", the development store is
+  full: `scripts/clean-demo-store.sh` (no demo running) empties the demo bucket.

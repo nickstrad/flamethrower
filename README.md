@@ -33,7 +33,13 @@ where things stand.
 | Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed) |
 
 Every demo prints its steps and ends in `VERDICT: PASS`, `FAIL` or `PENDING (<leg>)`. They
-need `make deps-up images build` first and run as root (KVM, cgroups). A cluster by hand:
+need `make deps-up images build` first and run as root (KVM, cgroups). Each run uses its
+own Postgres schema and prefix of the `flamethrower-demo` bucket and deletes both when it
+exits (`DEMO_KEEP=1` keeps them, with the run directory, for debugging). The development
+SeaweedFS holds 100 volumes of 64 MB and every run pushes the ~110 MB image, so kept runs
+fill it: `scripts/clean-demo-store.sh` empties the demo bucket and frees its volumes
+(`--status` shows use; `--prefix RUNID` deletes one run). A bucket demo failing with
+HTTP 500 "no writable volumes" means the store is full. A cluster by hand:
 
 ```sh
 export FLAME_PG_URL='postgres://flame:flame-dev@127.0.0.1:25432/flame?sslmode=disable' \
@@ -59,7 +65,11 @@ Flags: `--launcher sdk|config-file`, `--jailer PATH` (run Firecracker under the 
 chroot, uid `--jail-uid`/`--jail-gid`, default 64000, Firecracker's seccomp filter; also
 `FLAME_JAILER`; empty = off; see [docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `--timeout`, `--vcpus`, `--mem-mib`, `--scratch-mib`, `--output-mib`, `--log-mib`,
 `--json`. Tests: `make test` (offline), `make test-prop`, `make test-int` (needs
-`make deps-up`), `make test-vm` (boots VMs). Gate: `agent_work/scripts/gate.sh <base>`.
+`make deps-up`), `make test-seeds` (seeds that once failed), `make test-s3-restart`
+(restarts the shared SeaweedFS: an acknowledged write survives it), `make test-vm` (boots
+VMs). Gate: `agent_work/scripts/gate.sh <base>`; it runs test-int, test-seeds and
+test-s3-restart and fails when an integration test skips outside
+`agent_work/scripts/gate-skip-allowlist.txt`.
 
 
 ## Watching a cluster

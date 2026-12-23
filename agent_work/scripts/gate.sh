@@ -41,11 +41,35 @@ if [ "${GATE_SKIP_INT:-}" = 1 ]; then
   PENDING="$PENDING test-int"
 else
   docker compose up -d --wait >/dev/null 2>&1 || bad "compose up"
-  out=$(make -s test-int 2>&1); rc=$?
-  echo "$out" | tail -40
+  make -s test-int TESTFLAGS=-v > "$TMPB/test-int.log" 2>&1; rc=$?
+  grep -E -- '^(ok|FAIL|---|panic)|^\s+--- FAIL' "$TMPB/test-int.log" | grep -v -- '--- PASS' | tail -60
   [ $rc -eq 0 ] || bad "make test-int"
-  skipped=$(echo "$out" | grep -c -- '--- SKIP' || true)
-  echo "gate: integration tests skipped: $skipped"
+  # A required group that skipped is a failure (CODING-APPROACH.md section 8.2): every
+  # skipped test must match agent_work/scripts/gate-skip-allowlist.txt.
+  allowed=$(sed -n 's/^\([^#[:space:]][^[:space:]]*\).*/\1/p' agent_work/scripts/gate-skip-allowlist.txt)
+  nskip=0; nbad=0
+  while read -r name; do
+    nskip=$((nskip + 1)); ok=0
+    for pat in $allowed; do
+      # shellcheck disable=SC2053
+      [[ $name == $pat ]] && { ok=1; break; }
+    done
+    [ $ok = 1 ] || { nbad=$((nbad + 1)); grep -A1 -- "--- SKIP: $name " "$TMPB/test-int.log" | sed 's/^/    /'; }
+  done < <(sed -n 's/^ *--- SKIP: \([^ ]*\) .*/\1/p' "$TMPB/test-int.log")
+  echo "gate: integration tests skipped: $nskip (not allowlisted: $nbad)"
+  [ $nbad = 0 ] || bad "$nbad integration tests skipped outside gate-skip-allowlist.txt"
+  [ "$(grep -c -- '^=== RUN' "$TMPB/test-int.log")" -gt 0 ] || bad "test-int ran no tests"
+  step "pinned regression seeds"
+  # Seeds that once failed, rerun on the generator that found them (the named test
+  # TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 replays the same case).
+  make -s test-seeds > "$TMPB/seeds.log" 2>&1 && grep -q -- '--- PASS: TestRebuildAndGCProperty_I10_I14 ' "$TMPB/seeds.log" \
+    || { tail -20 "$TMPB/seeds.log"; bad "make test-seeds (TestRebuildAndGCProperty_I10_I14 at seed 9700381385910583831)"; }
+  step "SeaweedFS restart contract (make test-s3-restart)"
+  make -s test-s3-restart > "$TMPB/s3-restart.log" 2>&1 || { tail -20 "$TMPB/s3-restart.log"; bad "test-s3-restart"; }
+  grep -q -- '--- PASS: TestS3WriteSurvivesRestart' "$TMPB/s3-restart.log" && grep -E 'restart' "$TMPB/s3-restart.log" | head -3 \
+    || bad "TestS3WriteSurvivesRestart did not run and pass"
+  # The restart leaves SeaweedFS starting up; later steps and demos need it answering.
+  docker compose up -d --wait >/dev/null 2>&1 || bad "compose up after the restart"
 fi
 step "import boundaries"
 agent_work/scripts/check-imports.sh || bad "check-imports"

@@ -167,7 +167,8 @@ type BlobUploadsRequest struct {
 type BlobUploadDTO struct {
 	Digest  string     `json:"digest"`
 	Present bool       `json:"present"`
-	Put     *SignedDTO `json:"put,omitempty"`
+	Put     *SignedDTO `json:"put,omitempty"` // absent blobs: where to upload
+	Get     *SignedDTO `json:"get,omitempty"` // present blobs: a signed GET
 }
 
 // BlobUploadsResponse answers BlobUploadsRequest.
@@ -233,6 +234,8 @@ type HeartbeatResponse struct {
 	Stop     []string `json:"stop"`
 	LeaseMS  int64    `json:"lease_ms"`
 	Draining bool     `json:"draining"`
+	// DrainMS is the time left until the drain deadline, when draining.
+	DrainMS int64 `json:"drain_ms"`
 }
 
 // ClaimRequest is PUT /v1/sessions/{sid}/claims/{cid}.

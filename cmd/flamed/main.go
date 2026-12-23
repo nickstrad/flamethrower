@@ -227,11 +227,11 @@ func run(args []string) error {
 	case "gc":
 		return gc(ctx, st, s3, svc, *gcDelete, *gcWait, cfg.SignedTTL)
 	}
-	unlock, err := st.HoldServeLock(ctx)
+	lock, err := st.HoldServeLock(ctx)
 	if err != nil {
 		return err
 	}
-	defer unlock()
+	defer lock.Release()
 	if err := svc.Start(ctx); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
@@ -247,11 +247,27 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	log.Info("flamed serving", "listen", ln.Addr().String(), "epoch", svc.Epoch().String(), "pid", os.Getpid())
+	log.Info("flamed serving", "listen", ln.Addr().String(), "epoch", svc.Epoch().String(), "pid", os.Getpid(),
+		"serve_lock_backend", lock.PID())
 	defer startMetrics(*metricsListen, svc, log)()
-	go svc.RunReaper(ctx, *reaperEvery)
-	errc := make(chan error, 1)
+	// The reaper is joined before flamed returns (and before the serve lock is released):
+	// no tick runs against a closing pool.
+	rctx, stopReaper := context.WithCancel(ctx)
+	reaperDone := make(chan struct{})
+	go func() { defer close(reaperDone); svc.RunReaper(rctx, *reaperEvery) }()
+	defer func() { stopReaper(); <-reaperDone }()
+	errc := make(chan error, 2)
 	go func() { errc <- srv.Serve(ln) }()
+	// The serve lock lives on one Postgres session. If that session ends, a
+	// `flamed gc --delete` could take the lock beside this process: stop serving and
+	// exit non-zero (the supervisor restarts flamed, which takes the lock again or is
+	// refused while GC runs). Checked at the reaper's period.
+	go func() {
+		if err := lock.Watch(ctx, *reaperEvery); err != nil {
+			log.Error("serve lock lost; exiting", "err", err)
+			errc <- fmt.Errorf("serve lock lost: %w", err)
+		}
+	}()
 	select {
 	case <-ctx.Done():
 		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -262,6 +278,9 @@ func run(args []string) error {
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
+		sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
 		return err
 	}
 }
@@ -280,12 +299,14 @@ func rebuild(ctx context.Context, svc *control.Service) error {
 }
 
 func gc(ctx context.Context, st *pgstore.Store, s3 *objstore.S3, svc *control.Service, del bool, wait, signedTTL time.Duration) error {
+	var lock *pgstore.Lock
 	if del {
-		unlock, err := st.HoldMaintenanceLock(ctx)
+		var err error
+		lock, err = st.HoldMaintenanceLock(ctx)
 		if err != nil {
 			return err
 		}
-		defer unlock()
+		defer lock.Release()
 		if wait < 0 {
 			wait = signedTTL
 		}
@@ -311,6 +332,11 @@ func gc(ctx context.Context, st *pgstore.Store, s3 *objstore.S3, svc *control.Se
 			fmt.Printf("  would delete %s\n", k)
 		}
 		return nil
+	}
+	// The exclusive lock must still be held when deletion starts: if its session ended
+	// during the wait, a flamed may be serving now.
+	if err := lock.Check(ctx); err != nil {
+		return fmt.Errorf("gc: %w; nothing deleted", err)
 	}
 	n, err := control.RunGC(ctx, s3, p)
 	fmt.Printf("flamed gc: deleted %d objects\n", n)

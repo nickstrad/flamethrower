@@ -108,11 +108,21 @@ func (s *Service) Start(ctx context.Context) error {
 		return err
 	}
 	s.epoch = e
-	if created {
-		body := domain.Encode(map[string]any{"version": 1, "epoch_id": e.String(), "started_at": now.UTC(), "reason": "new database"})
-		if err := s.obj.CreateIfAbsent(ctx, domain.EpochKey(e).String(), body); err != nil && !errors.Is(err, domain.ErrConflict) {
+	// The epoch record is written create-if-absent on every start, not only the one that
+	// created the epoch: a start that failed after EnsureEpoch would otherwise leave the
+	// epoch with no record for good. A later write carries a later started_at.
+	reason := "new database"
+	if !created {
+		reason = "record written after the epoch began"
+	}
+	key := domain.EpochKey(e).String()
+	if _, err := s.obj.Head(ctx, key); errors.Is(err, domain.ErrNotFound) {
+		body := domain.Encode(map[string]any{"version": 1, "epoch_id": e.String(), "started_at": now.UTC(), "reason": reason})
+		if err := s.obj.CreateIfAbsent(ctx, key, body); err != nil && !errors.Is(err, domain.ErrConflict) {
 			return fmt.Errorf("write epoch record: %w", err)
 		}
+	} else if err != nil {
+		return fmt.Errorf("read epoch record: %w", err)
 	}
 	return s.finishFinalizing(ctx)
 }
@@ -157,6 +167,18 @@ func (s *Service) PutTag(ctx context.Context, m domain.Manifest, expect *domain.
 			}
 		}
 	}
+	var cur []byte
+	var etag string
+	if expect != nil {
+		var err error
+		cur, etag, err = s.obj.Get(ctx, key, domain.MaxManifestBytes)
+		if errors.Is(err, domain.ErrNotFound) {
+			// S9: a replace that finds no tag takes the create-if-absent path.
+			expect = nil
+		} else if err != nil {
+			return domain.Digest{}, err
+		}
+	}
 	if expect == nil {
 		err := s.obj.CreateIfAbsent(ctx, key, body)
 		if err == nil {
@@ -173,10 +195,6 @@ func (s *Service) PutTag(ctx context.Context, m domain.Manifest, expect *domain.
 			return want, nil
 		}
 		return domain.Digest{}, coded(domain.ErrConflict, "tag_moved", "tag %s exists with another manifest (%s)", ref, domain.DigestOf(cur))
-	}
-	cur, etag, err := s.obj.Get(ctx, key, domain.MaxManifestBytes)
-	if err != nil {
-		return domain.Digest{}, err
 	}
 	if bytes.Equal(cur, body) {
 		return want, nil
@@ -211,6 +229,7 @@ type BlobUpload struct {
 	Digest  domain.Digest `json:"digest"`
 	Present bool          `json:"present"`
 	Put     *Signed       `json:"put,omitempty"`
+	Get     *Signed       `json:"get,omitempty"` // present blobs: a signed GET (preflight's round trip)
 }
 
 // BlobUploads returns signed PUT URLs for the digests not yet stored. Repeatable.
@@ -222,7 +241,11 @@ func (s *Service) BlobUploads(ctx context.Context, ds []domain.Digest) ([]BlobUp
 	for _, d := range ds {
 		key := domain.BlobKey(d).String()
 		if _, err := s.obj.Head(ctx, key); err == nil {
-			out = append(out, BlobUpload{Digest: d, Present: true})
+			sg, err := s.obj.PresignGet(ctx, key, s.cfg.SignedTTL)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, BlobUpload{Digest: d, Present: true, Get: &sg})
 			continue
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return nil, err
@@ -471,11 +494,18 @@ func (s *Service) readOutcome(ctx context.Context, a AttemptRow) (*domain.Outcom
 	return &o, nil
 }
 
-// verifyOutput checks the stored output.tar hashes to the outcome's digest (I13).
+// verifyOutput checks the stored output.tar hashes to the outcome's digest (I13). An
+// error wrapping domain.ErrValidation or domain.ErrNotFound means the output is wrong or
+// absent (outputBad); any other error means it could not be read right now and says
+// nothing about the outcome (section 2.3: an attempt is charged only after its outcome
+// was checked).
 func (s *Service) verifyOutput(ctx context.Context, a AttemptRow, o *domain.Outcome) error {
 	rc, info, err := s.obj.GetStream(ctx, domain.OutputKey(a.JobID, a.AttemptID).String())
+	if errors.Is(err, domain.ErrNotFound) {
+		return errf(domain.ErrNotFound, "output.tar is missing")
+	}
 	if err != nil {
-		return err
+		return errf(domain.ErrInfrastructure, "open output: %v", err)
 	}
 	defer rc.Close()
 	if info.Size != o.OutputLen || info.Size > s.cfg.MaxOutput {
@@ -491,6 +521,12 @@ func (s *Service) verifyOutput(ctx context.Context, a AttemptRow, o *domain.Outc
 	return nil
 }
 
+// outputBad reports whether a verifyOutput error proves the output is not a success's
+// (wrong size, wrong digest, or absent), as opposed to a fault reading it.
+func outputBad(err error) bool {
+	return errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrNotFound)
+}
+
 // settleLost is the loss path for one LOST attempt: read its outcome; success → Decide;
 // otherwise charge it and return the job to PENDING or decide failure.
 func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
@@ -498,7 +534,17 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 	if err != nil {
 		return err
 	}
-	if o != nil && o.Success() && s.verifyOutput(ctx, a, o) == nil {
+	verified := false
+	if o != nil && o.Success() {
+		verr := s.verifyOutput(ctx, a, o)
+		if verr != nil && !outputBad(verr) {
+			// The output could not be read: leave the attempt LOST and unsettled, and the
+			// next reaper tick checks again. Never charge on an unchecked outcome.
+			return verr
+		}
+		verified = verr == nil
+	}
+	if verified {
 		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: a.AttemptID, Outcome: o})
 		if err == nil && res.WinningAttempt != nil && *res.WinningAttempt == a.AttemptID {
 			s.countWin(a.AttemptID, res)
@@ -566,6 +612,9 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 	ans := CompleteAnswer{Recorded: true}
 	if o.Success() {
 		if err := s.verifyOutput(ctx, a, o); err != nil {
+			if !outputBad(err) {
+				return CompleteAnswer{}, err // retryable: the agent resends Complete
+			}
 			return CompleteAnswer{}, coded(domain.ErrValidation, "output_invalid", "%v", err)
 		}
 		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: aid, Outcome: o})
@@ -668,6 +717,16 @@ func (s *Service) sweepAdmitting(ctx context.Context, row JobRow) error {
 		return err
 	}
 	return s.store.ConfirmAdmitted(ctx, s.rowFromSpec(spec, b), s.clock.Now())
+}
+
+// Health reports whether Postgres and the bucket answer now (GET /v1/healthz). A
+// missing object is an answer; only a failure to reach either counts.
+func (s *Service) Health(ctx context.Context) (pg, bucket error) {
+	pg = s.store.Ping(ctx)
+	if _, err := s.obj.Head(ctx, domain.EpochKey(s.epoch).String()); err != nil && !errors.Is(err, domain.ErrNotFound) {
+		bucket = err
+	}
+	return pg, bucket
 }
 
 // RunReaper ticks until ctx ends.

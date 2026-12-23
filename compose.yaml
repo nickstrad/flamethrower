@@ -33,6 +33,13 @@ services:
     volumes:
       - seaweedfs-data:/data
       - ./deploy/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    # S3 answers /healthz only once the gateway is up, so `docker compose up --wait`
+    # returns when the store can take requests (review observation O1).
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      start_period: 5s
+      retries: 60
 
 volumes:
   pg-data:

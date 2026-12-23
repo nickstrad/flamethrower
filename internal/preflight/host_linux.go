@@ -197,6 +197,9 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			}},
 		{row: "kill on timeout", cmd: []string{"/bin/sleep", "600"}, tmo: 3 * time.Second, check: ok(domain.AttemptTimedOut)},
 	}
+	// Measured, not assumed: while each case runs, the attempt cgroup is sampled and must
+	// hold the VMM at least once.
+	seenIn, cases0 := 0, 0
 	for _, c := range cases {
 		name := label + ": " + c.row
 		dir, err := os.MkdirTemp("", "flamethrower-preflight-")
@@ -215,8 +218,33 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			time.AfterFunc(c.stop, func() { cancel(&vmm.KillError{Cause: vmm.KilledStop}) })
 		}
 		t0 := time.Now()
+		cg := filepath.Join(root.Path, "attempt-"+plan.AttemptID.String())
+		sampled := make(chan bool, 1)
+		stopSample := make(chan struct{})
+		go func() {
+			seen := false
+			for !seen {
+				if ps, _ := cgroup.Procs(cg); len(ps) > 0 {
+					seen = true
+					break
+				}
+				select {
+				case <-stopSample:
+					sampled <- false
+					return
+				case <-time.After(20 * time.Millisecond):
+				}
+			}
+			<-stopSample
+			sampled <- seen
+		}()
 		r, err := agent.RunAttempt(ctx, runner, plan)
 		cancel(nil)
+		close(stopSample)
+		cases0++
+		if <-sampled {
+			seenIn++
+		}
 		log, _ := os.ReadFile(filepath.Join(plan.Dir, "log", "000001.log"))
 		left, _ := cgroup.Procs(filepath.Join(root.Path, "attempt-"+plan.AttemptID.String()))
 		switch {
@@ -233,12 +261,17 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 		}
 		_ = os.RemoveAll(dir)
 	}
+	if seenIn != cases0 {
+		rep.add(label+": launch inside a per-attempt cgroup", Fail,
+			fmt.Sprintf("the VMM was seen in its attempt cgroup under %s in %d of %d runs", root.Path, seenIn, cases0))
+		return
+	}
 	if jail.Enabled() {
 		uid, gid := jail.IDs()
 		rep.add(label+": launch inside a per-attempt cgroup", Pass,
-			fmt.Sprintf("every jailed VMM above was born in %s/attempt-<id> (clone3) and started by the jailer with --uid %d --gid %d, a chroot under its attempt directory and Firecracker's default seccomp filter", root.Path, uid, gid))
+			fmt.Sprintf("seen in its attempt cgroup in all %d runs; every jailed VMM above was born in %s/attempt-<id> (clone3) and started by the jailer with --uid %d --gid %d, a chroot under its attempt directory and Firecracker's default seccomp filter", cases0, root.Path, uid, gid))
 		return
 	}
 	rep.add(label+": launch inside a per-attempt cgroup", Pass,
-		fmt.Sprintf("every VMM above was born in %s/attempt-<id> (clone3) as uid %d; a dedicated service user is set up with the systemd packaging (slice 5)", root.Path, os.Getuid()))
+		fmt.Sprintf("seen in its attempt cgroup in all %d runs; every VMM above was born in %s/attempt-<id> (clone3) as uid %d; a dedicated service user is set up with the systemd packaging (slice 5)", cases0, root.Path, os.Getuid()))
 }

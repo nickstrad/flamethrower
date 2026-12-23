@@ -13,7 +13,7 @@ INT_ENV := FLAME_TEST_PG_URL='postgres://flame:flame-dev@127.0.0.1:$(FLAME_PG_PO
 LDFLAGS := -s -w
 CMDS := flame flamed flame-agent flame-init
 
-.PHONY: all build cross test test-prop test-int test-vm deps-up deps-down vet fmt sqlc \
+.PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
         images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 gate clean
 
 all: build
@@ -48,8 +48,22 @@ test-prop:
 	$(GO) test ./internal/... -run 'Prop|RoundTrip|Rapid|Property|Model|Arbitrary|Family' -rapid.checks=2000 -timeout 60m
 
 # Integration budget: Postgres and SeaweedFS from compose.yaml (make deps-up first).
+# TESTFLAGS adds go test flags (the gate passes -v to see which tests skipped).
 test-int:
-	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m ./...
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m $(TESTFLAGS) ./...
+
+# Seeds that once failed, rerun on the generator that found them (the gate runs this).
+# The package comes first: go test hands everything after an unknown flag such as
+# -rapid.seed to the test binary.
+test-seeds:
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/control/ \
+	  -run '^TestRebuildAndGCProperty_I10_I14$$' -rapid.seed=9700381385910583831
+
+# The acknowledged-write-survives-a-restart contract (slice 2). Restarts the shared
+# SeaweedFS container, so it is not part of test-int; the gate runs it.
+test-s3-restart:
+	$(INT_ENV) FLAME_TEST_INT=1 FLAME_TEST_S3_RESTART=1 $(GO) test -count=1 -v -timeout 5m \
+	  -run '^TestS3WriteSurvivesRestart$$' ./internal/objstore/
 
 # VM budget: boots real microVMs through the host-wide slot locks.
 test-vm: images

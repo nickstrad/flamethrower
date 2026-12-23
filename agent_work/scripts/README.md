@@ -28,8 +28,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   Added by Fable 5.2, plan, 2026-12-23.
 - `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
   `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
-  host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Last run: vm-1,
-  2026-12-23, slices 0–1 commit. Added by Opus 5.5, build, 2026-12-23.
+  host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Since the repair
+  round it also fails on integration tests that skip outside `gate-skip-allowlist.txt`
+  and runs `make test-seeds` and `make test-s3-restart`. Last run: see the repair-round
+  work log. Added by Opus 5.5, build, 2026-12-23.
 - `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
   under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
   no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
@@ -43,3 +45,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
   run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
 - `../adversarial/sol/run.sh <case-id> [seed]` — Sol's isolated campaign executor: key/drive/classification overlays, qualification and exact-PID/owned-process fixtures. Setup and coverage in `agent_work/adversarial/FINDINGS-sol.md`. Last run: Sol, 2026-12-23, all 13 lane cases reached: 12 PASS, SOL-1 reproduced, L5-1 remains a diagnostic lead. run-all.sh preserves the sequential replay; no CI elevation applied. Sources stay under the assigned seat directory per campaign plan.
+- `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
+  `make test-int`, one glob and reason per line; anything else that skips fails the gate.
+  Added by Opus 5.5, repair round, 2026-12-23.
+- `../../scripts/clean-demo-store.sh [--prefix RUNID | --status]` (lives in `scripts/`
+  because `demo_cleanup` calls it) — empties the `flamethrower-demo` bucket of the
+  development SeaweedFS through `weed shell` (bucket delete frees its volumes) and
+  vacuums; `--prefix` deletes one run's prefix; refuses a full clean while a demo's
+  recorded PID is alive. Last run: vm-1, 2026-12-23, full clean: volumes 100/100 →
+  35/100, ~4.3 GB deleted. Added by Opus 5.5, repair round, 2026-12-23.

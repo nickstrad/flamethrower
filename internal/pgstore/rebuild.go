@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,13 +51,83 @@ func (s *Store) lockKey() int64 {
 	return int64(h.Sum64() >> 1)
 }
 
-func (s *Store) holdLock(ctx context.Context, fn string) (func(), error) {
+// Lock is a held maintenance lock. The lock lives on one Postgres session; if that
+// session ends (Postgres restarts, the connection drops, an operator terminates the
+// backend) the lock is gone with it and nothing else notices, so a holder must call
+// Check periodically and stop when it fails (Fable review finding 4).
+type Lock struct {
+	s    *Store
+	conn *pgxpool.Conn
+	pid  int32
+	mode string // "ShareLock" or "ExclusiveLock" in pg_locks
+	once sync.Once
+}
+
+// PID is the Postgres backend holding the lock (for tests and logs).
+func (l *Lock) PID() int32 { return l.pid }
+
+// Check proves the lock is still held: the same backend answers and pg_locks shows the
+// advisory lock granted to it in the mode taken. Any error means the lock may be lost.
+func (l *Lock) Check(ctx context.Context) error {
+	key := l.s.lockKey()
+	var pid int32
+	var held bool
+	err := l.conn.QueryRow(ctx, `SELECT pg_backend_pid(), EXISTS (SELECT 1 FROM pg_locks
+		WHERE locktype = 'advisory' AND pid = pg_backend_pid() AND granted AND mode = $3
+		  AND classid = $1::oid AND objid = $2::oid AND objsubid = 1)`,
+		uint32(uint64(key)>>32), uint32(uint64(key)), l.mode).Scan(&pid, &held)
+	switch {
+	case err != nil:
+		return fmt.Errorf("pgstore: maintenance lock lost: %w: %v", domain.ErrInfrastructure, err)
+	case pid != l.pid:
+		return fmt.Errorf("pgstore: maintenance lock lost: %w: backend %d replaced by %d", domain.ErrInfrastructure, l.pid, pid)
+	case !held:
+		return fmt.Errorf("pgstore: maintenance lock lost: %w: backend %d no longer holds it", domain.ErrInfrastructure, pid)
+	}
+	return nil
+}
+
+// Watch checks the lock every interval until ctx ends (returning nil) or a check fails
+// (returning its error).
+func (l *Lock) Watch(ctx context.Context, every time.Duration) error {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-t.C:
+		}
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := l.Check(cctx)
+		cancel()
+		if err != nil && ctx.Err() == nil {
+			return err
+		}
+	}
+}
+
+// Release gives the lock up. Safe to call twice.
+func (l *Lock) Release() {
+	l.once.Do(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if _, err := l.conn.Exec(ctx, "SELECT pg_advisory_unlock_all()"); err != nil {
+			// Closing the session releases every advisory lock it holds.
+			_ = l.conn.Conn().Close(ctx)
+		}
+		l.conn.Release()
+	})
+}
+
+func (s *Store) holdLock(ctx context.Context, fn, mode string) (*Lock, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: lock: %w: %v", domain.ErrInfrastructure, err)
 	}
 	var ok bool
-	if err := conn.QueryRow(ctx, "SELECT "+fn+"($1)", s.lockKey()).Scan(&ok); err != nil {
+	var pid int32
+	if err := conn.QueryRow(ctx, "SELECT "+fn+"($1), pg_backend_pid()", s.lockKey()).Scan(&ok, &pid); err != nil {
 		conn.Release()
 		return nil, fmt.Errorf("pgstore: lock: %w: %v", domain.ErrInfrastructure, err)
 	}
@@ -64,39 +135,27 @@ func (s *Store) holdLock(ctx context.Context, fn string) (func(), error) {
 		conn.Release()
 		return nil, nil
 	}
-	return releaser(conn), nil
-}
-
-func releaser(conn *pgxpool.Conn) func() {
-	return func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if _, err := conn.Exec(ctx, "SELECT pg_advisory_unlock_all()"); err != nil {
-			// Closing the session releases every advisory lock it holds.
-			_ = conn.Conn().Close(ctx)
-		}
-		conn.Release()
-	}
+	return &Lock{s: s, conn: conn, pid: pid, mode: mode}, nil
 }
 
 // ErrLocked means the maintenance lock is held in the other mode.
 var ErrLocked = fmt.Errorf("%w: maintenance lock held", domain.ErrConflict)
 
 // HoldServeLock takes the maintenance lock shared for a serving flamed's life.
-func (s *Store) HoldServeLock(ctx context.Context) (func(), error) {
-	rel, err := s.holdLock(ctx, "pg_try_advisory_lock_shared")
-	if err == nil && rel == nil {
+func (s *Store) HoldServeLock(ctx context.Context) (*Lock, error) {
+	l, err := s.holdLock(ctx, "pg_try_advisory_lock_shared", "ShareLock")
+	if err == nil && l == nil {
 		return nil, fmt.Errorf("%w: flamed gc --delete is running", ErrLocked)
 	}
-	return rel, err
+	return l, err
 }
 
 // HoldMaintenanceLock takes the maintenance lock exclusively; it fails while any flamed
 // serves.
-func (s *Store) HoldMaintenanceLock(ctx context.Context) (func(), error) {
-	rel, err := s.holdLock(ctx, "pg_try_advisory_lock")
-	if err == nil && rel == nil {
+func (s *Store) HoldMaintenanceLock(ctx context.Context) (*Lock, error) {
+	l, err := s.holdLock(ctx, "pg_try_advisory_lock", "ExclusiveLock")
+	if err == nil && l == nil {
 		return nil, fmt.Errorf("%w: a flamed is serving this database; stop it first", ErrLocked)
 	}
-	return rel, err
+	return l, err
 }

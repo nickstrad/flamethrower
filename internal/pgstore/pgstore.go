@@ -142,7 +142,13 @@ func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
 		err = pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return fn(db.New(t)) })
 		var pe *pgconn.PgError
 		if errors.As(err, &pe) && (pe.Code == "40001" || pe.Code == "40P01") {
-			time.Sleep(time.Duration(try+1) * 5 * time.Millisecond)
+			t := time.NewTimer(time.Duration(try+1) * 5 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				t.Stop()
+				return wrap(err)
+			case <-t.C:
+			}
 			continue
 		}
 		break

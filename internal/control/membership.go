@@ -75,6 +75,9 @@ type HeartbeatAnswer struct {
 	Stop     []domain.AttemptID
 	Lease    time.Duration
 	Draining bool
+	// DrainIn is the time left until the node's drain deadline (zero when not
+	// draining or already past it). A duration, never a wall-clock time.
+	DrainIn time.Duration
 }
 
 // Heartbeat renews named leases and reports attempts to stop.
@@ -94,6 +97,9 @@ func (s *Service) Heartbeat(ctx context.Context, req HeartbeatReq) (HeartbeatAns
 	ans := HeartbeatAnswer{Accepted: res.Accepted, Stop: res.Stop, Lease: s.cfg.Limits.Lease}
 	if n, err := s.store.CheckSession(ctx, req.SessionID); err == nil {
 		ans.Draining = n.State == NodeDraining
+		if ans.Draining && n.DrainDeadline != nil {
+			ans.DrainIn = max(n.DrainDeadline.Sub(s.clock.Now()), 0)
+		}
 	}
 	return ans, nil
 }

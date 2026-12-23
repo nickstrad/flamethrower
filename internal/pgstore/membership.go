@@ -139,6 +139,9 @@ func (s *Store) register(ctx context.Context, req control.RegisterReq, now time.
 			if ses.EndedAt.Valid {
 				return fenced(endReasonFence(ses.EndReason))
 			}
+			if ses.RegisterHash != req.Hash {
+				return fmt.Errorf("%w: session_id reused with a different register request", domain.ErrConflict)
+			}
 			node = nodeRow(n)
 			return nil
 		} else if !errors.Is(err, pgx.ErrNoRows) {
@@ -386,8 +389,13 @@ func (s *Store) Release(ctx context.Context, sid domain.SessionID, aid domain.At
 		if err := event(ctx, q, a.JobID, a.AttemptID, a.NodeID, now, "agent", a0.State, "ABANDONED", "released"); err != nil {
 			return err
 		}
-		if err := backToPending(ctx, q, j, now, "released"); err != nil {
-			return err
+		// At the dispatch limit the job stays RUNNING for the follow-up Decide; if
+		// flamed dies first, OrphanRunning finds it (RUNNING, nothing live, spent). Put
+		// back to PENDING it would be skipped by Claim and swept by nothing (I5).
+		if j.Dispatched < j.MaxDispatches {
+			if err := backToPending(ctx, q, j, now, "released"); err != nil {
+				return err
+			}
 		}
 		j, err = q.GetJob(ctx, a0.JobID)
 		att, job = attemptRow(a), jobRow(j)

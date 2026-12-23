@@ -397,7 +397,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
 | `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
-| `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests; repeatable. |
+| `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
 | `POST /v1/sessions/{session_id}/heartbeats` | `seq` not above the last accepted → no change. |
@@ -587,6 +587,7 @@ allows and get no interface and no fake.
 | Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go`, and test-helper packages named `*test` (`objstoretest`, `runnertest`, `vmmtest`) that no binary links (enforced by `check-imports.sh`) |
 | Test diffs | `github.com/google/go-cmp` | `*_test.go` only |
 | CLI | `github.com/spf13/cobra` | `internal/cli`, `cmd/` |
+| SDK logger | `github.com/sirupsen/logrus` v1.8.1, only because the Firecracker SDK's `WithLogger` takes a logrus entry (added in the repair round, 2026-12-23) | `internal/vmm/firecracker` (the SDK launcher only) |
 | IDs | `github.com/google/uuid` (UUIDv7) | `internal/domain` (the one exception to stdlib-only there) |
 | Concurrency | `golang.org/x/sync` (`errgroup`, `semaphore`, `singleflight`) | anywhere outside `internal/domain` |
 | Linux syscalls | `golang.org/x/sys/unix` (cgroup descriptor, `flock`, `reboot`) | `internal/vmm`, `internal/agent`, `cmd/flame-init`, in `_linux.go` files |

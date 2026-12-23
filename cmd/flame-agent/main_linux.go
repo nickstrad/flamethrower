@@ -38,7 +38,7 @@ func main() {
 	err := run(os.Args[1:])
 	switch {
 	case err == nil:
-	case errors.Is(err, agent.ErrSuperseded), errors.Is(err, agent.ErrNodeBusy):
+	case errors.Is(err, agent.ErrSuperseded), errors.Is(err, agent.ErrNodeBusy), errors.Is(err, agent.ErrCgroupInUse):
 		fmt.Fprintf(os.Stderr, "flame-agent: %v\n", err)
 		os.Exit(3)
 	default:
@@ -71,7 +71,7 @@ func run(args []string) error {
 	mem := fs.Int("mem-mib", envInt("FLAME_MEM_MIB", 4096), "guest memory offered, MiB (env FLAME_MEM_MIB)")
 	disk := fs.Int("disk-mib", envInt("FLAME_DISK_MIB", 8192), "attempt disk offered, MiB (env FLAME_DISK_MIB)")
 	cacheMiB := fs.Int64("cache-mib", int64(envInt("FLAME_CACHE_MIB", 4096)), "blob cache cap, MiB (env FLAME_CACHE_MIB)")
-	reserveMiB := fs.Int64("disk-reserve-mib", int64(envInt("FLAME_DISK_RESERVE_MIB", 1024)), "free disk kept back, MiB (env FLAME_DISK_RESERVE_MIB)")
+	reserveMiB := fs.Int64("disk-reserve-mib", int64(envInt("FLAME_DISK_RESERVE_MIB", 2048)), "free disk kept back, MiB; PLAN.md section 4 step 3 (env FLAME_DISK_RESERVE_MIB)")
 	launcher := fs.String("launcher", envOr("FLAME_LAUNCHER", "sdk"), "sdk or config-file, PLAN.md 6.1 (env FLAME_LAUNCHER)")
 	fcBin := fs.String("firecracker", envOr("FLAME_FIRECRACKER", "/opt/lab-firecracker/bin/firecracker"), "firecracker binary (env FLAME_FIRECRACKER)")
 	jailer := fs.String("jailer", os.Getenv("FLAME_JAILER"), "run Firecracker under this jailer binary (chroot, dropped privileges, seccomp), e.g. /opt/lab-firecracker/bin/jailer; empty = off (env FLAME_JAILER)")
@@ -111,6 +111,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The cgroup root is named by the node name, and the startup sweep kills everything
+	// in it. Two agents given one name and different state directories would otherwise
+	// kill each other's VMs: hold a host-wide lock on the root for the agent's life.
+	unlockRoot, err := agent.LockCgroupRoot(root.Path)
+	if err != nil {
+		return err
+	}
+	defer unlockRoot()
 	fc := firecracker.Config{Binary: *fcBin, Cgroups: root, Jail: firecracker.Jail{Binary: *jailer, UID: *jailUID, GID: *jailGID}}
 	var runner vmm.Runner
 	if *launcher == "config-file" {

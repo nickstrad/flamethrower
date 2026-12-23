@@ -1619,7 +1619,9 @@ func (r *mrun) release(t *rapid.T) {
 		j := m.jobs[a.job]
 		if a.session == sid && a.live() {
 			a.state, a.settled = domain.AttemptAbandoned, true
-			m.backToPending(j)
+			if j.dispatched < j.maxDispatches { // at the limit it waits for Decide
+				m.backToPending(j)
+			}
 			unchanged = false
 		}
 		if a.state == domain.AttemptAbandoned && j.dec == nil && j.dispatched >= j.maxDispatches {

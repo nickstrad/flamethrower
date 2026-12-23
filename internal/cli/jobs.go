@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,27 +39,53 @@ func parseJobID(s string) (domain.JobID, error) {
 	return id, nil
 }
 
-// uploadBlob puts one local file into the bucket through a signed URL.
+// blobHTTP carries blob and output transfers through signed URLs. No overall timeout
+// (a 4 GiB rootfs may take minutes), but bounded connect, TLS and response-header waits,
+// so a store that stops answering fails the transfer instead of hanging it; the caller's
+// context bounds the whole. Ctrl-C ends the process as usual.
+var blobHTTP = &http.Client{Transport: &http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	TLSHandshakeTimeout:   15 * time.Second,
+	ResponseHeaderTimeout: 60 * time.Second,
+	IdleConnTimeout:       90 * time.Second,
+}}
+
+// uploadBlob puts one local file into the bucket through a signed URL. The file is
+// streamed twice (hash, then upload), never held in memory.
 func uploadBlob(ctx context.Context, cl *httpapi.Client, path string) (domain.Digest, int64, error) {
-	b, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return domain.Digest{}, 0, err
 	}
-	d := domain.DigestOf(b)
+	defer f.Close()
+	h := sha256.New()
+	size, err := io.Copy(h, f)
+	if err != nil {
+		return domain.Digest{}, 0, err
+	}
+	d, err := domain.ParseDigest("sha256:" + hex.EncodeToString(h.Sum(nil)))
+	if err != nil {
+		return d, 0, err
+	}
 	ups, err := cl.BlobUploads(ctx, []string{d.String()})
 	if err != nil {
 		return d, 0, err
 	}
 	if len(ups) == 1 && ups[0].Put != nil {
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return d, 0, err
+		}
 		p := ups[0].Put
-		req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, bytes.NewReader(b))
+		req, err := http.NewRequestWithContext(ctx, p.Method, p.URL, f)
 		if err != nil {
 			return d, 0, err
 		}
+		req.ContentLength = size
 		for k, v := range p.Headers {
 			req.Header.Set(k, v)
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := blobHTTP.Do(req)
 		if err != nil {
 			return d, 0, fmt.Errorf("upload %s: transport error", filepath.Base(path))
 		}
@@ -67,7 +94,7 @@ func uploadBlob(ctx context.Context, cl *httpapi.Client, path string) (domain.Di
 			return d, 0, fmt.Errorf("upload %s: HTTP %d", filepath.Base(path), resp.StatusCode)
 		}
 	}
-	return d, int64(len(b)), nil
+	return d, size, nil
 }
 
 func submitCmd(env *Env) *cobra.Command {
@@ -319,7 +346,7 @@ func fetch(ctx context.Context, s *httpapi.SignedDTO) ([]byte, error) {
 	for k, v := range s.Headers {
 		req.Header.Set(k, v)
 	}
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := blobHTTP.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch: transport error")
 	}

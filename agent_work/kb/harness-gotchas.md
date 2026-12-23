@@ -33,3 +33,23 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
 - Submit validation: `scratch_mib >= inputs + output_mib` and `scratch_mib + 64 <= mem_mib`.
   A small-memory job needs `--output-mib` lowered too (default 64).
 - A fork bomb in the 256 MiB guest ends `guest_crashed` (kernel OOM panic), not a timeout.
+
+## Repair round (2026-12-23)
+
+- Each demo run now deletes its bucket prefix and its Postgres schema on exit
+  (`demo_cleanup` in `scripts/lib-demo.sh`); `DEMO_KEEP=1` keeps both. A demo killed with
+  SIGKILL skips the EXIT trap and leaves them: `scripts/clean-demo-store.sh --status`
+  shows the volume count, and a full clean (no demo running) frees the bucket's volumes.
+  SeaweedFS counts volumes per collection (= bucket); deleting files alone leaves the
+  volumes allocated until a vacuum compacts them, while `s3.bucket.delete` drops them at
+  once (100/100 → 35/100 on vm-1).
+- An HTTP 500 "no writable volumes" from `flame image push` is the store being full,
+  not a product failure (Fable's review lost a demo-s7 run to it).
+- `make test-s3-restart` restarts the shared SeaweedFS container; the gate runs it after
+  test-int and then `docker compose up --wait` (now meaningful: the service has a
+  health check).
+- A drained node (`flame node drain`) now exits by itself within the drain deadline (60 s
+  after the call); demo-s4 waits for that instead of signalling it.
+- When a harness terminates the serve lock's backend (`pg_terminate_backend`), find it in
+  the `flamed serving` log line (`serve_lock_backend`), not by guessing from `pg_locks`:
+  other runs share the database.

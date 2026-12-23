@@ -44,6 +44,10 @@ var ErrSuperseded = errors.New("superseded: another agent took over this node")
 // supersede it.
 var ErrNodeBusy = errors.New("node busy: another live session holds this node ID")
 
+// ErrCgroupInUse is returned by LockCgroupRoot when another agent on this host holds the
+// cgroup root (the agent exits 3: restarting would only fight it).
+var ErrCgroupInUse = errors.New("cgroup root is in use by another agent on this host")
+
 // Sweeper kills leftover VMs from a previous life (cgroup.kill, wait, remove).
 type Sweeper func(ctx context.Context) ([]string, error)
 
@@ -70,6 +74,7 @@ type Node struct {
 	lastAccepted time.Time
 	heartbeat    time.Duration
 	fenced       chan error
+	drainReq     chan time.Duration // flamed said DRAINING: the time left to the deadline
 	wg           sync.WaitGroup
 }
 
@@ -98,7 +103,7 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 	}
 	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
-		fenced: make(chan error, 1)}
+		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
 }
 
 // NodeID is this agent's identity.
@@ -254,14 +259,20 @@ func (n *Node) Run(ctx context.Context) error {
 	go func() { defer close(claimDone); n.claimLoop(claimCtx) }()
 
 	var runErr error
+	drainFor := n.cfg.DrainTimeout
 	select {
 	case <-ctx.Done():
 	case runErr = <-n.fenced:
+	case left := <-n.drainReq:
+		// `flame node drain`: the same path as SIGTERM, bounded by the deadline flamed
+		// set (PLAN.md section 2.4), then Release, Deregister and exit 0.
+		n.log.Info("drain requested by the control plane", "deadline_in", left.String())
+		drainFor = min(drainFor, left)
 	}
 	stopClaims()
 	<-claimDone
 	if runErr == nil {
-		n.drain()
+		n.drain(drainFor)
 		n.mu.Lock()
 		sid := n.session
 		n.mu.Unlock()
@@ -279,9 +290,9 @@ func (n *Node) Run(ctx context.Context) error {
 	return runErr
 }
 
-// drain lets running attempts finish until the drain timeout, then kills the rest and
-// hands them back with Release.
-func (n *Node) drain() {
+// drain lets running attempts finish for up to timeout, then kills the rest and hands
+// them back with Release.
+func (n *Node) drain(timeout time.Duration) {
 	n.mu.Lock()
 	n.draining = true
 	n.mu.Unlock()
@@ -290,7 +301,7 @@ func (n *Node) drain() {
 	select {
 	case <-done:
 		return
-	case <-time.After(n.cfg.DrainTimeout):
+	case <-time.After(timeout):
 	}
 	n.killAll(vmm.KilledShutdown)
 	<-done
@@ -323,6 +334,7 @@ func (n *Node) free() Capacity {
 }
 
 func (n *Node) heartbeatLoop(ctx context.Context) error {
+	go n.selfFenceWatch(ctx)
 	for {
 		n.mu.Lock()
 		every := n.heartbeat
@@ -334,6 +346,35 @@ func (n *Node) heartbeatLoop(ctx context.Context) error {
 			return nil
 		}
 		n.beat(ctx)
+	}
+}
+
+// selfFenceWatch kills every VM once no heartbeat has been accepted for SelfFence (8 s,
+// PLAN.md 2.4), checked every 250 ms on its own: a heartbeat call blocked on a
+// black-holed control plane (call timeout 10 s) must not delay the kill past the lease.
+func (n *Node) selfFenceWatch(ctx context.Context) {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	fenced := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n.mu.Lock()
+		since := time.Since(n.lastAccepted)
+		n.mu.Unlock()
+		switch {
+		case since <= n.cfg.SelfFence:
+			fenced = false
+		case !fenced:
+			fenced = true
+			n.log.Warn("self-fencing: no heartbeat accepted", "since", since.Round(time.Millisecond).String())
+			n.killAll(vmm.KilledSelfFence)
+		default:
+			n.killAll(vmm.KilledSelfFence) // attempts started since are killed too
+		}
 	}
 }
 
@@ -381,8 +422,12 @@ func (n *Node) beat(ctx context.Context) {
 			delete(n.stopped, s.AttemptID)
 		}
 	}
-	if resp.Draining {
+	if resp.Draining && !n.draining {
 		n.draining = true
+		select {
+		case n.drainReq <- resp.DrainIn:
+		default:
+		}
 	}
 	for _, id := range resp.Stop {
 		if h, ok := n.attempts[id]; ok {
