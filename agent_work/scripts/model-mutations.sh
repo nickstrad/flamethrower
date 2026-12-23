@@ -88,6 +88,27 @@ for name in "$@"; do
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.StageBudget)' 'context.WithTimeout(ctx, g.StageBudget)' ;;
   collect-wallclock)  # the collect budget runs on the wall clock (strengthening review finding 2 reverted)
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.CollectBudget)' 'context.WithTimeout(ctx, g.CollectBudget)' ;;
+  abandoned-success-wins)  # an ABANDONED attempt's late success is eligible (section 2.3 says never)
+    test_re='^TestCancelVersusLateSuccessOrders$'
+    plant internal/pgstore/membership.go 'st != domain.AttemptRunning && st != domain.AttemptLost) {' \
+      'st != domain.AttemptRunning && st != domain.AttemptLost && st != domain.AttemptAbandoned) {' ;;
+  lost-success-ineligible)  # a LOST attempt's late success is never eligible (D11 reverted)
+    test_re='^TestCancelVersusLateSuccessOrders$'
+    plant internal/pgstore/membership.go 'st != domain.AttemptRunning && st != domain.AttemptLost) {' 'st != domain.AttemptRunning) {' ;;
+  takeover-skips-loss)  # Register with supersedes marks the old session's attempts LOST but never runs the loss path
+    test_re='^TestDelayedClaimAfterTakeover$'
+    plant internal/control/membership.go $'\tfor _, a := range lost {\n\t\tif err := s.settleLost(ctx, a); err != nil {\n\t\t\ts.log.Warn("loss path after takeover"' \
+      $'\tfor _, a := range lost[:0] {\n\t\tif err := s.settleLost(ctx, a); err != nil {\n\t\t\ts.log.Warn("loss path after takeover"' ;;
+  blob-key-extra-component)  # ParseKey accepts a blob key with components after the digest
+    test_re='^TestKeyComponentEditsAreRefusedProperty$'; pkg=./internal/domain/
+    plant internal/domain/keys.go 'if len(parts) != 4 || parts[1] != "sha256"' 'if len(parts) < 4 || parts[1] != "sha256"' ;;
+  log-seq-sign)  # ParseKey accepts a '+' in a log segment number
+    test_re='^TestLogSegmentNames$'; pkg=./internal/domain/
+    plant internal/domain/keys.go "if digits[i] < '0' || digits[i] > '9' {" "if (digits[i] < '0' || digits[i] > '9') && digits[i] != '+' {" ;;
+  drive-needs-padding)  # ReadDrive demands the zero padding after the payload, not just the logical end
+    test_re='^TestDriveLogicalEndProperty$'; pkg=./internal/guestio/
+    plant internal/guestio/drive.go 'if rec.PayloadLen > uint64(deviceSize-BlockSize) || rec.PayloadLen > math.MaxInt {' \
+      'if uint64(DriveSizeFor(int64(rec.PayloadLen))) > uint64(deviceSize) || rec.PayloadLen > math.MaxInt {' ;;
   *) echo "unknown mutation $name (see --list)"; rc=2; continue;;
   esac || { echo "SURVIVED $name: could not plant (anchor missing in $TREE)"; rc=1; restore; continue; }
   [ -n "$RUN" ] && test_re=$RUN

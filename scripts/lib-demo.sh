@@ -51,10 +51,12 @@ start_agent() { # NAME [extra flags]
 }
 demo_cleanup() {
   for f in "$W"/pids/*; do [ -e "$f" ] && stop_proc "$(basename "$f")"; done
-  # This run's agent cgroup roots, once empty (rmdir refuses one that is not): an agent
-  # removes its attempt cgroups, never its own root, so each run would leave one per agent.
+  # An agent removes its attempt cgroups but never its own root: remove this run's,
+  # deepest first. rmdir refuses a cgroup that still holds a process.
   local d
-  for d in /sys/fs/cgroup/flamethrower/agent-"$RUNID"-*; do [ -d "$d" ] && rmdir "$d" 2>/dev/null; done
+  for d in /sys/fs/cgroup/flamethrower/agent-"$RUNID"-*; do
+    [ -d "$d" ] && find "$d" -depth -type d -exec rmdir {} \; 2>/dev/null
+  done
   if [ -n "${DEMO_KEEP:-}" ]; then
     echo "  kept $W, bucket prefix $FLAME_S3_BUCKET/$RUNID and schema $RUNID"
     return 0
