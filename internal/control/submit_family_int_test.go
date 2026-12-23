@@ -28,7 +28,6 @@ import (
 	"errors"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -99,8 +98,7 @@ func moveCall(err error) call[specModel] {
 // Pins: I11, I8.
 func TestSubmitFamilyI11(t *testing.T) {
 	eachBackend(t, func(t *testing.T, pgURL string, b backend) {
-		var n atomic.Int64
-		rapid.Check(t, func(rt *rapid.T) {
+		newCaseBudget(b.maxChecks).check(t, func(rt *rapid.T) {
 			size := rapid.IntRange(2, 4).Draw(rt, "submitters")
 			variant := make([]int, size)
 			late := make([]bool, size)
@@ -112,9 +110,6 @@ func TestSubmitFamilyI11(t *testing.T) {
 			}
 			move := rapid.SampledFrom([]string{"none", "racing", "held", "between"}).Draw(rt, "move")
 			fault := rapid.SampledFrom([]string{"none", "lose-response", "fail-before"}).Draw(rt, "fault")
-			if capped(&n, b) {
-				return
-			}
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			e := newEnv(rt, pgURL, b)

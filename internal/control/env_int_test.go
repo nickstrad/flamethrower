@@ -19,6 +19,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"log/slog"
@@ -30,6 +31,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"pgregory.net/rapid"
 
 	"github.com/nickstrad/flamethrower/internal/control"
 	"github.com/nickstrad/flamethrower/internal/domain"
@@ -43,7 +46,8 @@ import (
 // backend is one object store the tests run on.
 type backend struct {
 	name string
-	// maxChecks caps the rapid cases a family runs on this backend (0: rapid decides).
+	// maxChecks caps the rapid cases a family runs on this backend unless -rapid.checks
+	// is given (see caseBudget).
 	// SeaweedFS holds each losing concurrent conditional writer about a second, so its
 	// families run few cases.
 	maxChecks int
@@ -142,10 +146,44 @@ func eachBackend(t *testing.T, f func(t *testing.T, pgURL string, b backend)) {
 	})
 }
 
-// capped reports whether this rapid case is past the backend's cap; such cases pass
-// without touching Postgres or the store.
-func capped(n *atomic.Int64, b backend) bool {
-	return b.maxChecks > 0 && n.Add(1) > int64(b.maxChecks)
+// caseBudget caps the rapid cases of an expensive property when -rapid.checks was not
+// given (each case migrates a fresh schema), so make test-int stays fast; with
+// -rapid.checks=N every one of the N cases runs. Once a case fails, every later case
+// runs, so rapid's shrinking still reproduces the failure.
+type caseBudget struct {
+	max    int64
+	n      atomic.Int64
+	failed atomic.Bool
+}
+
+func newCaseBudget(def int) *caseBudget {
+	b := &caseBudget{max: int64(def)}
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "rapid.checks" {
+			b.max = 0
+		}
+	})
+	return b
+}
+
+// check runs prop as a rapid property within the budget.
+func (b *caseBudget) check(t *testing.T, prop func(*rapid.T)) {
+	t.Helper()
+	rapid.Check(t, func(rt *rapid.T) {
+		if b.max > 0 && !b.failed.Load() && b.n.Add(1) > b.max {
+			return
+		}
+		defer func() {
+			if r := recover(); r != nil {
+				b.failed.Store(true)
+				panic(r)
+			}
+			if rt.Failed() {
+				b.failed.Store(true)
+			}
+		}()
+		prop(rt)
+	})
 }
 
 // ---- clock ----
@@ -197,15 +235,25 @@ const (
 // uploaded (its blobs) but not tagged.
 func newEnv(t pgstoretest.T, pgURL string, b backend) *env {
 	t.Helper()
+	return newEnvWith(t, pgURL, b, nil)
+}
+
+// newEnvWith is newEnv with the configuration adjusted by tweak (applied after the
+// defaults and the never-expiring session TTL, so tweak may restore expiry).
+func newEnvWith(t pgstoretest.T, pgURL string, b backend, tweak func(*control.Config)) *env {
+	t.Helper()
 	pg := pgstoretest.Open(t, pgURL)
 	raw := b.open(t)
 	fault := objstore.NewFaulty(raw)
 	clock := newClock()
 	cfg := control.DefaultConfig()
-	// Node sessions never expire in these tests: the clock moves only to expire leases.
+	// Node sessions never expire in these tests unless tweak says otherwise: the clock
+	// moves only to expire leases.
 	cfg.Limits.SessionTTL = 1000 * time.Hour
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	svc := control.New(pg, objstore.ForControl{S: fault}, clock, cfg, log, nil)
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	svc := control.New(pg, objstore.ForControl{S: fault}, clock, cfg, quietLog(), nil)
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	if err := svc.Start(ctx); err != nil {
@@ -222,8 +270,28 @@ func newEnv(t pgstoretest.T, pgURL string, b backend) *env {
 	return e
 }
 
+func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// restart replaces the control plane with a new Service over the same Postgres schema,
+// object store and clock, and starts it (PLAN.md section 2: flamed holds no state).
+func (e *env) restart(t pgstoretest.T, ctx context.Context) {
+	t.Helper()
+	svc := control.New(e.pg, objstore.ForControl{S: e.fault}, e.clock, e.cfg, quietLog(), nil)
+	if err := svc.Start(ctx); err != nil {
+		t.Fatalf("restart: Start: %v", err)
+	}
+	e.svc = svc
+}
+
 // manifest uploads a kernel and rootfs blob (distinct per gen) and returns the manifest.
 func (e *env) manifest(t pgstoretest.T, ctx context.Context, gen string) domain.Manifest {
+	t.Helper()
+	return e.manifestFor(t, ctx, imageTag, gen, domain.ArchAMD64)
+}
+
+// manifestFor uploads a kernel and rootfs blob per architecture (distinct per gen and
+// arch) and returns the manifest of imageName:tag for those architectures.
+func (e *env) manifestFor(t pgstoretest.T, ctx context.Context, tag, gen string, archs ...string) domain.Manifest {
 	t.Helper()
 	put := func(body string) domain.Digest {
 		d := domain.DigestOf([]byte(body))
@@ -232,9 +300,23 @@ func (e *env) manifest(t pgstoretest.T, ctx context.Context, gen string) domain.
 		}
 		return d
 	}
-	return domain.Manifest{Version: 1, Name: imageName, Tag: imageTag, InitContract: 1,
-		Archs: map[string]domain.ArchImage{domain.ArchAMD64: {
-			Kernel: put("kernel-" + gen), Rootfs: put("rootfs-" + gen), BootArgs: "console=ttyS0 gen=" + gen}}}
+	m := domain.Manifest{Version: 1, Name: imageName, Tag: tag, InitContract: 1, Archs: map[string]domain.ArchImage{}}
+	for _, a := range archs {
+		sfx := gen
+		if a != domain.ArchAMD64 {
+			sfx = gen + "-" + a
+		}
+		m.Archs[a] = domain.ArchImage{Kernel: put("kernel-" + sfx), Rootfs: put("rootfs-" + sfx), BootArgs: "console=ttyS0 gen=" + sfx}
+	}
+	return m
+}
+
+// publishImage tags imageName:tag with a manifest for archs (create-if-absent).
+func (e *env) publishImage(t pgstoretest.T, ctx context.Context, tag string, archs ...string) {
+	t.Helper()
+	if _, err := e.svc.PutTag(ctx, e.manifestFor(t, ctx, tag, tag, archs...), nil); err != nil {
+		t.Fatalf("PutTag %s: %v", tag, err)
+	}
 }
 
 // imageGen names which manifest a spec pinned: "m1", "m2" or "?".
