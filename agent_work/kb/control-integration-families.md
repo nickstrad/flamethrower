@@ -11,7 +11,8 @@ below and their runs on vm-1.
   agent writes `output.tar` then `outcome.json` the way `internal/agent/node.go` does.
 - A fresh schema per rapid case is cheap: about 0.2-0.3 s per case including the goose
   migration, so the in-memory families cap at 40 cases and SeaweedFS at 10 (about 0.5 s a
-  case there). 1,000 cases per family on the in-memory store took about 8 minutes.
+  case there) unless `-rapid.checks=N` is given, which now runs all N (`caseBudget`,
+  2026-12-23; the earlier `capped` applied the cap even then).
 - `pgstoretest` must stay a `*test` package under `internal/pgstore`: a helper under
   `internal/control/...` that imports pgstore breaks `check-imports.sh`.
 - `explain` is the sequential-order checker: groups run in order, calls inside a group

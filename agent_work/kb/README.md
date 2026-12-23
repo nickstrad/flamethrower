@@ -13,3 +13,6 @@ win.
 - [control-integration-families.md](control-integration-families.md) — how the control
   plane's Postgres/SeaweedFS integration tests and concurrent families are built, their
   cost, and the model gotchas (non-atomic Complete, lost result replies).
+- [control-model-properties.md](control-model-properties.md) — the stateful model property
+  and the membership families: what they read, the second-Service trick for distinct
+  clocks, caseBudget, and where SKIP LOCKED changes what "some order explains" means.
