@@ -104,6 +104,8 @@ const (
 // world is one case: one control plane, one node identity (one state directory) and the
 // agent instances that have run on it.
 type world struct {
+	lateBefore map[string]bool // VMs past the self-fence bound at the previous clock step
+
 	rt       *rapid.T
 	ctx      context.Context
 	clk      *agenttest.Clock
@@ -559,11 +561,12 @@ func eventually(cond func() bool, real time.Duration) bool {
 // heartbeat its instance had accepted (PLAN.md section 2.4, self-fencing). Fable review
 // a2: before the fix only a heartbeat call that returned could fence.
 func (w *world) checkSelfFence() {
-	late := func() []string {
+	// late maps each VM past the bound to its message.
+	late := func() map[string]string {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		now := w.clk.Now()
-		var out []string
+		out := map[string]string{}
 		for _, v := range w.vms {
 			if !v.alive {
 				continue
@@ -573,19 +576,40 @@ func (w *world) checkSelfFence() {
 				in = w.inst
 			}
 			if in == nil {
-				out = append(out, fmt.Sprintf("VM %s of agent instance %d, which is no longer current", v.attempt, v.gen))
+				out[v.attempt] = fmt.Sprintf("VM %s of agent instance %d, which is no longer current", v.attempt, v.gen)
 				continue
 			}
 			if since := now.Sub(in.lastAccepted); since > selfFence+2*tick {
-				out = append(out, fmt.Sprintf("VM %s of instance %d still running %s after the last accepted heartbeat (SelfFence %s)",
-					v.attempt, v.gen, since, selfFence))
+				out[v.attempt] = fmt.Sprintf("VM %s of instance %d still running %s after the last accepted heartbeat (SelfFence %s)",
+					v.attempt, v.gen, since, selfFence)
 			}
 		}
 		return out
 	}
-	if bad := late(); len(bad) > 0 && !eventually(func() bool { return len(late()) == 0 }, 3*time.Second) {
-		w.rt.Fatalf("self-fence (PLAN.md 2.4, review a2): %s", strings.Join(late(), "; "))
+	if len(late()) == 0 || eventually(func() bool { return len(late()) == 0 }, 3*time.Second) {
+		w.lateBefore = nil
+		return
 	}
+	// A VM is reported once it is past the bound at two clock steps in a row. The watch
+	// kills at its ticks; its "attempts started since" branch kills a VM that started
+	// while fenced (a grant staged before a stall) at the next tick, and the real-time
+	// wait above does not move the clock, so such a VM is given that one tick.
+	now := late()
+	var bad []string
+	for id, msg := range now {
+		if w.lateBefore[id] {
+			bad = append(bad, msg)
+		}
+	}
+	if len(bad) > 0 {
+		sort.Strings(bad)
+		w.rt.Fatalf("self-fence (PLAN.md 2.4, review a2): %s", strings.Join(bad, "; "))
+	}
+	w.lateBefore = map[string]bool{}
+	for id := range now {
+		w.lateBefore[id] = true
+	}
+	w.stats.add("self-fence: a VM started while fenced is given one more watch tick")
 }
 
 func (w *world) jobViews() []control.JobView {

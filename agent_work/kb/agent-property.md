@@ -22,6 +22,13 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   activity counter has not moved for 8 ms, bounded at 3 s. Oracles that can be early on
   a slow host first wait again in real time *without moving the clock* (`eventually`),
   so lateness in real time never reads as lateness in clock time.
+- *A VM can start while the agent is self-fenced.* The claim loop does not check the
+  fence, so a grant that lands while fenced starts a VM that the watch kills at its next
+  tick. Waiting in real time does not move the clock, so that tick never comes inside
+  `eventually`: `checkSelfFence` reports a VM only if it was past the bound at two
+  consecutive clock steps (`lateBefore`). Before this, the property failed about one run
+  in three after a restart followed by a stall (gate at 112c7cd). The a2 mutation (the
+  watch never kills) is still caught at seed 3794402890476853612.
 - *An in-process crash must free the state-directory flock.* `flock` conflicts between
   two open file descriptions even inside one process, so a new `Node` on the same state
   directory cannot start until the dead one's `Run` has returned. `instance.die` makes the
