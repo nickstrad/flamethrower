@@ -68,6 +68,22 @@ for f in internal/agent/*.go; do
   done <<< "$(grep -nE "$CLOCK_RE" "$f")"
 done
 
+# Budget rule (strengthening repair, review finding 2): a context deadline in
+# internal/agent runs on the wall clock, so it may bound only one network call. The
+# protocol's budgets (stage, run, collect) go through budgetContext on the node's Clock.
+# The allowlist is by name: a context.WithTimeout whose duration is cfg.CallTimeout or
+# cfg.ClaimTimeout. Any other context.WithTimeout, and every context.WithDeadline, fails.
+DEADLINE_RE='context\.With(Timeout|Deadline)(Cause)?\('
+CALL_DEADLINE_RE='context\.WithTimeout\(.*, ([a-z]+\.)*cfg\.(CallTimeout|ClaimTimeout)\)'
+for f in internal/agent/*.go; do
+  case "$f" in *_test.go) continue ;; esac
+  while IFS= read -r hit; do
+    [ -n "$hit" ] || continue
+    printf '%s\n' "$hit" | grep -qE "$CALL_DEADLINE_RE" && continue
+    echo "check-imports: $f:$hit: wall-clock context deadline in internal/agent (a protocol budget must use budgetContext; only cfg.CallTimeout/ClaimTimeout call deadlines may use context.WithTimeout)"; ERR=1
+  done <<< "$(grep -nE "$DEADLINE_RE" "$f" | grep -vE '^[0-9]+:[[:space:]]*//')"
+done
+
 # Platform rule: Linux-only syscall packages stay in _linux.go files outside the guest.
 [ $ERR -eq 0 ] && echo "check-imports: OK"
 exit $ERR

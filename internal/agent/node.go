@@ -547,7 +547,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 	n.mu.Unlock()
 
 	// Stage.
-	sctx, scancel := context.WithTimeout(ctx, g.StageBudget)
+	sctx, scancel := budgetContext(ctx, n.clk, g.StageBudget)
 	var pinned []domain.Digest
 	defer func() {
 		for _, d := range pinned {
@@ -615,7 +615,7 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 	}
 	n.crash("agent.before_upload")
 	// Collect.
-	cctx, ccancel := context.WithTimeout(ctx, g.CollectBudget)
+	cctx, ccancel := budgetContext(ctx, n.clk, g.CollectBudget)
 	defer ccancel()
 	o := domain.Outcome{Version: 1, JobID: g.Spec.JobID, AttemptID: g.AttemptID, NodeID: n.nodeID, SessionID: sid,
 		State: rep.Class.State, Reason: rep.Class.Reason, ExitCode: rep.ExitCode, CommandStarted: stageErr == nil,
