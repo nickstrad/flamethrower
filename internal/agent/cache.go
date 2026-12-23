@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sync/singleflight"
@@ -67,6 +68,7 @@ func NewBlobCache(dir string, capBytes int64, tr Transfer) (*BlobCache, error) {
 		c.entries[e.Name()] = &cacheEntry{size: info.Size(), lastUsed: info.ModTime(), ready: true}
 		c.used += info.Size()
 	}
+	c.evict(0) // the cap may be smaller than it was
 	return c, nil
 }
 
@@ -97,11 +99,47 @@ func (c *BlobCache) Acquire(ctx context.Context, ref BlobRef) error {
 			return nil
 		}
 		c.mu.Unlock()
-		_, err, _ := c.sf.Do(h, func() (any, error) { return nil, c.fetch(ctx, ref) })
-		if err != nil {
+		if err := c.coalesced(ctx, ref); err != nil {
 			return err
 		}
 	}
+}
+
+// abandoned marks a fetch that failed after the ctx it ran under had ended. That says
+// nothing about the blob, so callers still waiting for it fetch again.
+type abandoned struct{ error }
+
+func (a abandoned) Unwrap() error { return a.error }
+
+// coalesced runs or joins the one fetch of a digest. It returns as soon as ctx ends
+// (after its own fetch, if it is the one running it, has cleaned up), and nil when the
+// caller should look in the cache again.
+func (c *BlobCache) coalesced(ctx context.Context, ref BlobRef) error {
+	var running atomic.Bool // this caller's ctx is the one the fetch runs under
+	done := c.sf.DoChan(ref.Digest.Hex(), func() (any, error) {
+		running.Store(true)
+		err := ctx.Err()
+		if err == nil {
+			err = c.fetch(ctx, ref)
+		}
+		if err != nil && ctx.Err() != nil {
+			err = abandoned{err}
+		}
+		return nil, err
+	})
+	var res singleflight.Result
+	select {
+	case res = <-done:
+	case <-ctx.Done():
+		if !running.Load() {
+			return fmt.Errorf("fetch %s: %w", ref.Digest, ctx.Err())
+		}
+		res = <-done
+	}
+	if errors.As(res.Err, new(abandoned)) && ctx.Err() == nil {
+		return nil
+	}
+	return res.Err
 }
 
 // Release unpins a blob.
@@ -127,23 +165,7 @@ func (c *BlobCache) reserve(ctx context.Context, h string, size int64) error {
 			c.mu.Unlock()
 			return nil // someone else holds it
 		}
-		if c.used+size > c.cap {
-			var victims []string
-			for k, e := range c.entries {
-				if e.ready && e.pins == 0 {
-					victims = append(victims, k)
-				}
-			}
-			sort.Slice(victims, func(i, j int) bool { return c.entries[victims[i]].lastUsed.Before(c.entries[victims[j]].lastUsed) })
-			for _, k := range victims {
-				if c.used+size <= c.cap {
-					break
-				}
-				_ = os.Remove(filepath.Join(c.dir, k))
-				c.used -= c.entries[k].size
-				delete(c.entries, k)
-			}
-		}
+		c.evict(size)
 		if c.used+size <= c.cap {
 			c.entries[h] = &cacheEntry{size: size}
 			c.used += size
@@ -158,6 +180,29 @@ func (c *BlobCache) reserve(ctx context.Context, h string, size int64) error {
 		case <-wait:
 		case <-time.After(time.Second):
 		}
+	}
+}
+
+// evict removes unpinned entries, least recently used first, until size more bytes fit
+// or none is left. The caller holds mu (or owns c alone).
+func (c *BlobCache) evict(size int64) {
+	if c.used+size <= c.cap {
+		return
+	}
+	var victims []string
+	for k, e := range c.entries {
+		if e.ready && e.pins == 0 {
+			victims = append(victims, k)
+		}
+	}
+	sort.Slice(victims, func(i, j int) bool { return c.entries[victims[i]].lastUsed.Before(c.entries[victims[j]].lastUsed) })
+	for _, k := range victims {
+		if c.used+size <= c.cap {
+			break
+		}
+		_ = os.Remove(filepath.Join(c.dir, k))
+		c.used -= c.entries[k].size
+		delete(c.entries, k)
 	}
 }
 
@@ -198,6 +243,11 @@ func (c *BlobCache) fetch(ctx context.Context, ref BlobRef) error {
 	n, err := c.tr.Get(ctx, ref.Get, io.MultiWriter(tmp, hs), ref.Size)
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
+	}
+	// An object longer than its digest's size is wrong bytes, though the transfer
+	// stops past the limit with an error of its own.
+	if n > ref.Size {
+		return fmt.Errorf("%w: %s (more than %d bytes)", ErrBlobCorrupt, ref.Digest, ref.Size)
 	}
 	if err != nil {
 		return fmt.Errorf("fetch %s: %w", ref.Digest, err)
