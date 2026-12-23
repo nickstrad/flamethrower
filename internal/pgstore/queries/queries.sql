@@ -225,3 +225,40 @@ WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST');
 
 -- name: LiveAttemptCount :one
 SELECT count(*)::int FROM attempts WHERE job_id = $1 AND state IN ('LEASED', 'RUNNING');
+
+-- name: StateCounts :many
+-- Snapshot: jobs by state (with the oldest accepted_at) and nodes by state and arch.
+SELECT 'job'::text AS kind, state, ''::text AS arch, count(*)::bigint AS n, min(accepted_at)::timestamptz AS oldest
+FROM jobs GROUP BY state
+UNION ALL
+SELECT 'node'::text, state, arch, count(*)::bigint, NULL::timestamptz FROM nodes GROUP BY state, arch;
+
+-- name: NodeUsage :many
+SELECT node_id, count(*)::int AS attempts, sum(vcpus)::int AS vcpus, sum(mem_mib)::int AS mem_mib,
+       sum(disk_mib)::int AS disk_mib
+FROM attempts WHERE state IN ('LEASED', 'RUNNING') GROUP BY node_id ORDER BY node_id;
+
+-- name: LiveAttempts :many
+SELECT * FROM attempts WHERE state IN ('LEASED', 'RUNNING') ORDER BY granted_at, attempt_id LIMIT $1;
+
+-- name: PruneEvents :execrows
+-- Retention: events older than the cutoff of a job that is gone, or terminal since then.
+DELETE FROM job_events WHERE id IN (
+    SELECT e.id FROM job_events e LEFT JOIN jobs j ON j.job_id = e.job_id
+    WHERE e.at <= sqlc.arg(cutoff)::timestamptz
+      AND (j.job_id IS NULL
+           OR (j.state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.decided_at <= sqlc.arg(cutoff)::timestamptz))
+    ORDER BY e.id LIMIT sqlc.arg(lim));
+
+-- name: CapEvents :execrows
+-- Retention: a job keeps the first and last `keep` of its events.
+DELETE FROM job_events WHERE id IN (
+    SELECT r.id FROM (
+        SELECT e.id, row_number() OVER (PARTITION BY e.job_id ORDER BY e.id) AS n,
+               count(*) OVER (PARTITION BY e.job_id) AS total
+        FROM job_events e
+        WHERE e.job_id IN (SELECT c.job_id FROM job_events c GROUP BY c.job_id
+                           HAVING count(*) > 2 * sqlc.arg(keep)::bigint LIMIT 16)
+    ) r
+    WHERE r.n > sqlc.arg(keep)::bigint AND r.n <= r.total - sqlc.arg(keep)::bigint
+    LIMIT sqlc.arg(lim));

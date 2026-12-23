@@ -53,6 +53,12 @@ type Config struct {
 	MaxGrants  int
 	MaxOutput  int64
 	DrainGrace time.Duration
+	// job_events retention: events of jobs terminal longer than EventsRetention are
+	// deleted, and a job keeps only its first and last EventsKeep events. Zero disables
+	// either. The reaper sweeps every EventsSweep.
+	EventsRetention time.Duration
+	EventsKeep      int
+	EventsSweep     time.Duration
 }
 
 // DefaultConfig is the plan's defaults.
@@ -61,7 +67,8 @@ func DefaultConfig() Config {
 		Limits: Limits{Lease: 10 * time.Second, SessionTTL: 10 * time.Second, StageBudget: 120 * time.Second,
 			CollectBudget: 120 * time.Second, AdmitTimeout: 60 * time.Second, DispatchMult: 4},
 		Heartbeat: 2 * time.Second, SignedTTL: 15 * time.Minute, MaxGrants: 8, MaxOutput: 4 << 30,
-		DrainGrace: 60 * time.Second,
+		DrainGrace:      60 * time.Second,
+		EventsRetention: 7 * 24 * time.Hour, EventsKeep: 200, EventsSweep: time.Minute,
 	}
 }
 
@@ -77,6 +84,8 @@ type Service struct {
 	log   *slog.Logger
 	crash CrashFunc
 	epoch domain.EpochID
+	stats counters
+	prune pruneState
 }
 
 // New builds the service. Start must be called before serving.
@@ -490,8 +499,9 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 		return err
 	}
 	if o != nil && o.Success() && s.verifyOutput(ctx, a, o) == nil {
-		_, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: a.AttemptID, Outcome: o})
+		res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "success", Attempt: a.AttemptID, Outcome: o})
 		if err == nil {
+			s.countWin(a.AttemptID, res)
 			return nil
 		}
 		if !isNotEligible(err) {
@@ -504,6 +514,9 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 	if err != nil {
 		return err
 	}
+	if !a.Settled {
+		s.stats.attemptEnded(a.AttemptID, completionLost)
+	}
 	if spent != "" {
 		if _, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent}); err != nil && !isNotEligible(err) {
 			return err
@@ -515,6 +528,13 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 func isNotEligible(err error) bool {
 	var ce *CodedError
 	return errors.As(err, &ce) && ce.Code == "not_eligible"
+}
+
+// countWin counts a success that took effect: the published result names this attempt.
+func (s *Service) countWin(aid domain.AttemptID, res domain.Result) {
+	if res.WinningAttempt != nil && *res.WinningAttempt == aid {
+		s.stats.attemptEnded(aid, domain.ReasonOK)
+	}
 }
 
 // CompleteAnswer is the definite answer to Complete.
@@ -550,6 +570,7 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 			return CompleteAnswer{}, err
 		}
 		if err == nil {
+			s.countWin(aid, res)
 			ans.Result = &res
 			return ans, nil
 		}
@@ -559,6 +580,9 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 		spent, _, err := s.store.SettleFailure(ctx, aid, st, o.Reason, o.ExitCode, o.CommandStarted, s.clock.Now())
 		if err != nil {
 			return CompleteAnswer{}, err
+		}
+		if !a.Settled {
+			s.stats.attemptEnded(aid, o.Reason)
 		}
 		s.crash("complete.after_charge")
 		if spent != "" {
@@ -617,7 +641,13 @@ func (s *Service) ReaperTick(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 	}
-	return errors.Join(errs...)
+	errs = append(errs, s.pruneEvents(ctx, now))
+	err = errors.Join(errs...)
+	s.stats.ticks.Add(1)
+	if err != nil && ctx.Err() == nil {
+		s.stats.errors.Add(1)
+	}
+	return err
 }
 
 // sweepAdmitting: an ADMITTING row past its deadline. Spec in the bucket → PENDING with

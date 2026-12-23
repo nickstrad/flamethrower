@@ -25,6 +25,7 @@ internal/objstore/   object-store adapter (aws-sdk-go-v2), presigning, in-memory
 internal/vmm/        Runner implementations: firecracker/ (shipped), vmmtest/ (scripted,
                      test-only, linked into no binary)
 internal/httpapi/    HTTP server, wire DTOs, typed client
+internal/telemetry/  snapshots → OpenTelemetry → Prometheus /metrics
 internal/crashpoint/ named exit points for kill-point tests; a no-op unless
                      FLAME_CRASH_AT is set at start
 internal/cli/        command parsing and output

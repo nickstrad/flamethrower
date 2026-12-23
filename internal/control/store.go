@@ -256,4 +256,13 @@ type Store interface {
 	ConfirmTerminal(ctx context.Context, job domain.JobID, res domain.Result, decision []byte, now time.Time) (JobRow, error)
 	Finalizing(ctx context.Context, limit int) ([]JobRow, error)
 	MarkStopRequested(ctx context.Context, aid domain.AttemptID) error
+
+	// Stats counts what a Snapshot reports, listing at most maxLive live attempts.
+	Stats(ctx context.Context, maxLive int) (StoreStats, error)
+	// PruneEvents deletes up to limit events recorded at or before cutoff whose job is
+	// gone, or has been terminal since cutoff. It returns how many it deleted.
+	PruneEvents(ctx context.Context, cutoff time.Time, limit int) (int, error)
+	// CapEvents deletes up to limit events from the middle of the history of jobs that
+	// have more than 2*keep, keeping each one's first and last keep.
+	CapEvents(ctx context.Context, keep, limit int) (int, error)
 }
