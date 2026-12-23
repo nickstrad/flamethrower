@@ -10,7 +10,9 @@ recorded with his reasons; D25 withdrawn; section 9 replaced; slice 5 rewritten 
 architecture-aware placement and agent packaging).
 
 - Product code: `domain.ArchARM64` removed; job, manifest and register validation accept
-  amd64 only; migration 00002 narrows `nodes.arch` to amd64; `flame-agent` refuses to
+  amd64 only (`Register` refuses any other arch; the `nodes.arch` CHECK in migration
+  00001 is left as written: a new migration would bump the schema version and force
+  `flamed migrate` on every existing database, an x86 behavior change); `flame-agent` refuses to
   start on a non-amd64 host; `flame preflight` adds a FAIL `arch` row on such a host (no
   row on amd64, so the x86 report is unchanged); `flame image push` maps x86_64 only.
 - Builds and demos: `make cross` and the gate build linux/amd64 only (the darwin/arm64 CLI
