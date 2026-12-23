@@ -44,6 +44,10 @@ var ErrSuperseded = errors.New("superseded: another agent took over this node")
 // supersede it.
 var ErrNodeBusy = errors.New("node busy: another live session holds this node ID")
 
+// ErrCgroupInUse is returned by LockCgroupRoot when another agent on this host holds the
+// cgroup root (the agent exits 3: restarting would only fight it).
+var ErrCgroupInUse = errors.New("cgroup root is in use by another agent on this host")
+
 // Sweeper kills leftover VMs from a previous life (cgroup.kill, wait, remove).
 type Sweeper func(ctx context.Context) ([]string, error)
 
@@ -330,6 +334,7 @@ func (n *Node) free() Capacity {
 }
 
 func (n *Node) heartbeatLoop(ctx context.Context) error {
+	go n.selfFenceWatch(ctx)
 	for {
 		n.mu.Lock()
 		every := n.heartbeat
@@ -341,6 +346,35 @@ func (n *Node) heartbeatLoop(ctx context.Context) error {
 			return nil
 		}
 		n.beat(ctx)
+	}
+}
+
+// selfFenceWatch kills every VM once no heartbeat has been accepted for SelfFence (8 s,
+// PLAN.md 2.4), checked every 250 ms on its own: a heartbeat call blocked on a
+// black-holed control plane (call timeout 10 s) must not delay the kill past the lease.
+func (n *Node) selfFenceWatch(ctx context.Context) {
+	t := time.NewTicker(250 * time.Millisecond)
+	defer t.Stop()
+	fenced := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n.mu.Lock()
+		since := time.Since(n.lastAccepted)
+		n.mu.Unlock()
+		switch {
+		case since <= n.cfg.SelfFence:
+			fenced = false
+		case !fenced:
+			fenced = true
+			n.log.Warn("self-fencing: no heartbeat accepted", "since", since.Round(time.Millisecond).String())
+			n.killAll(vmm.KilledSelfFence)
+		default:
+			n.killAll(vmm.KilledSelfFence) // attempts started since are killed too
+		}
 	}
 }
 

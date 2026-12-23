@@ -108,11 +108,21 @@ func (s *Service) Start(ctx context.Context) error {
 		return err
 	}
 	s.epoch = e
-	if created {
-		body := domain.Encode(map[string]any{"version": 1, "epoch_id": e.String(), "started_at": now.UTC(), "reason": "new database"})
-		if err := s.obj.CreateIfAbsent(ctx, domain.EpochKey(e).String(), body); err != nil && !errors.Is(err, domain.ErrConflict) {
+	// The epoch record is written create-if-absent on every start, not only the one that
+	// created the epoch: a start that failed after EnsureEpoch would otherwise leave the
+	// epoch with no record for good. A later write carries a later started_at.
+	reason := "new database"
+	if !created {
+		reason = "record written after the epoch began"
+	}
+	key := domain.EpochKey(e).String()
+	if _, err := s.obj.Head(ctx, key); errors.Is(err, domain.ErrNotFound) {
+		body := domain.Encode(map[string]any{"version": 1, "epoch_id": e.String(), "started_at": now.UTC(), "reason": reason})
+		if err := s.obj.CreateIfAbsent(ctx, key, body); err != nil && !errors.Is(err, domain.ErrConflict) {
 			return fmt.Errorf("write epoch record: %w", err)
 		}
+	} else if err != nil {
+		return fmt.Errorf("read epoch record: %w", err)
 	}
 	return s.finishFinalizing(ctx)
 }
@@ -157,6 +167,18 @@ func (s *Service) PutTag(ctx context.Context, m domain.Manifest, expect *domain.
 			}
 		}
 	}
+	var cur []byte
+	var etag string
+	if expect != nil {
+		var err error
+		cur, etag, err = s.obj.Get(ctx, key, domain.MaxManifestBytes)
+		if errors.Is(err, domain.ErrNotFound) {
+			// S9: a replace that finds no tag takes the create-if-absent path.
+			expect = nil
+		} else if err != nil {
+			return domain.Digest{}, err
+		}
+	}
 	if expect == nil {
 		err := s.obj.CreateIfAbsent(ctx, key, body)
 		if err == nil {
@@ -173,10 +195,6 @@ func (s *Service) PutTag(ctx context.Context, m domain.Manifest, expect *domain.
 			return want, nil
 		}
 		return domain.Digest{}, coded(domain.ErrConflict, "tag_moved", "tag %s exists with another manifest (%s)", ref, domain.DigestOf(cur))
-	}
-	cur, etag, err := s.obj.Get(ctx, key, domain.MaxManifestBytes)
-	if err != nil {
-		return domain.Digest{}, err
 	}
 	if bytes.Equal(cur, body) {
 		return want, nil

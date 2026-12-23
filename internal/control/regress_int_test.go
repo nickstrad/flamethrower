@@ -138,3 +138,50 @@ func TestCompleteOutputReadFaultIsRetryable(t *testing.T) {
 		t.Fatalf("resent Complete: %+v, %v; want SUCCEEDED", ans, err)
 	}
 }
+
+// Fable review minor: Release at the dispatch limit put the job back to PENDING before
+// the follow-up Decide. If flamed died between the two, Claim skipped the job (limit
+// spent) and no sweep looked at a PENDING job: it never ended. Now the job stays RUNNING
+// with nothing live, and the reaper's orphan sweep decides it FAILED (dispatch_limit).
+// The store's Release is called directly to stand for a flamed that died before Decide.
+// Pins: I5 (every job ends), D10.
+func TestReleaseAtDispatchLimitStillEnds(t *testing.T) {
+	pgURL := pgstoretest.URL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	e := newEnv(t, pgURL, memoryBackend)
+	job := domain.NewJobID()
+	if _, err := e.svc.Submit(ctx, job, request(0, 1)); err != nil {
+		t.Fatalf("Submit: %v", err)
+	}
+	n := e.register(t, ctx)
+	row, err := e.pg.GetJob(ctx, job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 1; i <= row.MaxDispatches; i++ {
+		gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+		if err != nil || len(gs) != 1 {
+			t.Fatalf("Claim %d: %d grants, %v", i, len(gs), err)
+		}
+		if i < row.MaxDispatches {
+			if err := e.svc.Release(ctx, n.sid, gs[0].AttemptID); err != nil {
+				t.Fatalf("Release %d: %v", i, err)
+			}
+			continue
+		}
+		if _, _, err := e.pg.Release(ctx, n.sid, gs[0].AttemptID, e.clock.Now()); err != nil {
+			t.Fatalf("store Release %d: %v", i, err)
+		}
+	}
+	if row, err = e.pg.GetJob(ctx, job); err != nil || row.State == domain.JobPending {
+		t.Fatalf("job after the last release: %s (%v); PENDING at the limit is swept by nothing", row.State, err)
+	}
+	if err := e.svc.ReaperTick(ctx); err != nil {
+		t.Fatalf("ReaperTick: %v", err)
+	}
+	row, err = e.pg.GetJob(ctx, job)
+	if err != nil || row.State != domain.JobFailed || row.Reason != domain.ReasonDispatchLimit {
+		t.Fatalf("job after the reaper: %s %q (%v); want FAILED dispatch_limit", row.State, row.Reason, err)
+	}
+}

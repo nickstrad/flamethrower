@@ -587,6 +587,7 @@ allows and get no interface and no fake.
 | Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go`, and test-helper packages named `*test` (`objstoretest`, `runnertest`, `vmmtest`) that no binary links (enforced by `check-imports.sh`) |
 | Test diffs | `github.com/google/go-cmp` | `*_test.go` only |
 | CLI | `github.com/spf13/cobra` | `internal/cli`, `cmd/` |
+| SDK logger | `github.com/sirupsen/logrus` v1.8.1, only because the Firecracker SDK's `WithLogger` takes a logrus entry (added in the repair round, 2026-12-23) | `internal/vmm/firecracker` (the SDK launcher only) |
 | IDs | `github.com/google/uuid` (UUIDv7) | `internal/domain` (the one exception to stdlib-only there) |
 | Concurrency | `golang.org/x/sync` (`errgroup`, `semaphore`, `singleflight`) | anywhere outside `internal/domain` |
 | Linux syscalls | `golang.org/x/sys/unix` (cgroup descriptor, `flock`, `reboot`) | `internal/vmm`, `internal/agent`, `cmd/flame-init`, in `_linux.go` files |
