@@ -55,7 +55,8 @@ prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM le
   ([docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md),
   `agent_work/scripts/gate-selftest.sh`); the model drift guard (`TestModelDriftGuard`).
   Report: `/root/runs/flamethrower-2026-12-22/strengthen-report.md`. Mutation evidence:
-  `agent_work/scripts/model-mutations.sh`.
+  `agent_work/scripts/model-mutations.sh`. The full gate passes at 050fde2; demos s0–s8
+  pass on x86 at 112c7cd, and s5 is PENDING (arm64). Nothing is running.
 
 ## Next, in order
 
