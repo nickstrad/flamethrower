@@ -221,4 +221,3 @@ WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST');
 
 -- name: LiveAttemptCount :one
 SELECT count(*)::int FROM attempts WHERE job_id = $1 AND state IN ('LEASED', 'RUNNING');
-
