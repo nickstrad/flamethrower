@@ -2,34 +2,18 @@
   "requests": [
     {
       "label": "full",
-      "id": "63a6fe3d78d142419ab2a6606fba2064",
-      "invoke": 8666292.946538214,
-      "response": 8666292.948513726,
-      "status": 429,
-      "retry_after": "2",
-      "body": {
-        "error": {
-          "kind": "overload",
-          "code": "overloaded",
-          "message": "the API is at its admission bound; retry later",
-          "retryable": true
-        }
-      }
-    },
-    {
-      "label": "full",
-      "id": "601ed788282946d68c2d7e79fa4b0f16",
-      "invoke": 8666292.946150813,
-      "response": 8666292.980468746,
+      "id": "a3ec841188c84e9b894b9bb01ead1cfe",
+      "invoke": 8666975.649134835,
+      "response": 8666975.678109959,
       "status": 200,
       "retry_after": null,
       "body": {
-        "job_id": "601ed788282946d68c2d7e79fa4b0f16",
+        "job_id": "a3ec841188c84e9b894b9bb01ead1cfe",
         "spec": {
           "version": 1,
-          "job_id": "601ed788282946d68c2d7e79fa4b0f16",
+          "job_id": "a3ec841188c84e9b894b9bb01ead1cfe",
           "request_sha256": "1b204d03da830ce0efacc98da8e910b852c103d3d5c27ff15c1db29e28754bcc",
-          "accepted_at": "2026-12-23T06:59:15.601812Z",
+          "accepted_at": "2026-12-23T07:10:38.310108Z",
           "image": {
             "version": 1,
             "name": "sol",
@@ -71,18 +55,34 @@
     },
     {
       "label": "full",
-      "id": "d855d6c2bfcb4ef587ba7683a1c042b0",
-      "invoke": 8666292.94579439,
-      "response": 8666292.968790952,
+      "id": "42bad46da90046ccb068b3981bdc87be",
+      "invoke": 8666975.650094608,
+      "response": 8666975.652122905,
+      "status": 429,
+      "retry_after": "2",
+      "body": {
+        "error": {
+          "kind": "overload",
+          "code": "overloaded",
+          "message": "the API is at its admission bound; retry later",
+          "retryable": true
+        }
+      }
+    },
+    {
+      "label": "full",
+      "id": "34059a81c4db47428cbd1d3b1bdcd60e",
+      "invoke": 8666975.64954071,
+      "response": 8666975.686660634,
       "status": 200,
       "retry_after": null,
       "body": {
-        "job_id": "d855d6c2bfcb4ef587ba7683a1c042b0",
+        "job_id": "34059a81c4db47428cbd1d3b1bdcd60e",
         "spec": {
           "version": 1,
-          "job_id": "d855d6c2bfcb4ef587ba7683a1c042b0",
+          "job_id": "34059a81c4db47428cbd1d3b1bdcd60e",
           "request_sha256": "1b204d03da830ce0efacc98da8e910b852c103d3d5c27ff15c1db29e28754bcc",
-          "accepted_at": "2026-12-23T06:59:15.601786Z",
+          "accepted_at": "2026-12-23T07:10:38.320556Z",
           "image": {
             "version": 1,
             "name": "sol",
@@ -124,9 +124,9 @@
     },
     {
       "label": "before-refill",
-      "id": "bcf600e2c319450b9f426f4dcde4b668",
-      "invoke": 8666294.7983188,
-      "response": 8666294.799899695,
+      "id": "0d89b508926041a09b78e693dde56903",
+      "invoke": 8666977.501932764,
+      "response": 8666977.50369377,
       "status": 429,
       "retry_after": "1",
       "body": {
@@ -140,9 +140,9 @@
     },
     {
       "label": "before-refill",
-      "id": "da0c26fbeba04cbf93efdd506d36e6b7",
-      "invoke": 8666294.797351215,
-      "response": 8666294.800649649,
+      "id": "d0f144d1aaa44dba915e6a50d33a9566",
+      "invoke": 8666977.500965742,
+      "response": 8666977.503576683,
       "status": 429,
       "retry_after": "1",
       "body": {
@@ -156,9 +156,9 @@
     },
     {
       "label": "before-refill",
-      "id": "e185310378d34ad9922fd21b4363414d",
-      "invoke": 8666294.797793385,
-      "response": 8666294.800813017,
+      "id": "5f3a8d783e8e4815856e65f125782589",
+      "invoke": 8666977.501497682,
+      "response": 8666977.50412207,
       "status": 429,
       "retry_after": "1",
       "body": {
@@ -172,18 +172,18 @@
     },
     {
       "label": "after-refill",
-      "id": "693112d24d0e40afb51edc9483d20663",
-      "invoke": 8666295.098047096,
-      "response": 8666295.116907327,
+      "id": "6a02c1daf7084701b5169ba6cdc0fea8",
+      "invoke": 8666977.800815845,
+      "response": 8666978.033508526,
       "status": 200,
       "retry_after": null,
       "body": {
-        "job_id": "693112d24d0e40afb51edc9483d20663",
+        "job_id": "6a02c1daf7084701b5169ba6cdc0fea8",
         "spec": {
           "version": 1,
-          "job_id": "693112d24d0e40afb51edc9483d20663",
+          "job_id": "6a02c1daf7084701b5169ba6cdc0fea8",
           "request_sha256": "1b204d03da830ce0efacc98da8e910b852c103d3d5c27ff15c1db29e28754bcc",
-          "accepted_at": "2026-12-23T06:59:17.753774Z",
+          "accepted_at": "2026-12-23T07:10:40.456551Z",
           "image": {
             "version": 1,
             "name": "sol",
@@ -225,9 +225,9 @@
     },
     {
       "label": "after-refill",
-      "id": "b674b486b9674331a10f9bc5a089b9b0",
-      "invoke": 8666295.097696599,
-      "response": 8666295.0998578,
+      "id": "101b11491c1643f4a6dffb9fa05794be",
+      "invoke": 8666977.800486317,
+      "response": 8666977.80261298,
       "status": 429,
       "retry_after": "2",
       "body": {
@@ -241,9 +241,9 @@
     },
     {
       "label": "after-refill",
-      "id": "469f278771744643b764847a3aa33389",
-      "invoke": 8666295.097306576,
-      "response": 8666295.100388382,
+      "id": "b84e6de6ad4c431c8b55ed0b0773af07",
+      "invoke": 8666977.801118637,
+      "response": 8666977.803433467,
       "status": 429,
       "retry_after": "2",
       "body": {
@@ -257,29 +257,29 @@
     }
   ],
   "refused_rows_before_retry": {
-    "b674b486b9674331a10f9bc5a089b9b0": 0,
-    "bcf600e2c319450b9f426f4dcde4b668": 0,
-    "63a6fe3d78d142419ab2a6606fba2064": 0,
-    "469f278771744643b764847a3aa33389": 0,
-    "e185310378d34ad9922fd21b4363414d": 0,
-    "da0c26fbeba04cbf93efdd506d36e6b7": 0
+    "0d89b508926041a09b78e693dde56903": 0,
+    "101b11491c1643f4a6dffb9fa05794be": 0,
+    "42bad46da90046ccb068b3981bdc87be": 0,
+    "b84e6de6ad4c431c8b55ed0b0773af07": 0,
+    "d0f144d1aaa44dba915e6a50d33a9566": 0,
+    "5f3a8d783e8e4815856e65f125782589": 0
   },
   "refused_specs_before_retry": 0,
-  "retry_id": "63a6fe3d78d142419ab2a6606fba2064",
-  "retry_time": 8666297.095910488,
+  "retry_id": "42bad46da90046ccb068b3981bdc87be",
+  "retry_time": 8666979.799234575,
   "existing_initial": {
-    "job_id": "5a216de45fed4a728bd31be2f25a814a",
+    "job_id": "6193d2bbe3c449179a9058233ee172ac",
     "state": "RUNNING",
-    "accepted_at": "2026-12-23T06:59:11.363646Z",
+    "accepted_at": "2026-12-23T07:10:33.934273Z",
     "charged": 0,
     "dispatched": 1,
     "executions": 1,
     "max_attempts": 3,
     "spec": {
       "version": 1,
-      "job_id": "5a216de45fed4a728bd31be2f25a814a",
+      "job_id": "6193d2bbe3c449179a9058233ee172ac",
       "request_sha256": "3944020485effe8dcaf154c6a11b567f270b68bb588ebe057baaafd66910350c",
-      "accepted_at": "2026-12-23T06:59:11.363646Z",
+      "accepted_at": "2026-12-23T07:10:33.934273Z",
       "image": {
         "version": 1,
         "name": "sol",
@@ -319,35 +319,35 @@
     },
     "attempts": [
       {
-        "attempt_id": "01a2a1b25feb7b54b36639248836037c",
+        "attempt_id": "01a2a1bcca217899889debc484ed10a3",
         "ordinal": 1,
-        "node_id": "7d94c0c9786748a1a7fd21774dfb5e08",
-        "session_id": "c78ce2a6ed8b4720ba88a8cdd45def97",
+        "node_id": "0951a983325d4f54a33d854c83c9679b",
+        "session_id": "8a5cf00d1a354723a0c544ffb01771e2",
         "state": "RUNNING",
-        "granted_at": "2026-12-23T06:59:11.454899Z",
-        "lease_expires_at": "2026-12-23T06:59:23.449486Z",
-        "deadline_at": "2026-12-23T07:08:11.454899Z",
+        "granted_at": "2026-12-23T07:10:34.009446Z",
+        "lease_expires_at": "2026-12-23T07:10:46.00522Z",
+        "deadline_at": "2026-12-23T07:19:34.009446Z",
         "stop_requested": false,
         "settled": false
       }
     ]
   },
   "existing_final": {
-    "job_id": "5a216de45fed4a728bd31be2f25a814a",
+    "job_id": "6193d2bbe3c449179a9058233ee172ac",
     "state": "SUCCEEDED",
-    "accepted_at": "2026-12-23T06:59:11.363646Z",
+    "accepted_at": "2026-12-23T07:10:33.934273Z",
     "charged": 0,
     "dispatched": 1,
     "executions": 1,
     "max_attempts": 3,
     "reason": "succeeded",
-    "winner": "01a2a1b25feb7b54b36639248836037c",
+    "winner": "01a2a1bcca217899889debc484ed10a3",
     "exit_code": 0,
     "spec": {
       "version": 1,
-      "job_id": "5a216de45fed4a728bd31be2f25a814a",
+      "job_id": "6193d2bbe3c449179a9058233ee172ac",
       "request_sha256": "3944020485effe8dcaf154c6a11b567f270b68bb588ebe057baaafd66910350c",
-      "accepted_at": "2026-12-23T06:59:11.363646Z",
+      "accepted_at": "2026-12-23T07:10:33.934273Z",
       "image": {
         "version": 1,
         "name": "sol",
@@ -387,30 +387,30 @@
     },
     "result": {
       "version": 1,
-      "job_id": "5a216de45fed4a728bd31be2f25a814a",
+      "job_id": "6193d2bbe3c449179a9058233ee172ac",
       "state": "SUCCEEDED",
       "reason": "succeeded",
-      "winning_attempt": "01a2a1b25feb7b54b36639248836037c",
+      "winning_attempt": "01a2a1bcca217899889debc484ed10a3",
       "exit_code": 0,
       "output_digest": "sha256:d586076b85a789cf45509c91505159e614aaa3308c36d91d47a77618ee998ae3",
       "charged_attempts": 0,
       "executions": 1,
       "dispatches": 1,
-      "decided_at": "2026-12-23T06:59:28.780199Z",
-      "epoch": "01a2a1b25a2e75aca00d9901e5234eff"
+      "decided_at": "2026-12-23T07:10:50.95764Z",
+      "epoch": "01a2a1bcc4e273398df38ad4c164f460"
     },
     "attempts": [
       {
-        "attempt_id": "01a2a1b25feb7b54b36639248836037c",
+        "attempt_id": "01a2a1bcca217899889debc484ed10a3",
         "ordinal": 1,
-        "node_id": "7d94c0c9786748a1a7fd21774dfb5e08",
-        "session_id": "c78ce2a6ed8b4720ba88a8cdd45def97",
+        "node_id": "0951a983325d4f54a33d854c83c9679b",
+        "session_id": "8a5cf00d1a354723a0c544ffb01771e2",
         "state": "SUCCEEDED",
         "reason": "ok",
         "exit_code": 0,
-        "granted_at": "2026-12-23T06:59:11.454899Z",
-        "lease_expires_at": "2026-12-23T06:59:37.557559Z",
-        "deadline_at": "2026-12-23T07:08:11.454899Z",
+        "granted_at": "2026-12-23T07:10:34.009446Z",
+        "lease_expires_at": "2026-12-23T07:11:00.106458Z",
+        "deadline_at": "2026-12-23T07:19:34.009446Z",
         "stop_requested": false,
         "settled": true
       }

@@ -1,0 +1,126 @@
+=== RUN   TestSolKeys
+    adv_sol_test.go:65: 18 exact round trips; all component removals, appends and segment bounds rejected
+--- PASS: TestSolKeys (0.00s)
+=== RUN   TestSolClassify
+--- PASS: TestSolClassify (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	1.051s
+=== RUN   TestSolDrive
+=== RUN   TestSolDrive/two-files
+    adv_sol_test.go:118: cut=4095 logical_end=7168 err=guestio: read drive: guestio: bad commit record: device of 4095 bytes has no record block
+    adv_sol_test.go:118: cut=4096 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 0
+    adv_sol_test.go:118: cut=4097 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1
+    adv_sol_test.go:118: cut=4607 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 511
+    adv_sol_test.go:118: cut=4608 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 512
+    adv_sol_test.go:118: cut=4609 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 513
+    adv_sol_test.go:118: cut=5119 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1024
+    adv_sol_test.go:118: cut=5121 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 1025
+    adv_sol_test.go:118: cut=6143 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2047
+    adv_sol_test.go:118: cut=6144 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2048
+    adv_sol_test.go:118: cut=6145 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 2049
+    adv_sol_test.go:118: cut=7167 logical_end=7168 err=guestio: read drive: guestio: payload does not fit the device: declared 3072 bytes, device holds 3071
+    adv_sol_test.go:118: cut=7168 logical_end=7168 err=<nil>
+    adv_sol_test.go:118: cut=7169 logical_end=7168 err=<nil>
+=== RUN   TestSolDrive/empty
+    adv_sol_test.go:118: cut=4095 logical_end=5120 err=guestio: read drive: guestio: bad commit record: device of 4095 bytes has no record block
+    adv_sol_test.go:118: cut=4096 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 0
+    adv_sol_test.go:118: cut=4097 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1
+    adv_sol_test.go:118: cut=4607 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 511
+    adv_sol_test.go:118: cut=4608 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 512
+    adv_sol_test.go:118: cut=4609 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 513
+    adv_sol_test.go:118: cut=5119 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5121 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6143 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6144 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=6145 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5119 logical_end=5120 err=guestio: read drive: guestio: payload does not fit the device: declared 1024 bytes, device holds 1023
+    adv_sol_test.go:118: cut=5120 logical_end=5120 err=<nil>
+    adv_sol_test.go:118: cut=5121 logical_end=5120 err=<nil>
+--- PASS: TestSolDrive (0.05s)
+    --- PASS: TestSolDrive/two-files (0.02s)
+    --- PASS: TestSolDrive/empty (0.03s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/guestio	1.082s
+=== RUN   TestSolHandoff
+    adv_sol_test.go:81: claim replay fenced/superseded
+    adv_sol_test.go:81: release fenced/superseded
+    adv_sol_test.go:81: heartbeat fenced/superseded
+    adv_sol_test.go:107: old=01a2a1bab96a7c2ba3af27fab38103ec current=01a2a1bab9b47e9e8f920ebc888b15c2 grants=[{AttemptID:01a2a1bab96a7c2ba3af27fab38103ec JobID:01a2a1bab92175279799666328ee8108 Ordinal:1 NodeID:1f533d0434ea494e8b2f1b811b89dffd SessionID:94b2d2f0d23d4bbe85f6105ee8907262 ClaimID:041c0f71fc434df78e0bafc2fe4f3039 State:LOST VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:false Settled:true ExitCode:<nil> Reason:superseded} {AttemptID:01a2a1bab9b47e9e8f920ebc888b15c2 JobID:01a2a1bab92175279799666328ee8108 Ordinal:2 NodeID:1f533d0434ea494e8b2f1b811b89dffd SessionID:ffd7b35476674e629af09ce186e2280f ClaimID:efd931f20b8d446f883add3eafcc042e State:RUNNING VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:true Settled:false ExitCode:<nil> Reason:}] live totals={VCPUs:1 MemMiB:256 DiskMiB:208}
+--- PASS: TestSolHandoff (0.49s)
+=== RUN   TestSolCancel
+=== RUN   TestSolCancel/abandoned=false/race
+    adv_sol_test.go:222: old=01a2a1babb23704b81fdf83e429a4be9 replacement=01a2a1babb657f0f8786f43dca0976f0 order=race state=SUCCEEDED result={"version":1,"job_id":"01a2a1babaef749eb913d83fd51fe021","state":"SUCCEEDED","reason":"succeeded","winning_attempt":"01a2a1babb23704b81fdf83e429a4be9","exit_code":0,"output_digest":"sha256:85d37b0bb62aaa8972c3611b8080c5198e2383c10636673314628d1c53d2fdf3","charged_attempts":1,"executions":1,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1babab578c393cc04c23fb00635"}
+=== RUN   TestSolCancel/abandoned=false/cancel-first
+    adv_sol_test.go:222: old=01a2a1babd687d009497e2809e486ec7 replacement=01a2a1babdac711cadb1cc5a2a36dffb order=cancel-first state=CANCELLED result={"version":1,"job_id":"01a2a1babd2d7bd7ba09f2701d989504","state":"CANCELLED","reason":"cancelled","charged_attempts":1,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1babcf07b8790f5900de13ed875"}
+=== RUN   TestSolCancel/abandoned=false/success-first
+    adv_sol_test.go:222: old=01a2a1babfde7e74a6294f2041595138 replacement=01a2a1bac01b79d395c82a618a26e0fc order=success-first state=SUCCEEDED result={"version":1,"job_id":"01a2a1babfad715da1011cb24bc007a4","state":"SUCCEEDED","reason":"succeeded","winning_attempt":"01a2a1babfde7e74a6294f2041595138","exit_code":0,"output_digest":"sha256:6d975e2e4667faa3eaded27057a44209249d449706e6881705d515e13dbbe613","charged_attempts":1,"executions":1,"dispatches":2,"decided_at":"2026-12-23T12:00:10Z","epoch":"01a2a1babf777b32affe68a7d3e7be24"}
+=== RUN   TestSolCancel/abandoned=true/race
+    adv_sol_test.go:222: old=01a2a1bac2247cbb9dbcf31c16c30f0d replacement=01a2a1bac2517186a672f246625f2da3 order=race state=CANCELLED result={"version":1,"job_id":"01a2a1bac1ec7336b6dfda6284700b52","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1bac1b17470a124912a8ceb90e0"}
+=== RUN   TestSolCancel/abandoned=true/cancel-first
+    adv_sol_test.go:222: old=01a2a1bac46a732f9b4b97b06cbe9abd replacement=01a2a1bac4977b068247847c2ea0bd1c order=cancel-first state=CANCELLED result={"version":1,"job_id":"01a2a1bac43674b1a1591a3a6a2cba0d","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1bac3fe75ae914c9a97777df38d"}
+=== RUN   TestSolCancel/abandoned=true/success-first
+    adv_sol_test.go:222: old=01a2a1bac6e97276a18ce50e65c45548 replacement=01a2a1bac74175bc94cf628a62abdf19 order=success-first state=CANCELLED result={"version":1,"job_id":"01a2a1bac6417e83b0cfe69193cd14bc","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":2,"decided_at":"2026-12-23T12:00:00Z","epoch":"01a2a1bac6077f1c8de658f53ab23e48"}
+--- PASS: TestSolCancel (3.64s)
+    --- PASS: TestSolCancel/abandoned=false/race (0.60s)
+    --- PASS: TestSolCancel/abandoned=false/cancel-first (0.61s)
+    --- PASS: TestSolCancel/abandoned=false/success-first (0.58s)
+    --- PASS: TestSolCancel/abandoned=true/race (0.58s)
+    --- PASS: TestSolCancel/abandoned=true/cancel-first (0.53s)
+    --- PASS: TestSolCancel/abandoned=true/success-first (0.73s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	5.219s
+=== RUN   TestSolLogPrefix
+=== RUN   TestSolLogPrefix/attempt0/length0
+=== RUN   TestSolLogPrefix/attempt0/length1
+=== RUN   TestSolLogPrefix/attempt0/length30
+=== RUN   TestSolLogPrefix/attempt0/length31
+=== RUN   TestSolLogPrefix/attempt0/length32
+=== RUN   TestSolLogPrefix/attempt0/length63
+=== RUN   TestSolLogPrefix/attempt0/length64
+=== RUN   TestSolLogPrefix/attempt0/length65
+=== RUN   TestSolLogPrefix/attempt0/length94
+=== RUN   TestSolLogPrefix/attempt0/length95
+=== RUN   TestSolLogPrefix/attempt0/length96
+=== RUN   TestSolLogPrefix/attempt1/length0
+=== RUN   TestSolLogPrefix/attempt1/length1
+=== RUN   TestSolLogPrefix/attempt1/length30
+=== RUN   TestSolLogPrefix/attempt1/length31
+=== RUN   TestSolLogPrefix/attempt1/length32
+=== RUN   TestSolLogPrefix/attempt1/length63
+=== RUN   TestSolLogPrefix/attempt1/length64
+=== RUN   TestSolLogPrefix/attempt1/length65
+=== RUN   TestSolLogPrefix/attempt1/length94
+=== RUN   TestSolLogPrefix/attempt1/length95
+=== RUN   TestSolLogPrefix/attempt1/length96
+--- PASS: TestSolLogPrefix (0.08s)
+    --- PASS: TestSolLogPrefix/attempt0/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length63 (0.01s)
+    --- PASS: TestSolLogPrefix/attempt0/length64 (0.01s)
+    --- PASS: TestSolLogPrefix/attempt0/length65 (0.01s)
+    --- PASS: TestSolLogPrefix/attempt0/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length95 (0.01s)
+    --- PASS: TestSolLogPrefix/attempt0/length96 (0.01s)
+    --- PASS: TestSolLogPrefix/attempt1/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length63 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length64 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length65 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length95 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length96 (0.00s)
+=== RUN   TestSolLogPrefixDurable
+    adv_sol_upload_test.go:91: length=94 captured=94 recorded=94 dropped=0 segments=3 retry bytes identical
+    adv_sol_upload_test.go:91: length=95 captured=95 recorded=95 dropped=0 segments=3 retry bytes identical
+    adv_sol_upload_test.go:91: length=96 captured=96 recorded=95 dropped=1 segments=3 retry bytes identical
+--- PASS: TestSolLogPrefixDurable (0.28s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	1.413s

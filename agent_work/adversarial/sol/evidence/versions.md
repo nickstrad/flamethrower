@@ -9,4 +9,5 @@
 - Guest rootfs SHA-256: 1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039 (built in the lane clone).
 - Test SHA: each final replay log prints test_head; cluster drivers additionally print their immutable copied source digest. All fixed examples use seed 731; rapid controls run 20 bounded histories each. Fixed examples do not consume random draws.
 - No ARM execution. VM drivers hold /run/lock/flamethrower-gate.lock; each real runner takes a standard host VM slot.
-- Named unrelated runs had already completed before execution: opus.exit=0, piaccess2.exit=0, labtools.exit=0, each with DONE. See unrelated-runs.json. No process is selected for signalling by name or pattern.
+- Opus, Pi setup and lab-tools had completed before execution, each exit 0/DONE. Initial audits did not inventory Astra. The repaired per-signal audit includes its worktree and exact stdout log; final unrelated-runs-final.json records advastra.exit=0/DONE as well, with active: []. No process is selected for signalling by name or pattern.
+- Completed final replay: b3d6e47, 12 PASS + SOL-1, no unexpected failure. See replay.tsv. The published SDK selection assertion is in replay-s0-preflight.log. Runtime services and recorded scratch fixtures have been removed; the setup in FINDINGS recreates them.

@@ -1,8 +1,8 @@
 {
-  "attempt_id": "01a2a1b5456c7d02b8312f3f7631f4f7",
-  "elapsed": "955.094097ms",
+  "attempt_id": "01a2a1b98e39705c8895a967d29b5811",
+  "elapsed": "987.783942ms",
   "exit_code": 0,
-  "log_bytes": 42,
+  "log_bytes": 360,
   "log_dropped": 0,
   "log_truncated": false,
   "output_len": 2048,

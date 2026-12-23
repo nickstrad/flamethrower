@@ -1,4 +1,4 @@
-case=s0-preflight seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+case=s0-preflight seed=731 test_head=b3d6e47494c5d71304d2becad786c2d67799e5ac base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
 check-imports: OK
 {
   "verdict": "PASS",
@@ -46,7 +46,7 @@ check-imports: OK
     {
       "name": "cgroup v2",
       "status": "PASS",
-      "evidence": "/sys/fs/cgroup/flamethrower/preflight-493881 writable; child cgroups have cgroup.kill"
+      "evidence": "/sys/fs/cgroup/flamethrower/preflight-523699 writable; child cgroups have cgroup.kill"
     },
     {
       "name": "vm slot locks",
@@ -56,52 +56,52 @@ check-imports: OK
     {
       "name": "sdk: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.11s, cgroup empty afterwards"
     },
     {
       "name": "sdk: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.12s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.28s, cgroup empty afterwards"
     },
     {
       "name": "sdk: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.05s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.02s, cgroup empty afterwards"
     },
     {
       "name": "sdk: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.14s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.78s, cgroup empty afterwards"
     },
     {
       "name": "sdk: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-493881/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-523699/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "config-file: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.04s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.07s, cgroup empty afterwards"
     },
     {
       "name": "config-file: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 990ms, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.01s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.02s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.05s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.06s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.07s, cgroup empty afterwards"
     },
     {
       "name": "config-file: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-493881/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-523699/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "postgres",
@@ -168,7 +168,7 @@ flame: preflight failed
     {
       "name": "cgroup v2",
       "status": "PASS",
-      "evidence": "/sys/fs/cgroup/flamethrower/preflight-494587 writable; child cgroups have cgroup.kill"
+      "evidence": "/sys/fs/cgroup/flamethrower/preflight-524670 writable; child cgroups have cgroup.kill"
     },
     {
       "name": "vm slot locks",
@@ -178,7 +178,7 @@ flame: preflight failed
     {
       "name": "sdk: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.05s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.19s, cgroup empty afterwards"
     },
     {
       "name": "sdk: read-only rootfs, no network device",
@@ -198,32 +198,32 @@ flame: preflight failed
     {
       "name": "sdk: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-494587/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-524670/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "config-file: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.07s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.04s, cgroup empty afterwards"
     },
     {
       "name": "config-file: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.02s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.2s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.04s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.04s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.06s, cgroup empty afterwards"
     },
     {
       "name": "config-file: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-494587/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-524670/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "postgres",
@@ -290,7 +290,7 @@ flame: preflight failed
     {
       "name": "cgroup v2",
       "status": "PASS",
-      "evidence": "/sys/fs/cgroup/flamethrower/preflight-495537 writable; child cgroups have cgroup.kill"
+      "evidence": "/sys/fs/cgroup/flamethrower/preflight-525653 writable; child cgroups have cgroup.kill"
     },
     {
       "name": "vm slot locks",
@@ -300,7 +300,7 @@ flame: preflight failed
     {
       "name": "sdk: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.03s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.06s, cgroup empty afterwards"
     },
     {
       "name": "sdk: read-only rootfs, no network device",
@@ -310,42 +310,42 @@ flame: preflight failed
     {
       "name": "sdk: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.02s, cgroup empty afterwards"
     },
     {
       "name": "sdk: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.14s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.11s, cgroup empty afterwards"
     },
     {
       "name": "sdk: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-495537/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-525653/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "config-file: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.03s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.01s, cgroup empty afterwards"
     },
     {
       "name": "config-file: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.06s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 990ms, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.04s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.13s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.06s, cgroup empty afterwards"
     },
     {
       "name": "config-file: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-495537/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-525653/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "postgres",
@@ -406,7 +406,7 @@ true
     {
       "name": "cgroup v2",
       "status": "PASS",
-      "evidence": "/sys/fs/cgroup/flamethrower/preflight-496191 writable; child cgroups have cgroup.kill"
+      "evidence": "/sys/fs/cgroup/flamethrower/preflight-526339 writable; child cgroups have cgroup.kill"
     },
     {
       "name": "vm slot locks",
@@ -416,42 +416,42 @@ true
     {
       "name": "sdk: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.01s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.04s, cgroup empty afterwards"
     },
     {
       "name": "sdk: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.06s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.04s, cgroup empty afterwards"
     },
     {
       "name": "sdk: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.02s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
     },
     {
       "name": "sdk: kill on timeout",
       "status": "PASS",
-      "evidence": "TIMED_OUT/run_timeout in 3.15s, cgroup empty afterwards"
+      "evidence": "TIMED_OUT/run_timeout in 3.12s, cgroup empty afterwards"
     },
     {
       "name": "sdk: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-496191/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-526339/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "config-file: two extra drives, verified output, clean power-off (exit 0), console capture",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.07s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 1.04s, cgroup empty afterwards"
     },
     {
       "name": "config-file: read-only rootfs, no network device",
       "status": "PASS",
-      "evidence": "SUCCEEDED/ok in 1.02s, cgroup empty afterwards"
+      "evidence": "SUCCEEDED/ok in 960ms, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on cancel (through the cgroup)",
       "status": "PASS",
-      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
+      "evidence": "/stopped in 2.04s, cgroup empty afterwards"
     },
     {
       "name": "config-file: kill on timeout",
@@ -461,7 +461,7 @@ true
     {
       "name": "config-file: launch inside a per-attempt cgroup",
       "status": "PASS",
-      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-496191/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-526339/attempt-<id> (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
     },
     {
       "name": "postgres",
@@ -480,4 +480,7 @@ true
     }
   ]
 }
+true
+published SDK default matches both qualified launchers
+true
 true

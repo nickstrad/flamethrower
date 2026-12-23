@@ -1,29 +1,30 @@
 {
-  "job": "12f23a70e81341c9bf9f5630c47ede9e",
-  "attempt": "01a2a1b0df9d7eab92d32b6330fed409",
-  "pre_started_heartbeat": "01a2a1b0df9d7eab92d32b6330fed409 false",
+  "job": "100f57b906da48bea71f08d0bc485f56",
+  "attempt": "01a2a1bafa0479b8b7c94680398d0d96",
+  "pre_started_heartbeat": "01a2a1bafa0479b8b7c94680398d0d96 false",
+  "command_started_after_kill": "f",
   "vmm_gone": true,
   "cgroup_empty": true,
   "before": [
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/output.drive",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/log",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.log",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/fc.sock",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/input.drive",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.stderr"
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/output.drive",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/log",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/firecracker.log",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/fc.sock",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/input.drive",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/firecracker.stderr"
   ],
   "while_left_down": [
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/output.drive",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/log",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.log",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/fc.sock",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/input.drive",
-    "state/dead/attempts/01a2a1b0df9d7eab92d32b6330fed409/firecracker.stderr"
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/output.drive",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/log",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/firecracker.log",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/fc.sock",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/input.drive",
+    "state/dead/attempts/01a2a1bafa0479b8b7c94680398d0d96/firecracker.stderr"
   ],
   "left_cgroups": [
-    "/sys/fs/cgroup/flamethrower/agent-sol_f1d22d971344-dead/attempt-01a2a1b0df9d7eab92d32b6330fed409"
+    "/sys/fs/cgroup/flamethrower/agent-sol_1899e5da9003-dead/attempt-01a2a1bafa0479b8b7c94680398d0d96"
   ],
   "process_only_grants": 0,
   "after_restart": []

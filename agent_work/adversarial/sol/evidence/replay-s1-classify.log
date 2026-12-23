@@ -1,14 +1,17 @@
-case=s1-classify seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+case=s1-classify seed=731 test_head=b3d6e47494c5d71304d2becad786c2d67799e5ac base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
 === RUN   TestSolClassify
 --- PASS: TestSolClassify (0.00s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/domain	0.010s
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.009s
 sdk success classification, exit, independent digest, extracted files PASS
 sdk empty classification, exit, independent digest, extracted files PASS
 sdk nonzero classification, exit, independent digest, extracted files PASS
-sdk signal exact launcher 497227 children [(497235, '/sys/fs/cgroup/flamethrower/run-local-497227/attempt-01a2a1af9151707e9cf7037089b00eed')]
-Traceback (most recent call last):
-  File "/root/Software/flamethrower-adv-sol/agent_work/adversarial/sol/local.py", line 53, in <module>
-    assert not pathlib.Path(f'/proc/{pid}').exists(),'VMM survived'
-           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-AssertionError: VMM survived
+sdk owned slot ['/run/lock/flamethrower-vm-slots/slot-0']
+sdk signal exact launcher 527582 children [(527590, '/sys/fs/cgroup/flamethrower/run-local-527582/attempt-01a2a1b99b03700e9097965913b22234')]
+sdk VMM gone, cgroup empty, slots available 4
+config-file success classification, exit, independent digest, extracted files PASS
+config-file empty classification, exit, independent digest, extracted files PASS
+config-file nonzero classification, exit, independent digest, extracted files PASS
+config-file owned slot ['/run/lock/flamethrower-vm-slots/slot-0']
+config-file signal exact launcher 527783 children [(527791, '/sys/fs/cgroup/flamethrower/run-local-527783/attempt-01a2a1b9a87a720cb9c23b16ae7775bf')]
+config-file VMM gone, cgroup empty, slots available 4

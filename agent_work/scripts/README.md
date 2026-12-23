@@ -42,4 +42,4 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
   and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
   run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
-- `../adversarial/sol/run.sh <case-id> [seed]` — Sol's isolated campaign executor: key/drive/classification overlays, qualification and exact-PID/owned-process fixtures. Setup and coverage in `agent_work/adversarial/FINDINGS-sol.md`. Last run: Sol, 2026-12-23, slices 0/1/4 checks in progress; later coverage recorded with findings. Sources stay under the assigned seat directory per campaign plan.
+- `../adversarial/sol/run.sh <case-id> [seed]` — Sol's isolated campaign executor: key/drive/classification overlays, qualification and exact-PID/owned-process fixtures. Setup and coverage in `agent_work/adversarial/FINDINGS-sol.md`. Last run: Sol, 2026-12-23, all 13 lane cases reached: 12 PASS, SOL-1 reproduced, L5-1 remains a diagnostic lead. run-all.sh preserves the sequential replay; no CI elevation applied. Sources stay under the assigned seat directory per campaign plan.

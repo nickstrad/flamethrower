@@ -1,4 +1,4 @@
-case=s6-prefix seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
+case=s6-prefix seed=731 test_head=b3d6e47494c5d71304d2becad786c2d67799e5ac base=e8d35f89a3e6a404ae2d8c8ddc8b25d228db8dc6
 === RUN   TestSolLogPrefix
 === RUN   TestSolLogPrefix/attempt0/length0
 === RUN   TestSolLogPrefix/attempt0/length1
@@ -49,16 +49,16 @@ case=s6-prefix seed=731 test_head=f728a880359c98cd1851a734812f2f8547d54b35 base=
     adv_sol_upload_test.go:91: length=94 captured=94 recorded=94 dropped=0 segments=3 retry bytes identical
     adv_sol_upload_test.go:91: length=95 captured=95 recorded=95 dropped=0 segments=3 retry bytes identical
     adv_sol_upload_test.go:91: length=96 captured=96 recorded=95 dropped=1 segments=3 retry bytes identical
---- PASS: TestSolLogPrefixDurable (0.12s)
+--- PASS: TestSolLogPrefixDurable (0.15s)
 === RUN   TestLogSpoolPropertySegmentsArePrefixOfConsole
-    logcap_test.go:41: [rapid] OK, passed 20 tests (53.543887ms)
+    logcap_test.go:41: [rapid] OK, passed 20 tests (54.288033ms)
 --- PASS: TestLogSpoolPropertySegmentsArePrefixOfConsole (0.06s)
 PASS
-ok  	github.com/nickstrad/flamethrower/internal/agent	0.212s
-driver sha256 96f0f6db72107910d9e22982a5d263d2abc47bf70ea004f622b0421cb618601e test HEAD f728a880359c98cd1851a734812f2f8547d54b35
+ok  	github.com/nickstrad/flamethrower/internal/agent	0.257s
+driver sha256 7e0b93cb6e8800413af9ac98ae81aef82eed63c0f5d7514f39efbefa38d47311 test HEAD b3d6e47494c5d71304d2becad786c2d67799e5ac
 actual console cap trial PASS -1 captured 1023 stored 1023 segments 1
 actual console cap trial PASS 0 captured 1024 stored 1024 segments 1
 actual console cap trial PASS 1 captured 1025 stored 1024 segments 1
-signal owned PID 503969 15 cwd /root/Software/flamethrower-adv-sol
-signal owned PID 503893 15 cwd /root/Software/flamethrower-adv-sol
-fixture /tmp/flamethrower-sol-logcaps-d6pclt32 schema/prefix sol_3f3983ce0ba8
+signal owned PID 538043 15 cwd /root/Software/flamethrower-adv-sol
+signal owned PID 537968 15 cwd /root/Software/flamethrower-adv-sol
+fixture /tmp/flamethrower-sol-logcaps-e_r7zepw schema/prefix sol_b3ca6f2683c1
