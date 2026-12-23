@@ -5,6 +5,8 @@ case "$case_id" in
  s2-decide) test=TestSol237Decide ;;
  s3-expiry) test=TestSol237Expiry ;;
  s7-pages) test=TestSol237Pages ;;
+ s2-store-object) pkg=objstore; source=store237; test='TestSol237StoreRestart|TestS3RetryRidesOut503s|TestS3RetryStopsAtBound' ;;
+ s2-store-cache) pkg=agent; source=cache237; test=TestSol237Cache ;;
  *) exit 2 ;;
 esac
 scratch=$(mktemp -d /tmp/flamethrower-sol237-overlay.XXXXXX)

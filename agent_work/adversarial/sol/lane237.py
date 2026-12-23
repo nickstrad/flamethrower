@@ -113,6 +113,103 @@ def gc():
   record={'reused_key':key,'online_gc_exit':refused.returncode,'dry_run':dry,'expected_deleted':sorted(expected),'actual_deleted':sorted(set(inventory)-after),'issued_monotonic':issued,'lock_monotonic':locked,'earliest_observed_deletion':first_absent,'gc_log':(c.w/'gc.log').read_text(),'second_dry_run':dry2,'protected_inventory_count':len(inventory)-len(expected)}
   (E/'s7-gc.json').write_text(json.dumps(record,indent=2));print('s7-gc PASS lock orders; upload drained; exact deletion set; all protected bytes unchanged',flush=True)
 
+def submit_case():
+ with Cluster('submit237') as c:
+  j=uuid.uuid4().hex;command='echo original-pin > out/x';body={'image':'sol:x86','command':['sh','-c',command]}
+  tag=json.loads(c.cli('image','get','sol:x86').stdout);original=tag['manifest']
+  with Proxy(int(c.env['FLAME_LISTEN'].split(':')[1])) as cp:
+   cp.drop_path='/v1/jobs/'+j;c.url=cp.url
+   lost=call_once(c,j,body);assert lost[0]=='lost' and cp.drop_done,lost
+   spec=json.loads(store(c,'get',f'jobs/{j}/spec.json').stdout)
+   archs=json.loads(json.dumps(original['archs']));archs['amd64']['boot_args']+=' sol-moved=1'
+   st,_,b=c.api('/v1/images/sol/tags/x86','PUT',{'init_contract':1,'archs':archs,'expect':tag['digest']});assert st==200,(st,b)
+   equiv={**body,'env':{},'inputs':[],'resources':{'vcpus':1,'mem_mib':256,'scratch_mib':128,'output_mib':64,'log_mib':16},'timeout_s':300,'max_attempts':3,'arch':'any'}
+   different={**body,'command':['true']}
+   with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+    f=pool.submit(c.api,'/v1/jobs/'+j,'PUT',equiv);g=pool.submit(c.api,'/v1/jobs/'+j,'PUT',different);eq,conf=f.result(),g.result()
+   assert eq[0]==200 and conf[0]==409,(eq,conf)
+   response=json.loads(eq[2]);assert response['spec']==spec,(response,spec)
+   assert spec['image']==original,(spec['image'],original)
+   assert c.sql('select count(*) from jobs')=='1';keys=json.loads(store(c,'list','jobs/').stdout);assert len(keys)==1,keys
+   c.agent('a');assert(c.success(j,90)/'x').read_bytes()==b'original-pin\n';job=c.job(j)
+   assert job['dispatched']==1 and job['executions']==1 and len(job['attempts'])==1,job
+   audit(c)
+   (E/'s2-submit.json').write_text(json.dumps({'lost_reply':lost,'equivalent_status':eq[0],'conflict_status':conf[0],'original_spec':spec,'final_job':job},indent=2))
+   print('s2-submit PASS lost durable reply; tag moved; explicit defaults recover original pin; one grant/execution; output fixture matches',flush=True)
+
+def backlog():
+ # This is a wall-clock bound, derived before fixture creation. Each job may consume
+ # four dispatches with a full stage+execution+collect budget, lease and claim latency.
+ bound=4*4*(120+5+120+10+2+1)+30
+ print('backlog bound: N=4 max_dispatches=4 stage=120 timeout=5 collect=120 lease=10 reaper=1 claim=2 overhead allowance=30; B=',bound,flush=True)
+ began=time.monotonic()
+ with Cluster('backlog237') as c:
+  cap={'vcpus':2,'mem_mib':1024,'disk_mib':8192};one={**cap,'vcpus':1};n,s=uuid.uuid4().hex,uuid.uuid4().hex
+  st,_,b=c.api(f'/v1/nodes/{n}/sessions/{s}','PUT',{'name':'backlog-barrier','arch':'amd64','capabilities':['firecracker'],'capacity':cap},agent=True);assert st==200,(st,b)
+  occupied,st,_=c.submit('echo occupied > out/x',timeout_s=5,max_attempts=1);assert st==200
+  def claim(cid,free):
+   st,_,b=c.api(f'/v1/sessions/{s}/claims/{cid}','PUT',{'free':free},agent=True);assert st==200,(st,b);return json.loads(b)['grants']
+  first=claim(uuid.uuid4().hex,one);assert len(first)==1 and first[0]['spec']['job_id']==occupied,first
+  older,st,_=c.submit('echo older > out/x',resources={'vcpus':2},timeout_s=5,max_attempts=1);assert st==200
+  small=[]
+  for i in range(2):j,st,_=c.submit(f'echo small-{i} > out/x',timeout_s=5,max_attempts=1);assert st==200;small.append(j)
+  tag=json.loads(c.cli('image','get','sol:x86').stdout)['manifest'];st,_,b=c.api('/v1/images/sol/tags/multi','PUT',{'init_contract':1,'archs':{'amd64':tag['archs']['amd64'],'arm64':tag['archs']['amd64']}});assert st==200,(st,b)
+  ineligible,st,_=c.submit('true',image='sol:multi',arch='arm64');assert st==200
+  cid=uuid.uuid4().hex
+  with Proxy(int(c.env['FLAME_LISTEN'].split(':')[1])) as cp:
+   cp.drop_path=f'/v1/sessions/{s}/claims/{cid}';url=c.url;c.url=cp.url
+   try:claim(cid,one);raise AssertionError('claim reply not lost')
+   except (OSError,http.client.HTTPException):pass
+   assert cp.drop_done
+   # A changed free advertisement on replay cannot mint another grant.
+   replay=claim(cid,cap);assert len(replay)==1 and replay[0]['spec']['job_id']==small[0],replay
+   replay2=claim(cid,{'vcpus':0,'mem_mib':0,'disk_mib':0});assert [x['attempt_id'] for x in replay2]==[x['attempt_id'] for x in replay] and [x['spec'] for x in replay2]==[x['spec'] for x in replay], 'replay changed grant identity/spec'
+   assert c.sql('select count(*) from attempts')=='2'
+   totals=c.sql("select sum(vcpus),sum(mem_mib),sum(disk_mib) from attempts where state in ('LEASED','RUNNING')");assert int(totals.split('|')[0])==2,totals
+   for a in first+replay:
+    st,_,b=c.api('/v1/attempts/'+a['attempt_id']+'/release','POST',{'session_id':s},agent=True);assert st==200,(st,b)
+   # With full capacity, the oldest fitting job is occupied again, then older.
+   full=claim(uuid.uuid4().hex,cap);assert full and full[0]['spec']['job_id']==occupied,full
+   for a in full:
+    st,_,b=c.api('/v1/attempts/'+a['attempt_id']+'/release','POST',{'session_id':s},agent=True);assert st==200,(st,b)
+   c.url=url
+  # No manual completions. Real agents drain all accepted runnable work after releases.
+  c.agent('real',flags=['--vcpus','2','--mem-mib','1024'])
+  for j in [occupied,older,*small]:c.success(j,90)
+  assert c.job(ineligible)['state']=='PENDING' and c.job(ineligible)['wait_reason']=='no_eligible_node',c.job(ineligible)
+  assert c.sql("select count(*) from jobs where state not in ('SUCCEEDED','FAILED','CANCELLED')")=='1'
+  elapsed=time.monotonic()-began;assert elapsed<bound
+  (E/'s3-backlog.json').write_text(json.dumps({'bound_s':bound,'elapsed_s':elapsed,'replayed_grant':[{'attempt_id':x['attempt_id'],'spec':x['spec']} for x in replay],'live_reservations':totals,'jobs':[c.job(j) for j in [occupied,older,*small,ineligible]]},indent=2))
+  st,_,b=c.api('/v1/jobs/'+ineligible+'/cancel','POST',{});assert st==200,(st,b)
+  audit(c);print('s3-backlog PASS original claim grant replayed across free-capacity changes; oldest fitting grants; real backlog drained within bound',flush=True)
+
+def damage():
+ reports=[]
+ with Cluster('damage-source237') as c:
+  j,st,_=c.submit('echo undamaged > out/x');assert st==200;c.agent('a');c.success(j);c.stop('a');audit(c)
+  job=c.job(j);winner=job['winner'];c.stop('flamed')
+  inv={x['Key']:store(c,'get',x['Key']).stdout for x in json.loads(store(c,'list','').stdout)}
+  for kind,key in [('output',f'jobs/{j}/attempts/{winner}/output.tar'),('outcome',f'jobs/{j}/attempts/{winner}/outcome.json'),('spec',f'jobs/{j}/spec.json'),('result',f'jobs/{j}/result.json')]:
+   # Each corruption exists only in a fresh disposable bucket prefix and SQL schema.
+   d=Cluster('damage-'+kind);d.cmd([str(ROOT/'bin/flamed'),'migrate'])
+   try:
+    for k,v in inv.items():store(d,'put',k,v)
+    good=inv[key];bad=good[:max(1,len(good)//2)];store(d,'put',key,bad)
+    rebuild=d.cmd([str(ROOT/'bin/flamed'),'rebuild'],check=False);aud=d.cli('debug','audit','--require-terminal=false','--blobs',check=False)
+    row=d.sql(f"select state,coalesce(winner,'-') from jobs where job_id='{j}'")
+    print(kind,'damaged key',key,'rebuild exit',rebuild.returncode,'row',row,'audit exit',aud.returncode,flush=True)
+    print(rebuild.stdout.decode(),aud.stdout.decode(),aud.stderr.decode(),flush=True)
+    # Audit must never call corrupted winner bytes healthy. Rebuild may project durable
+    # metadata despite byte damage; that administrative policy is not specified.
+    if kind in ['output','outcome']:assert aud.returncode!=0,('healthy damaged winner',key,aud.stdout)
+    if kind in ['spec','result']:assert b'unreadable' in rebuild.stdout and (key.encode() in rebuild.stdout),rebuild.stdout
+    reports.append({'kind':kind,'offending_key':key,'rebuild_exit':rebuild.returncode,'rebuild':rebuild.stdout.decode(),'audit_exit':aud.returncode,'audit':aud.stdout.decode(),'audit_stderr':aud.stderr.decode(),'row':row})
+    store(d,'put',key,good)
+    # Recreate schema so the restore control cannot inherit a damaged projection.
+    d.sql(f'drop schema {d.id} cascade');d.cmd([str(ROOT/'bin/flamed'),'migrate']);d.cmd([str(ROOT/'bin/flamed'),'rebuild']);audit(d)
+   finally:d.close()
+  (E/'s7-damage.json').write_text(json.dumps(reports,indent=2));print('s7-damage PASS four truncated disposable copies rejected or diagnosed; restored inventory audits healthy',flush=True)
+
 if __name__=='__main__':
  lock=open('/run/lock/flamethrower-gate.lock','w');fcntl.flock(lock,fcntl.LOCK_EX)
- {'s3-repair':repair,'s7-gc':gc}[sys.argv[1]]()
+ {'s3-repair':repair,'s7-gc':gc,'s2-submit':submit_case,'s3-backlog':backlog,'s7-damage':damage}[sys.argv[1]]()

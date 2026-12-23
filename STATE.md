@@ -109,3 +109,9 @@ Case drivers live in `agent_work/adversarial/sol/`; new evidence in `evidence/23
 Owned Compose project `flamethrower-adv-sol` uses 35432/38333. First repair trial exposed
 a proxy fixture error (GET body decoded as PUT), documented in pain points. No product
 finding attributed. Resume from case logs and process pidfiles printed by Cluster.
+
+Priority cases now passed in owned trials: s3-repair, s3-expiry, s7-gc,
+s7-pages, s2-decide, s2-store. s2-submit passed with one grant/execution.
+Backlog chain stopped after two fixture failures (DTO shape, then oracle wrongly
+expected head-of-line bypass; D23 requires stopping). A fresh correction unit is
+needed; no product break is asserted. Damage copies are running.

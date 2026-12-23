@@ -28,7 +28,7 @@ func main() {
 			must(s.CreateIfAbsent(ctx, args[1], b))
 		}
 	case "get":
-		b, _, e := s.Get(ctx, args[1], 16<<20)
+		b, _, e := s.Get(ctx, args[1], 128<<20)
 		must(e)
 		os.Stdout.Write(b)
 	case "list":

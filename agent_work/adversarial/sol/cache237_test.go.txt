@@ -1,0 +1,140 @@
+// Story: a pinned cache entry survives competing HTTP fills, one truncated, near its cap.
+// Proves reservations include in-flight bytes and short downloads are retried, never hits.
+// Real HTTP, files and goroutines; no simulated network or scheduler.
+package agent_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"github.com/nickstrad/flamethrower/internal/agent"
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/httpapi"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"sync"
+	"testing"
+	"time"
+)
+
+func TestSol237Cache(t *testing.T) {
+	bodies := [][]byte{bytes.Repeat([]byte("p"), 16), bytes.Repeat([]byte("a"), 40), bytes.Repeat([]byte("b"), 40)}
+	var mu sync.Mutex
+	calls := [3]int{}
+	arrived := make(chan int, 2)
+	release := make(chan struct{})
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	}()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var i int
+		fmt.Sscanf(r.URL.Path, "/%d", &i)
+		mu.Lock()
+		calls[i]++
+		n := calls[i]
+		mu.Unlock()
+		body := bodies[i]
+		w.Header().Set("Content-Length", fmt.Sprint(len(body)))
+		if i > 0 && n == 1 {
+			w.Write(body[:20])
+			w.(http.Flusher).Flush()
+			arrived <- i
+			<-release
+			if i == 1 {
+				return
+			}
+			w.Write(body[20:])
+			return
+		}
+		w.Write(body)
+	}))
+	defer func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+		srv.Close()
+	}()
+	refs := make([]agent.BlobRef, 3)
+	for i, b := range bodies {
+		refs[i] = agent.BlobRef{Digest: domain.DigestOf(b), Size: int64(len(b)), Get: agent.SignedURL{URL: fmt.Sprintf("%s/%d", srv.URL, i), Method: "GET"}}
+	}
+	dir := t.TempDir()
+	c, err := agent.NewBlobCache(dir, 96, httpapi.NewTransfer())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := c.Acquire(ctx, refs[0]); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct {
+		i   int
+		err error
+	}, 2)
+	for i := 1; i < 3; i++ {
+		go func(i int) {
+			done <- struct {
+				i   int
+				err error
+			}{i, c.Acquire(ctx, refs[i])}
+		}(i)
+	}
+	for i := 0; i < 2; i++ {
+		select {
+		case <-arrived:
+		case <-ctx.Done():
+			t.Fatal("missed overlapping HTTP barrier")
+		}
+	}
+	used, cap, _ := c.Stats()
+	if used != 96 || cap != 96 {
+		t.Fatalf("inflight reserved=%d cap=%d", used, cap)
+	}
+	var disk int64
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		info, _ := e.Info()
+		disk += info.Size()
+	}
+	if disk > used {
+		t.Fatalf("disk=%d reserved=%d", disk, used)
+	}
+	close(release)
+	for i := 0; i < 2; i++ {
+		v := <-done
+		if (v.i == 1) != (v.err != nil) {
+			t.Fatalf("fill %d err=%v", v.i, v.err)
+		}
+	}
+	if _, err := os.Stat(c.Path(refs[1].Digest)); !os.IsNotExist(err) {
+		t.Fatalf("truncated file served: %v", err)
+	}
+	if err := c.Acquire(ctx, refs[1]); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	count := calls[1]
+	mu.Unlock()
+	if count != 2 {
+		t.Fatalf("short fill became cache hit: %d calls", count)
+	}
+	for i, ref := range refs {
+		b, err := os.ReadFile(c.Path(ref.Digest))
+		if err != nil || !bytes.Equal(b, bodies[i]) {
+			t.Fatalf("pinned/intact %d %v", i, err)
+		}
+	}
+	used, _, _ = c.Stats()
+	if used != 96 {
+		t.Fatalf("final cap %d", used)
+	}
+	t.Logf("HTTP fills overlap: 96/96 reserved; pinned 16 bytes survived; truncated fill absent, intact retry performed second GET")
+}
