@@ -15,6 +15,7 @@
 //	FLAME_JOIN_TOKEN              agents present it (secret; empty disables, dev only)
 //	FLAME_API_TOKEN               the CLI presents it (secret; empty disables, dev only)
 //	FLAME_LEASE, FLAME_SESSION_TTL, FLAME_HEARTBEAT, FLAME_ADMIT_TIMEOUT   durations (harnesses shorten them)
+//	FLAME_EVENTS_RETENTION        how long a terminal job keeps its job_events (default 168h; 0 drops the age bound)
 //	FLAME_CRASH_AT                crash points (internal/crashpoint)
 package main
 
@@ -165,6 +166,9 @@ func run(args []string) error {
 		return err
 	}
 	if cfg.Limits.AdmitTimeout, err = envDur("FLAME_ADMIT_TIMEOUT", cfg.Limits.AdmitTimeout); err != nil {
+		return err
+	}
+	if cfg.EventsRetention, err = envDur("FLAME_EVENTS_RETENTION", cfg.EventsRetention); err != nil {
 		return err
 	}
 	svc := control.New(st, objstore.ForControl{S: s3}, sysClock{}, cfg, log, crashpoint.Hit)

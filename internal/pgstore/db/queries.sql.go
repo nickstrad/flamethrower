@@ -90,6 +90,33 @@ func (q *Queries) CancelLiveAttempts(ctx context.Context, arg CancelLiveAttempts
 	return err
 }
 
+const capEvents = `-- name: CapEvents :execrows
+DELETE FROM job_events WHERE id IN (
+    SELECT r.id FROM (
+        SELECT e.id, row_number() OVER (PARTITION BY e.job_id ORDER BY e.id) AS n,
+               count(*) OVER (PARTITION BY e.job_id) AS total
+        FROM job_events e
+        WHERE e.job_id IN (SELECT c.job_id FROM job_events c GROUP BY c.job_id
+                           HAVING count(*) > 2 * $1::bigint LIMIT 16)
+    ) r
+    WHERE r.n > $1::bigint AND r.n <= r.total - $1::bigint
+    LIMIT $2)
+`
+
+type CapEventsParams struct {
+	Keep int64
+	Lim  int32
+}
+
+// Retention: a job keeps the first and last `keep` of its events.
+func (q *Queries) CapEvents(ctx context.Context, arg CapEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, capEvents, arg.Keep, arg.Lim)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const chargeJob = `-- name: ChargeJob :exec
 UPDATE jobs SET charged = charged + 1 WHERE job_id = $1
 `
@@ -1149,6 +1176,50 @@ func (q *Queries) LiveAttemptCount(ctx context.Context, jobID string) (int32, er
 	return column_1, err
 }
 
+const liveAttempts = `-- name: LiveAttempts :many
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE state IN ('LEASED', 'RUNNING') ORDER BY granted_at, attempt_id LIMIT $1
+`
+
+func (q *Queries) LiveAttempts(ctx context.Context, limit int32) ([]Attempt, error) {
+	rows, err := q.db.Query(ctx, liveAttempts, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Attempt
+	for rows.Next() {
+		var i Attempt
+		if err := rows.Scan(
+			&i.AttemptID,
+			&i.JobID,
+			&i.Ordinal,
+			&i.NodeID,
+			&i.SessionID,
+			&i.ClaimID,
+			&i.State,
+			&i.Vcpus,
+			&i.MemMib,
+			&i.DiskMib,
+			&i.GrantedAt,
+			&i.LeaseExpiresAt,
+			&i.DeadlineAt,
+			&i.StopRequested,
+			&i.CommandStarted,
+			&i.Settled,
+			&i.ExitCode,
+			&i.Reason,
+			&i.EndedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const loseAttempt = `-- name: LoseAttempt :one
 UPDATE attempts SET state = CASE WHEN stop_requested THEN 'CANCELLED' ELSE 'LOST' END,
                     settled = stop_requested, reason = $2, ended_at = $3
@@ -1226,6 +1297,46 @@ func (q *Queries) NodeReservations(ctx context.Context, nodeID string) (NodeRese
 	var i NodeReservationsRow
 	err := row.Scan(&i.Vcpus, &i.MemMib, &i.DiskMib)
 	return i, err
+}
+
+const nodeUsage = `-- name: NodeUsage :many
+SELECT node_id, count(*)::int AS attempts, sum(vcpus)::int AS vcpus, sum(mem_mib)::int AS mem_mib,
+       sum(disk_mib)::int AS disk_mib
+FROM attempts WHERE state IN ('LEASED', 'RUNNING') GROUP BY node_id ORDER BY node_id
+`
+
+type NodeUsageRow struct {
+	NodeID   string
+	Attempts int32
+	Vcpus    int32
+	MemMib   int32
+	DiskMib  int32
+}
+
+func (q *Queries) NodeUsage(ctx context.Context) ([]NodeUsageRow, error) {
+	rows, err := q.db.Query(ctx, nodeUsage)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []NodeUsageRow
+	for rows.Next() {
+		var i NodeUsageRow
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Attempts,
+			&i.Vcpus,
+			&i.MemMib,
+			&i.DiskMib,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const orphanRunning = `-- name: OrphanRunning :many
@@ -1328,6 +1439,29 @@ func (q *Queries) PendingCandidates(ctx context.Context, arg PendingCandidatesPa
 		return nil, err
 	}
 	return items, nil
+}
+
+const pruneEvents = `-- name: PruneEvents :execrows
+DELETE FROM job_events WHERE id IN (
+    SELECT e.id FROM job_events e LEFT JOIN jobs j ON j.job_id = e.job_id
+    WHERE e.at <= $1::timestamptz
+      AND (j.job_id IS NULL
+           OR (j.state IN ('SUCCEEDED', 'FAILED', 'CANCELLED') AND j.decided_at <= $1::timestamptz))
+    ORDER BY e.id LIMIT $2)
+`
+
+type PruneEventsParams struct {
+	Cutoff pgtype.Timestamptz
+	Lim    int32
+}
+
+// Retention: events older than the cutoff of a job that is gone, or terminal since then.
+func (q *Queries) PruneEvents(ctx context.Context, arg PruneEventsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, pruneEvents, arg.Cutoff, arg.Lim)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const renewLease = `-- name: RenewLease :execrows
@@ -1531,6 +1665,48 @@ UPDATE attempts SET settled = true WHERE attempt_id = $1
 func (q *Queries) SettleAttempt(ctx context.Context, attemptID string) error {
 	_, err := q.db.Exec(ctx, settleAttempt, attemptID)
 	return err
+}
+
+const stateCounts = `-- name: StateCounts :many
+SELECT 'job'::text AS kind, state, ''::text AS arch, count(*)::bigint AS n, min(accepted_at)::timestamptz AS oldest
+FROM jobs GROUP BY state
+UNION ALL
+SELECT 'node'::text, state, arch, count(*)::bigint, NULL::timestamptz FROM nodes GROUP BY state, arch
+`
+
+type StateCountsRow struct {
+	Kind   string
+	State  string
+	Arch   string
+	N      int64
+	Oldest pgtype.Timestamptz
+}
+
+// Snapshot: jobs by state (with the oldest accepted_at) and nodes by state and arch.
+func (q *Queries) StateCounts(ctx context.Context) ([]StateCountsRow, error) {
+	rows, err := q.db.Query(ctx, stateCounts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []StateCountsRow
+	for rows.Next() {
+		var i StateCountsRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.State,
+			&i.Arch,
+			&i.N,
+			&i.Oldest,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const storeDecision = `-- name: StoreDecision :execrows

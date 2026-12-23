@@ -50,6 +50,7 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	s.handle("GET /v1/jobs/{job_id}/events", api, s.events)
 	s.handle("GET /v1/jobs/{job_id}/result", api, s.result)
 	s.handle("GET /v1/nodes", api, s.nodes)
+	s.handle("GET /v1/status", api, s.status)
 	s.handle("POST /v1/nodes/{node_id}/drain", api, s.drain)
 	s.handle("POST /v1/nodes/{node_id}/evict", api, s.evict)
 	s.handle("POST /v1/blobs/uploads", api, s.blobUploads)
@@ -329,13 +330,7 @@ func (s *Server) nodes(ctx context.Context, r *http.Request) (any, error) {
 	}
 	out := NodesResponse{Nodes: []NodeDTO{}}
 	for _, n := range ns {
-		d := NodeDTO{NodeID: n.NodeID.String(), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities,
-			FCVersion: n.FCVersion, Capacity: CapacityDTO(n.Capacity), State: string(n.State), LastSeq: n.LastSeq,
-			LastHeartbeatAt: n.LastHeartbeatAt}
-		if n.SessionID != nil {
-			d.SessionID = n.SessionID.String()
-		}
-		out.Nodes = append(out.Nodes, d)
+		out.Nodes = append(out.Nodes, nodeDTO(n))
 	}
 	return out, nil
 }

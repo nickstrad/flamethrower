@@ -393,7 +393,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 |---|---|
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
-| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes` | Read-only; lists paginate. `result` carries signed GET URLs. |
+| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests; repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
@@ -459,7 +459,7 @@ Only `flamed` talks to Postgres. It is not reachable from nodes.
 | `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`. | Nodes register again. |
 | `jobs` | The queue and index: state, request hash, effective archs, resources, charged and dispatched counts, limits, `accepted_at`, the stored `decision`, winning attempt. A cache of `spec.json` and `result.json` plus the live state between them. | Rebuilt from the bucket. |
 | `attempts` | One row per grant: attempt ID, job, ordinal, node, session, `claim_id`, state, reservation, `lease_expires_at`, `deadline_at`, `stop_requested`, whether the command started, exit code, reason. The lease lives here. | Forgotten. Their jobs rerun in the new epoch. |
-| `job_events` | Append-only record of every transition (who, when, from, to, why). Feeds `flame job history`, harness timelines and test oracles. Bounded retention. | Lost; it is a debugging aid. |
+| `job_events` | Append-only record of every transition (who, when, from, to, why). Feeds `flame job history`, harness timelines and test oracles. Bounded retention: the reaper deletes a job's events 7 days after it is terminal (`FLAME_EVENTS_RETENTION`) and keeps only the first and last 200 of any job, in bounded batches. | Lost; it is a debugging aid. |
 | `goose_db_version` | Migration bookkeeping. | Recreated by migrating. |
 
 **What rebuild reproduces** (slice 7, I10), exactly: for every spec, the job's ID, request
