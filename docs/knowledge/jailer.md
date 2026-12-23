@@ -52,7 +52,7 @@ What a caller may rely on when the jailer is on:
   as the attempt cgroup has a live process.
 
 Not covered: a jailed agent under the systemd unit in `deploy/systemd/` (the unit sets no
-device or capability restrictions today, but it has not been run with the jailer), the
-aarch64 jailer, and the cost on the agent path: blob-cache files are mode 0600, so a
+device or capability restrictions today, but it has not been run with the jailer), and
+the cost on the agent path: blob-cache files are mode 0600, so a
 jailed agent copies the kernel and rootfs (~110 MB for the x86_64 image) into every
 chroot.

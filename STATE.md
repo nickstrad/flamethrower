@@ -5,13 +5,13 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, after the follow-up batch's confirm review).** Slices 0–8, Fable's
+**Status (2026-12-23, ARM removal built, awaiting review).** Slices 0–8, Fable's
 strengthening plan (steps 2–6) and the follow-up batch are on `main`: `opus/build`,
 `opus/strengthen` and `opus/followups` were merged after passing reviews
-(`git log --merges -3 main`). The full gate passes, with three coverage verdicts, and
-every demo prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM
-legs). Slice 9 is planned and not built. The repository has no CI; the gate run is the
-verification.
+(`git log --merges -3 main`). Branch `opus/arm-removal` makes the platform x86_64 only
+(PLAN.md D26) and waits for Fable's review; on it the full gate passes and every demo,
+slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned and not built. The
+repository has no CI; the gate run is the verification.
 
 ## Done
 
@@ -21,7 +21,8 @@ verification.
 - Slice 2 (6723a49, 13ea891, d04abe7): `flamed`, `flame-agent`, `flame debug audit`,
   `demo-s2`; I4/I11/I12 concurrent families; blob-cache properties.
 - Slices 3–4 (10b17fb and the CLI-resend commit): crash points, `demo-s3`, `demo-s4`.
-- Slice 5 (d24dec8): aarch64 image, env config, systemd unit, `demo-s5`.
+- Slice 5 (d24dec8; rewritten for x86_64 only by `opus/arm-removal`): env config, systemd
+  unit, arch-aware claim, `demo-s5`.
 - Slice 6 (9dd9dbc, 444dbb4): live logs, `flame job logs -f`, `/v1/status`, `flame top`,
   `/metrics`, `demo-s6`.
 - Slice 7 (f5930e6, 5568068): `flamed rebuild`, `flamed gc`, maintenance lock, I10/I14
@@ -32,8 +33,7 @@ verification.
 - Model properties for slices 3–5 (merge 11a29b0): `TestModelControlPlane`, six
   concurrent families, I5 liveness; three control/pgstore bugs fixed.
 - Rulings pass (Fable, 2026-12-23): PLAN.md section 11 questions 4, 5 and 10 settled; D24
-  (no simulation for power loss), D25 (qemu installed), I15 and slice 9 added; the emulated
-  ARM profile corrected and booted ([docs/knowledge/arm64-legs.md](docs/knowledge/arm64-legs.md)).
+  (no simulation for power loss), I15 and slice 9 added.
   Report: `/root/runs/flamethrower-2026-12-22/fable-rulings-report.md`.
 - Build review (Fable, FAIL) and its repair round (Opus): findings 1–7 fixed with
   catching tests, minors fixed or deferred with reasons. Commits 2d1f6e6 … a98492c;
@@ -68,7 +68,9 @@ verification.
 
 ## In progress
 
-- Nothing.
+- ARM removal (Nick's ruling, 2026-12-23), branch `opus/arm-removal`, built by Opus 5.5:
+  waiting for Fable's review; it merges on PASS. Report:
+  `/root/runs/flamethrower-2026-12-22/arm-removal-report.md`.
 
 ## Next, in order
 
@@ -86,9 +88,7 @@ verification.
    run (`agent_work/kb/agent-property.md`).
 2. Make cache entries world-readable so a jailed agent links rather than copies the
    kernel and rootfs into each chroot (docs/knowledge/jailer.md).
-3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15), and all ARM
-   work (the `demo-s1-arm64` driver, slice 5's native leg) until he has better Pi
-   hardware. Their `PENDING` markers stay as they are.
+3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15).
 
 ## Open decisions and blockers
 
@@ -108,12 +108,15 @@ verification.
 - Nick: the questions still open in PLAN.md section 11 (4, 5 and 10 are settled). The ones
   that could change the design are 1 (is "work" batch jobs?) and 2 (do guests need
   network?).
-- Nick: the Pi cluster is four Pi 3 Model B boards, which cannot run Firecracker, and is
-  powered off. The native ARM result stays `PENDING` until he provides arm64 hardware with
-  a GIC (PLAN.md section 9). No Pi is power-pulled.
+- Decided by Nick, 2026-12-23: **ARM support removed** (PLAN.md D26). The platform is
+  x86_64 only. No suitable ARM hardware is expected: the Pi 3 cluster lacks the interrupt
+  controller (GIC) Firecracker requires, a replacement cluster is uncertain and possibly
+  never, and Apple Silicon cannot run these KVM guests. The arm64 builds, guest image and
+  pins, the emulated and native demo legs and the hardware runbook are gone; git history
+  keeps them.
 - lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
   Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
-  its README is wrong about the Pis. Neither affects the binaries Flamethrower uses at
+  its README has factual errors. Neither affects the binaries Flamethrower uses at
   `/opt/lab-firecracker`, so nothing here waits on the repair (PLAN.md section 6.1).
 
 ## Resume

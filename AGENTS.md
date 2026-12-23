@@ -113,8 +113,9 @@ Nothing in `agent_work/` is imported by product code.
   guest kernel 6.1.155, used by explicit path and checked by digest (PLAN.md section 6.1).
   It belongs to lab-tools: never modify it. `/usr/local/bin/firecracker` (v1.17.0) is for
   `kvm-smoke.sh` only.
-- Never change a Pi's kernel or boot configuration, and never pull a Pi's power as a
-  test, without Nick's word (PLAN.md section 9).
+- Flamethrower is x86_64 only (PLAN.md D26). Do not add builds, images, demo legs or
+  code paths for another architecture without a plan change.
+- Never pull a node's power as a test without Nick's word (PLAN.md section 11, question 4).
 - Ports 5432, 8333 and 18333 belong to other projects. Use the ports in this repository's
   `compose.yaml` and never stop a container you did not start.
 - `/dev/kvm` can look absent inside a sandbox when it is present on the host. Check with
