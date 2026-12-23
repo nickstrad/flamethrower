@@ -4,3 +4,8 @@
 *.out
 /.env
 /tmp/
+/images/out/
+/.claude/
+/flame
+/flamed
+/flame-agent

@@ -10,3 +10,13 @@ win.
 
 - [vm1-firecracker-facts.md](vm1-firecracker-facts.md) — what is installed on vm-1, what
   was verified to boot, and what is too old to build on.
+- [control-integration-families.md](control-integration-families.md) — how the control
+  plane's Postgres/SeaweedFS integration tests and concurrent families are built, their
+  cost, and the model gotchas (non-atomic Complete, lost result replies).
+- [harness-gotchas.md](harness-gotchas.md) — writing `scripts/demo-sN.sh`: the shared
+  library, charging on agent crashes, store readiness, guest timestamps.
+- [jailer-gotchas.md](jailer-gotchas.md) — Firecracker's jailer: Pdeathsig cleared by the
+  uid drop, inherited fds closed, cgroup flags to avoid, socket path length, SDK validation.
+- [control-model-properties.md](control-model-properties.md) — the stateful model property
+  and the membership families: what they read, the second-Service trick for distinct
+  clocks, caseBudget, and where SKIP LOCKED changes what "some order explains" means.

@@ -5,19 +5,44 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23).** Plan final. Fable wrote v1, Astra critiqued it, Fable revised it
-with last say (Nick's ruling). No product code exists. Next is slice 0.
+**Status (2026-12-23, after the re-review).** Slices 0–8 are on `main`: Fable's re-review
+of the repair round passed and `opus/build` was merged (the merge commit is the tip of
+`main` at that point; `git log --merges -1 main`). The full gate passes and every demo
+prints `VERDICT: PASS` except slice 5 and the slice 1 ARM leg (`PENDING`: ARM legs). Slice
+9 is planned and not built. The repository has no CI; the gate run is the verification.
 
 ## Done
 
-- Plan v1, coding approach, agent files and `agent_work/` scaffolding (2e4e09f, 2dee03d,
-  0ddbe54, b44632d).
-- Astra's critique: 7 blocking, 13 should-fix, 3 nits. All 23 accepted, six of them by a
-  different mechanism than the one proposed. Dispositions: PLAN.md section 12; reasons:
-  `/root/runs/flamethrower-2026-12-22/plan-final-response.md`. Commit 30704ed.
-- vm-1 reality check: KVM usable. Firecracker v1.17.0 boots (`agent_work/scripts/kvm-smoke.sh`,
-  `VERDICT: PASS`); Firecracker v1.19.0 with guest kernel 6.1.155 boots and exits cleanly
-  (lab-tools smoke test, `/opt/lab-firecracker`). The plan builds on the v1.19.0 pair.
+- Plan final (2e4e09f … 30704ed); dispositions in PLAN.md section 12.
+- Slice 0 (1156acb): skeleton, compose, gate, slot locks, cgroups, `flame preflight`.
+- Slice 1 (1156acb): flame-init, guestio, runners, `flame run-local`, `demo-s1`.
+- Slice 2 (6723a49, 13ea891, d04abe7): `flamed`, `flame-agent`, `flame debug audit`,
+  `demo-s2`; I4/I11/I12 concurrent families; blob-cache properties.
+- Slices 3–4 (10b17fb and the CLI-resend commit): crash points, `demo-s3`, `demo-s4`.
+- Slice 5 (d24dec8): aarch64 image, env config, systemd unit, `demo-s5`.
+- Slice 6 (9dd9dbc, 444dbb4): live logs, `flame job logs -f`, `/v1/status`, `flame top`,
+  `/metrics`, `demo-s6`.
+- Slice 7 (f5930e6, 5568068): `flamed rebuild`, `flamed gc`, maintenance lock, I10/I14
+  property, `demo-s7`.
+- Slice 8 (a7309a8, merge of helper/jailer, and the demo-s8 jailer commit): admission
+  control (429s), HTTP fault tests, opt-in jailer for both launchers
+  ([docs/knowledge/jailer.md](docs/knowledge/jailer.md)), `demo-s8` with jailed agents.
+- Model properties for slices 3–5 (merge 11a29b0): `TestModelControlPlane`, six
+  concurrent families, I5 liveness; three control/pgstore bugs fixed.
+- Rulings pass (Fable, 2026-12-23): PLAN.md section 11 questions 4, 5 and 10 settled; D24
+  (no simulation for power loss), D25 (qemu installed), I15 and slice 9 added; the emulated
+  ARM profile corrected and booted ([docs/knowledge/arm64-legs.md](docs/knowledge/arm64-legs.md)).
+  Report: `/root/runs/flamethrower-2026-12-22/fable-rulings-report.md`.
+- Build review (Fable, FAIL) and its repair round (Opus): findings 1–7 fixed with
+  catching tests, minors fixed or deferred with reasons. Commits 2d1f6e6 … a98492c;
+  report `/root/runs/flamethrower-2026-12-22/build-repair-report.md`; gate `PASS` at
+  a98492c; demos rerun on a store emptied by `scripts/clean-demo-store.sh`.
+- Re-review (Fable, PASS, 2026-12-23) at 9a1488b: gate `PASS`, the mutation checks for
+  findings 1 and 2 rerun, `demo-s3`, `demo-s4` and `demo-s7` `PASS` on an emptied store.
+  Report `/root/runs/flamethrower-2026-12-22/build-rereview-report.md`; work log
+  `agent_work/worklog/2026-12-23-build-rereview-fable.md`.
+- Per-slice records: `/root/runs/flamethrower-2026-12-22/build-progress.md`; how to run each
+  demo: README.md.
 
 ## In progress
 
@@ -25,28 +50,44 @@ with last say (Nick's ruling). No product code exists. Next is slice 0.
 
 ## Next, in order
 
-1. Slice 0 (ground truth and skeleton, PLAN.md section 8): one fresh builder agent in its
-   own worktree. It can start now; nothing in it waits on Nick.
-2. Slices 1 to 4 in order, one fresh agent each, each reviewed before landing.
-3. Slices 5 and 6 in parallel after 4; then 7; then 8.
+1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
+   from `agent_work/questions/2026-12-23-deferred-review-minors.md`. First: the slice 4
+   cancel leg with `flamed` killed on both sides of the result write (plan-named, still
+   owed), then the Complete retry that can hold a drain past its deadline. Known and
+   unbuilt: the blob cache trusts any file named by a digest after a restart (PLAN.md
+   slice 9).
+2. Make cache entries world-readable so a jailed agent links rather than copies the
+   kernel and rootfs into each chroot (docs/knowledge/jailer.md).
+3. Write the driver for `make demo-s1-arm64` (attach the job drives under the QEMU profile
+   in PLAN.md section 9, check the output and commit record). Small; it turns the emulated
+   ARM leg of slices 1 and 5 from `PENDING` into a result.
+4. Slice 9 (power loss without pulling power; I15).
+5. The native ARM leg, only if Nick provides arm64 hardware with a GIC.
 
 ## Open decisions and blockers
 
-- Nick: the ten questions in PLAN.md section 11. The ones that could change the design are
-  1 (is "work" batch jobs?) and 2 (do guests need network?). Question 5 (install
-  `qemu-system-aarch64` on vm-1) gates the emulated ARM leg of slice 1; without it that
-  leg reports `PENDING`.
-- Nick: the Pi cluster (pi-01..pi-04) is offline. The native ARM result stays `PENDING`
-  until one Pi passes the runbook in PLAN.md section 9. Kernel changes and power-pull
-  tests on a Pi need his word.
-- Fable (reviewer): lab-tools branch `feat/firecracker-host-setup` (33d9482, a5734db) has
-  not had its review. Flamethrower uses its install at `/opt/lab-firecracker` read-only by
-  path and digest; if the review fails it, slice 0 installs the same pinned release.
-- Slice 0 decides Go SDK versus config-file launcher by the qualification in PLAN.md 6.1.
+- Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
+  reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
+- Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
+  already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
+
+- Nick: the questions still open in PLAN.md section 11 (4, 5 and 10 are settled). The ones
+  that could change the design are 1 (is "work" batch jobs?) and 2 (do guests need
+  network?).
+- Nick: the Pi cluster is four Pi 3 Model B boards, which cannot run Firecracker, and is
+  powered off. The native ARM result stays `PENDING` until he provides arm64 hardware with
+  a GIC (PLAN.md section 9). No Pi is power-pulled.
+- lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
+  Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
+  its README is wrong about the Pis. Neither affects the binaries Flamethrower uses at
+  `/opt/lab-firecracker`, so nothing here waits on the repair (PLAN.md section 6.1).
 
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- No background run belongs to this project right now. Run records for the planning round
+- `opus/build` is merged; start new work from `main`. The build run was
+  `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.
+- If a bucket demo fails with HTTP 500 "no writable volumes", the development store is
+  full: `scripts/clean-demo-store.sh` (no demo running) empties the demo bucket.

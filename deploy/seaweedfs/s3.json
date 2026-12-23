@@ -1,0 +1,11 @@
+{
+  "identities": [
+    {
+      "name": "flamed",
+      "credentials": [
+        { "accessKey": "flamed", "secretKey": "flamed-dev-secret" }
+      ],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    }
+  ]
+}

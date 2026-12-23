@@ -7,11 +7,9 @@ who added it and when. Update the "last run" note when you use one. Broken scrip
 fixed or deleted. Go tools, when there are any, live in their own module in this folder so
 the product module's dependency rules are unaffected.
 
-Planned by slice 0, not yet present: `gate.sh` (the standard gate) and `check-imports.sh`
-(the package boundary check, including `cmd/flame-init`'s allowed imports). See
-CODING-APPROACH.md section 9. Slice 0's `flame preflight` wraps and then replaces
-`kvm-smoke.sh`; until then that script tests the old v1.17.0 install, not the v1.19.0
-pair the plan builds on.
+`flame preflight` (slice 0, `make preflight`, `scripts/demo-s0.sh`) replaces `kvm-smoke.sh`
+for the v1.19.0 pair; `kvm-smoke.sh` still tests only the old v1.17.0 install. Product demo
+drivers live in `scripts/demo-sN.sh`, not here.
 
 ## Index
 
@@ -28,3 +26,30 @@ pair the plan builds on.
   Last run: 2026-12-23, `--all` on the first commit: OK; also failed as intended on a work
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
+- `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
+  `go test ./...`, property budget, import check, cross-builds, check-agent-work. Takes the
+  host-wide flock `/run/lock/flamethrower-gate.lock` so gates serialize. Since the repair
+  round it also fails on integration tests that skip outside `gate-skip-allowlist.txt`
+  and runs `make test-seeds` and `make test-s3-restart`. Last run: see the repair-round
+  work log. Added by Opus 5.5, build, 2026-12-23.
+- `qemu-arm64-probe.sh [IMAGE_DIR] [SECONDS]` — boots the pinned arm64 kernel and rootfs
+  under `qemu-system-aarch64` with the profile in PLAN.md section 9 (PCI serial console,
+  no network card), holding one VM slot lock, and checks that `flame-init` ran as PID 1 and
+  the guest restarted with QEMU exit 0. It attaches no job drives: it checks the profile,
+  not the guest protocol. Prints `VERDICT: PENDING` if QEMU is absent. Last run: vm-1,
+  2026-12-23, `VERDICT: PASS` in about 3 s (QEMU 8.2.2, image from `opus/build`). Added by
+  Fable 5.2, rulings pass, 2026-12-23.
+- `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
+  `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
+  `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
+  and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Last
+  run: 2026-12-23, OK. Added by Opus 5.5, build, 2026-12-23.
+- `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
+  `make test-int`, one glob and reason per line; anything else that skips fails the gate.
+  Added by Opus 5.5, repair round, 2026-12-23.
+- `../../scripts/clean-demo-store.sh [--prefix RUNID | --status]` (lives in `scripts/`
+  because `demo_cleanup` calls it) — empties the `flamethrower-demo` bucket of the
+  development SeaweedFS through `weed shell` (bucket delete frees its volumes) and
+  vacuums; `--prefix` deletes one run's prefix; refuses a full clean while a demo's
+  recorded PID is alive. Last run: vm-1, 2026-12-23, full clean: volumes 100/100 →
+  35/100, ~4.3 GB deleted. Added by Opus 5.5, repair round, 2026-12-23.
