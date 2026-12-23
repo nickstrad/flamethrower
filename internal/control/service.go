@@ -211,6 +211,7 @@ type BlobUpload struct {
 	Digest  domain.Digest `json:"digest"`
 	Present bool          `json:"present"`
 	Put     *Signed       `json:"put,omitempty"`
+	Get     *Signed       `json:"get,omitempty"` // present blobs: a signed GET (preflight's round trip)
 }
 
 // BlobUploads returns signed PUT URLs for the digests not yet stored. Repeatable.
@@ -222,7 +223,11 @@ func (s *Service) BlobUploads(ctx context.Context, ds []domain.Digest) ([]BlobUp
 	for _, d := range ds {
 		key := domain.BlobKey(d).String()
 		if _, err := s.obj.Head(ctx, key); err == nil {
-			out = append(out, BlobUpload{Digest: d, Present: true})
+			sg, err := s.obj.PresignGet(ctx, key, s.cfg.SignedTTL)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, BlobUpload{Digest: d, Present: true, Get: &sg})
 			continue
 		} else if !errors.Is(err, domain.ErrNotFound) {
 			return nil, err

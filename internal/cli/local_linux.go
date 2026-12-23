@@ -149,13 +149,10 @@ func remoteRows(env *Env, r *preflight.Report) {
 		resp.Body.Close()
 		add("remote: flamed reachable", preflight.Pass, env.URL)
 	}
-	probe := filepath.Join(os.TempDir(), fmt.Sprintf("flame-probe-%d", os.Getpid()))
-	_ = os.WriteFile(probe, []byte("flamethrower signed round trip probe\n"), 0o600)
-	defer os.Remove(probe)
-	if d, _, err := uploadBlob(ctx, env.client(), probe); err != nil {
+	if ev, err := signedRoundTrip(ctx, env.client(), &http.Client{Timeout: 15 * time.Second}); err != nil {
 		add("remote: signed round trip", preflight.Fail, err.Error())
 	} else {
-		add("remote: signed round trip", preflight.Pass, "signed PUT through the advertised S3 endpoint stored "+d.String())
+		add("remote: signed round trip", preflight.Pass, ev)
 	}
 }
 

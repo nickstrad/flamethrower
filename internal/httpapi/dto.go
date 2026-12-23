@@ -167,7 +167,8 @@ type BlobUploadsRequest struct {
 type BlobUploadDTO struct {
 	Digest  string     `json:"digest"`
 	Present bool       `json:"present"`
-	Put     *SignedDTO `json:"put,omitempty"`
+	Put     *SignedDTO `json:"put,omitempty"` // absent blobs: where to upload
+	Get     *SignedDTO `json:"get,omitempty"` // present blobs: a signed GET
 }
 
 // BlobUploadsResponse answers BlobUploadsRequest.

@@ -397,7 +397,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
 | `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
-| `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests; repeatable. |
+| `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
 | `POST /v1/sessions/{session_id}/heartbeats` | `seq` not above the last accepted → no change. |

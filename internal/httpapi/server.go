@@ -394,6 +394,10 @@ func (s *Server) blobUploads(ctx context.Context, r *http.Request) (any, error) 
 			p := signedDTO(*u.Put)
 			d.Put = &p
 		}
+		if u.Get != nil {
+			g := signedDTO(*u.Get)
+			d.Get = &g
+		}
 		out.Uploads = append(out.Uploads, d)
 	}
 	return out, nil
