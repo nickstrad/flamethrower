@@ -137,3 +137,10 @@ in evidence/237/review-initial.md and v1-* files. One repair round adds exact or
 same-job dual finalization crashes, ADMITTING-window submit, full GC deletion categories,
 lock reasons and explicit damage projections. New ordered replay and fresh confirmation
 must pass before closeout.
+
+Fresh submit-window fixture unit prepared on `sol/submit237-window` in
+`/tmp/flamethrower-sol237-submit`: the real binary's first spec PUT is held after
+persistence while SQL says ADMITTING, the tag moves, and normalized/conflicting
+resends race. Only the original API acknowledgement is then lost; one real agent
+executes that same job. Syntax/diff checks pass. Runtime validation belongs to the
+parent in the lane clone; no services or VMs were launched by this unit.

@@ -133,28 +133,51 @@ def gc():
    (E/'s7-gc.json').write_text(json.dumps(record,indent=2));print('s7-gc PASS lock orders; upload drained; exact deletion set; all protected bytes unchanged',flush=True)
 
 def submit_case():
- with Cluster('submit237') as c:
-  j=uuid.uuid4().hex;command='echo original-pin > out/x';body={'image':'sol:x86','command':['sh','-c',command]}
-  tag=json.loads(c.cli('image','get','sol:x86').stdout);original=tag['manifest']
-  with Proxy(int(c.env['FLAME_LISTEN'].split(':')[1])) as cp:
-   cp.drop_path='/v1/jobs/'+j;c.url=cp.url
-   lost=call_once(c,j,body);assert lost[0]=='lost' and cp.drop_done,lost
-   spec=json.loads(store(c,'get',f'jobs/{j}/spec.json').stdout)
-   archs=json.loads(json.dumps(original['archs']));archs['amd64']['boot_args']+=' sol-moved=1'
-   st,_,b=c.api('/v1/images/sol/tags/x86','PUT',{'init_contract':1,'archs':archs,'expect':tag['digest']});assert st==200,(st,b)
-   equiv={**body,'env':{},'inputs':[],'resources':{'vcpus':1,'mem_mib':256,'scratch_mib':128,'output_mib':64,'log_mib':16},'timeout_s':300,'max_attempts':3,'arch':'any'}
-   different={**body,'command':['true']}
-   with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-    f=pool.submit(c.api,'/v1/jobs/'+j,'PUT',equiv);g=pool.submit(c.api,'/v1/jobs/'+j,'PUT',different);eq,conf=f.result(),g.result()
-   assert eq[0]==200 and conf[0]==409,(eq,conf)
-   response=json.loads(eq[2]);assert response['spec']==spec,(response,spec)
-   assert spec['image']==original,(spec['image'],original)
-   assert c.sql('select count(*) from jobs')=='1';keys=json.loads(store(c,'list','jobs/').stdout);assert len(keys)==1,keys
-   c.agent('a');assert(c.success(j,90)/'x').read_bytes()==b'original-pin\n';job=c.job(j)
-   assert job['dispatched']==1 and job['executions']==1 and len(job['attempts'])==1,job
-   audit(c)
-   (E/'s2-submit.json').write_text(json.dumps({'lost_reply':lost,'equivalent_status':eq[0],'conflict_status':conf[0],'original_spec':spec,'final_job':job},indent=2))
-   print('s2-submit PASS lost durable reply; tag moved; explicit defaults recover original pin; one grant/execution; output fixture matches',flush=True)
+ # Hold the first real spec PUT after durability, so resends meet ADMITTING.
+ with Proxy() as object_proxy:
+  with Cluster('submit237',extra={'FLAME_S3_ENDPOINT':object_proxy.url}) as c:
+   j=uuid.uuid4().hex;command='echo original-pin > out/x';body={'image':'sol:x86','command':['sh','-c',command]}
+   key=f'jobs/{j}/spec.json';phases=[]
+   tag=json.loads(c.cli('image','get','sol:x86').stdout);original=tag['manifest']
+   with Proxy(int(c.env['FLAME_LISTEN'].split(':')[1])) as cp:
+    c.url=cp.url;object_proxy.hold_log=key
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+     invoked=time.monotonic();barrier_deadline=invoked+12
+     phases.append({'phase':'first_submit_invoked','at':invoked})
+     first=pool.submit(call_once,c,j,body)
+     try:
+      assert object_proxy.arrived.wait(10),'first spec PUT did not reach durable barrier'
+      stage=c.sql(f"select state from jobs where job_id='{j}'");assert stage=='ADMITTING',stage
+      spec=json.loads(store(c,'get',key).stdout)
+      assert spec['image']==original,(spec['image'],original)
+      phases.append({'phase':'spec_durable_before_confirmation','at':time.monotonic(),'row':stage})
+      archs=json.loads(json.dumps(original['archs']));archs['amd64']['boot_args']+=' sol-moved=1'
+      st,_,b=c.api('/v1/images/sol/tags/x86','PUT',{'init_contract':1,'archs':archs,'expect':tag['digest']});assert st==200,(st,b)
+      phases.append({'phase':'tag_moved_while_first_reply_held','at':time.monotonic()})
+      equiv={**body,'env':{},'inputs':[],'resources':{'vcpus':1,'mem_mib':256,'scratch_mib':128,'output_mib':64,'log_mib':16},'timeout_s':300,'max_attempts':3,'arch':'any'}
+      different={**body,'command':['true']}
+      f=pool.submit(c.api,'/v1/jobs/'+j,'PUT',equiv);g=pool.submit(c.api,'/v1/jobs/'+j,'PUT',different)
+      eq=f.result(timeout=max(.01,barrier_deadline-time.monotonic()))
+      conf=g.result(timeout=max(.01,barrier_deadline-time.monotonic()))
+      assert eq[0]==200 and conf[0]==409,(eq,conf)
+      response=json.loads(eq[2]);assert response['spec']==spec,(response,spec)
+      assert c.sql('select count(*) from jobs')=='1' and c.sql('select count(*) from attempts')=='0'
+      keys=json.loads(store(c,'list','jobs/').stdout);assert len(keys)==1,keys
+      phases.append({'phase':'concurrent_resends_recovered_original_or_conflicted','at':time.monotonic(),'equivalent_status':eq[0],'conflict_status':conf[0]})
+      # No resend is still in flight; only the original API response is dropped.
+      assert time.monotonic()<barrier_deadline,'ADMITTING barrier work exceeded 12 s budget'
+      cp.drop_path='/v1/jobs/'+j
+     finally:
+      object_proxy.release.set()
+     lost=first.result(timeout=15);assert lost[0]=='lost' and cp.drop_done,lost
+    phases.append({'phase':'original_submit_reply_lost','at':time.monotonic()})
+    assert json.loads(store(c,'get',key).stdout)==spec,'original durable spec changed'
+    c.agent('a');assert(c.success(j,90)/'x').read_bytes()==b'original-pin\n';job=c.job(j)
+    assert job['dispatched']==1 and job['executions']==1 and len(job['attempts'])==1,job
+    phases.append({'phase':'same_job_real_agent_completed_once','at':time.monotonic(),'attempt_id':job['attempts'][0]['attempt_id']})
+    audit(c)
+    (E/'s2-submit.json').write_text(json.dumps({'phase_history':phases,'held_row_state':stage,'lost_reply':lost,'equivalent_status':eq[0],'conflict_status':conf[0],'original_spec':spec,'final_job':job},indent=2))
+    print('s2-submit PASS ADMITTING after durable spec; tag moved; explicit-default replay/conflict; original reply lost; same job one real grant/execution and matching output',flush=True)
 
 def backlog():
  # Measure fixture startup before starting the backlog. Every possible dispatch
