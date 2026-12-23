@@ -35,14 +35,16 @@ drivers live in `scripts/demo-sN.sh`, not here.
   and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
   (`MODEL COVERAGE <test>: N/N`) from `TestModelControlPlane`,
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
-  `TestAgentAgainstControlPlane`. Last run: see the strengthening repair-round work log.
+  `TestAgentAgainstControlPlane`. Last run: vm-1, 2026-12-23, Fable's review of
+  `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
   Added by Opus 5.5, build, 2026-12-23.
 - `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
   one after another from an emptied demo bucket, one log per
   target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
   line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
-  it boots VMs, so not beside a gate or another demo. Last run: see the strengthening
-  repair-round report. Added by Opus 5.5, strengthening repair round, 2026-12-23.
+  it boots VMs, so not beside a gate or another demo. Last run: vm-1, 2026-12-23, Fable's
+  review of `opus/arm-removal` at d000ed7, with `probe-s8` named as an extra target: ten
+  of ten `VERDICT: PASS`, about 20 minutes. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry

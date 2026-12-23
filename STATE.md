@@ -5,13 +5,12 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, ARM removal built, awaiting review).** Slices 0–8, Fable's
-strengthening plan (steps 2–6) and the follow-up batch are on `main`: `opus/build`,
-`opus/strengthen` and `opus/followups` were merged after passing reviews
-(`git log --merges -3 main`). Branch `opus/arm-removal` makes the platform x86_64 only
-(PLAN.md D26) and waits for Fable's review; on it the full gate passes and every demo,
-slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned and not built. The
-repository has no CI; the gate run is the verification.
+**Status (2026-12-23, ARM removal merged).** Slices 0–8, Fable's strengthening plan
+(steps 2–6), the follow-up batch and the ARM removal are on `main`: `opus/build`,
+`opus/strengthen`, `opus/followups` and `opus/arm-removal` were merged after passing
+reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
+gate passes and every demo, slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned
+and not built. The repository has no CI; the gate run is the verification.
 
 ## Done
 
@@ -21,7 +20,7 @@ repository has no CI; the gate run is the verification.
 - Slice 2 (6723a49, 13ea891, d04abe7): `flamed`, `flame-agent`, `flame debug audit`,
   `demo-s2`; I4/I11/I12 concurrent families; blob-cache properties.
 - Slices 3–4 (10b17fb and the CLI-resend commit): crash points, `demo-s3`, `demo-s4`.
-- Slice 5 (d24dec8; rewritten for x86_64 only by `opus/arm-removal`): env config, systemd
+- Slice 5 (d24dec8; rewritten for x86_64 only by the ARM removal, 508288a): env config, systemd
   unit, arch-aware claim, `demo-s5`.
 - Slice 6 (9dd9dbc, 444dbb4): live logs, `flame job logs -f`, `/v1/status`, `flame top`,
   `/metrics`, `demo-s6`.
@@ -65,12 +64,18 @@ repository has no CI; the gate run is the verification.
   `followups-repair-report.md` and `followups-confirm-report.md` under
   `/root/runs/flamethrower-2026-12-22/`; work log
   `agent_work/worklog/2026-12-23-followups-confirm-fable.md`.
+- ARM removal on Nick's ruling of 2026-12-23 (PLAN.md D26), branch `opus/arm-removal`
+  (9ec2184 … d000ed7), built by Opus 5.5, merged: arm64 builds, guest image and pins, the
+  emulated and native demo legs, the emulator probe and the ARM-only arch branching are
+  gone; non-x86 hosts are refused by explicit guards. Fable's review passed at d000ed7:
+  gate `PASS` on its first run (31/31, 15/15, 15/15), `demo-s0` … `demo-s8` and
+  `probe-s8` all `PASS` from an emptied store. Reports: `arm-removal-report.md` and
+  `arm-removal-review-report.md` under `/root/runs/flamethrower-2026-12-22/`; work log
+  `agent_work/worklog/2026-12-23-arm-removal-review-fable.md`.
 
 ## In progress
 
-- ARM removal (Nick's ruling, 2026-12-23), branch `opus/arm-removal`, built by Opus 5.5:
-  waiting for Fable's review; it merges on PASS. Report:
-  `/root/runs/flamethrower-2026-12-22/arm-removal-report.md`.
+- Nothing. The next unit starts from `main`.
 
 ## Next, in order
 
@@ -114,6 +119,10 @@ repository has no CI; the gate run is the verification.
   never, and Apple Silicon cannot run these KVM guests. The arm64 builds, guest image and
   pins, the emulated and native demo legs and the hardware runbook are gone; git history
   keeps them.
+- Nick, optional, from the ARM removal's review (nothing waits on either): the
+  darwin/arm64 build of the `flame` client went with the rest, and restoring a Mac client
+  would be a plan change under D26; the emulator package D25 installed on vm-1
+  (`qemu-system-arm`, 79 MB) is still installed and nothing uses it.
 - lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
   Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
   its README has factual errors. Neither affects the binaries Flamethrower uses at
@@ -122,7 +131,7 @@ repository has no CI; the gate run is the verification.
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
-- `opus/build`, `opus/strengthen` and `opus/followups` are merged; start new work from `main`. The build run was
+- `opus/build`, `opus/strengthen`, `opus/followups` and `opus/arm-removal` are merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.
