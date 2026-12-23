@@ -16,8 +16,11 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
 | `FLAME_JOIN_TOKEN`, `FLAME_API_TOKEN` (secrets) | agents' and CLI's bearer tokens; empty = unauthenticated (dev only, logged) |
 | `FLAME_LISTEN` (127.0.0.1:7700), `FLAME_METRICS_LISTEN` (127.0.0.1:27790; empty disables) | API and `/metrics` |
 | `FLAME_LEASE`, `FLAME_SESSION_TTL`, `FLAME_HEARTBEAT`, `FLAME_ADMIT_TIMEOUT`, `FLAME_SIGNED_TTL`, `FLAME_EVENTS_RETENTION` | timing (harnesses shorten admit and signed-URL lifetimes) |
+| `FLAME_MAX_SUBMITS` (16), `FLAME_SUBMIT_RATE` (50/s), `FLAME_SUBMIT_BURST` (100), `FLAME_MAX_CLIENT` (64) | admission (slice 8): concurrent submits, submit token bucket, concurrent client requests of any kind; 0 disables a bound. Over a bound: immediate 429 `overload`/`overloaded`, `retryable: true`, `Retry-After`, before the handler runs (no row, no spec). Agent routes are never limited |
 | `FLAME_CRASH_AT` | comma-separated crash points (`internal/crashpoint`, exit status 86) |
 
+- Connection timeouts (`httpapi.DefaultTimeouts`): headers within 10 s, whole request
+  within 30 s, keep-alive 120 s; no write timeout (long-poll claims, log follows).
 - `serve` holds a Postgres advisory lock (key derived from the schema) **shared**;
   `gc --delete` holds it **exclusively**, then waits the signed-URL lifetime before marking.
   Each refuses to start while the other holds it.
@@ -53,6 +56,7 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 
 ## CLI behaviour worth knowing
 - `flame job submit` prints `job_id` to stderr before sending and resends the same request
-  on infrastructure errors for up to two minutes (idempotent by job ID, I11).
+  on infrastructure errors and on 429 overload, up to 30 times with growing pauses
+  (idempotent by job ID, I11).
 - `flame debug audit [--expect FILE] [--blobs]` and `flame debug bucket-ls` read Postgres
   and the bucket directly with flamed's environment: the harness oracle.

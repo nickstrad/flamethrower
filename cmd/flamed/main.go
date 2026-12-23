@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -71,6 +72,41 @@ func envDur(k string, def time.Duration) (time.Duration, error) {
 		return 0, fmt.Errorf("%s: %w", k, err)
 	}
 	return d, nil
+}
+
+func envNum(k string, def float64) (float64, error) {
+	v := os.Getenv(k)
+	if v == "" {
+		return def, nil
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 {
+		return 0, fmt.Errorf("%s: want a number >= 0, got %q", k, v)
+	}
+	return f, nil
+}
+
+// admitConfig reads the API admission bounds (slice 8). Zero disables a bound.
+func admitConfig() (httpapi.AdmitConfig, error) {
+	var a httpapi.AdmitConfig
+	vals := []struct {
+		k   string
+		def float64
+		dst func(float64)
+	}{
+		{"FLAME_MAX_SUBMITS", 16, func(f float64) { a.MaxSubmits = int(f) }},
+		{"FLAME_MAX_CLIENT", 64, func(f float64) { a.MaxClient = int(f) }},
+		{"FLAME_SUBMIT_RATE", 50, func(f float64) { a.SubmitRate = f }},
+		{"FLAME_SUBMIT_BURST", 100, func(f float64) { a.SubmitBurst = int(f) }},
+	}
+	for _, v := range vals {
+		f, err := envNum(v.k, v.def)
+		if err != nil {
+			return a, err
+		}
+		v.dst(f)
+	}
+	return a, nil
 }
 
 func mustSecret(name string, required bool) (string, error) {
@@ -199,8 +235,14 @@ func run(args []string) error {
 	if err := svc.Start(ctx); err != nil {
 		return fmt.Errorf("start: %w", err)
 	}
-	srv := &http.Server{Handler: httpapi.NewServer(svc, httpapi.ServerConfig{JoinToken: join, APIToken: api}, log),
-		ReadHeaderTimeout: 10 * time.Second}
+	admit, err := admitConfig()
+	if err != nil {
+		return err
+	}
+	srv := httpapi.NewHTTPServer(httpapi.NewServer(svc, httpapi.ServerConfig{JoinToken: join, APIToken: api, Admit: admit}, log),
+		httpapi.DefaultTimeouts)
+	log.Info("admission", "max_submits", admit.MaxSubmits, "max_client", admit.MaxClient,
+		"submit_rate", admit.SubmitRate, "submit_burst", admit.SubmitBurst)
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		return err

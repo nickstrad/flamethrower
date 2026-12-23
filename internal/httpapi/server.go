@@ -23,6 +23,8 @@ type ServerConfig struct {
 	APIToken       string        // the CLI presents it; "" disables the check (tests)
 	RequestTimeout time.Duration // per-request deadline
 	MaxBody        int64
+	Admit          AdmitConfig
+	Now            func() time.Time // admission clock; nil means time.Now
 }
 
 // Server serves /v1/.
@@ -31,6 +33,8 @@ type Server struct {
 	cfg ServerConfig
 	log *slog.Logger
 	mux *http.ServeMux
+
+	clientAdm, submitAdm *Admission // nil: unbounded
 }
 
 // NewServer builds the handler.
@@ -41,23 +45,32 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	if cfg.MaxBody == 0 {
 		cfg.MaxBody = 1 << 20
 	}
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
 	s := &Server{svc: svc, cfg: cfg, log: log, mux: http.NewServeMux()}
+	if a := cfg.Admit; a.MaxSubmits > 0 || a.SubmitRate > 0 {
+		s.submitAdm = NewAdmission(a.MaxSubmits, a.SubmitRate, a.SubmitBurst, cfg.Now)
+	}
+	if cfg.Admit.MaxClient > 0 {
+		s.clientAdm = NewAdmission(cfg.Admit.MaxClient, 0, 0, cfg.Now)
+	}
 	api, agent := s.cfg.APIToken, s.cfg.JoinToken
-	s.handle("PUT /v1/jobs/{job_id}", api, s.submit)
-	s.handle("POST /v1/jobs/{job_id}/cancel", api, s.cancel)
-	s.handle("GET /v1/jobs", api, s.listJobs)
-	s.handle("GET /v1/jobs/{job_id}", api, s.getJob)
-	s.handle("GET /v1/jobs/{job_id}/events", api, s.events)
-	s.handle("GET /v1/jobs/{job_id}/result", api, s.result)
-	s.handle("GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs", api, s.logSegments)
-	s.handle("GET /v1/nodes", api, s.nodes)
-	s.handle("GET /v1/gc", api, s.gcReport)
-	s.handle("GET /v1/status", api, s.status)
-	s.handle("POST /v1/nodes/{node_id}/drain", api, s.drain)
-	s.handle("POST /v1/nodes/{node_id}/evict", api, s.evict)
-	s.handle("POST /v1/blobs/uploads", api, s.blobUploads)
-	s.handle("PUT /v1/images/{name}/tags/{tag}", api, s.putTag)
-	s.handle("GET /v1/images/{name}/tags/{tag}", api, s.getTag)
+	s.handle("PUT /v1/jobs/{job_id}", api, s.submit, s.clientAdm, s.submitAdm)
+	s.handle("POST /v1/jobs/{job_id}/cancel", api, s.cancel, s.clientAdm)
+	s.handle("GET /v1/jobs", api, s.listJobs, s.clientAdm)
+	s.handle("GET /v1/jobs/{job_id}", api, s.getJob, s.clientAdm)
+	s.handle("GET /v1/jobs/{job_id}/events", api, s.events, s.clientAdm)
+	s.handle("GET /v1/jobs/{job_id}/result", api, s.result, s.clientAdm)
+	s.handle("GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs", api, s.logSegments, s.clientAdm)
+	s.handle("GET /v1/nodes", api, s.nodes, s.clientAdm)
+	s.handle("GET /v1/gc", api, s.gcReport, s.clientAdm)
+	s.handle("GET /v1/status", api, s.status, s.clientAdm)
+	s.handle("POST /v1/nodes/{node_id}/drain", api, s.drain, s.clientAdm)
+	s.handle("POST /v1/nodes/{node_id}/evict", api, s.evict, s.clientAdm)
+	s.handle("POST /v1/blobs/uploads", api, s.blobUploads, s.clientAdm)
+	s.handle("PUT /v1/images/{name}/tags/{tag}", api, s.putTag, s.clientAdm)
+	s.handle("GET /v1/images/{name}/tags/{tag}", api, s.getTag, s.clientAdm)
 	s.handle("PUT /v1/nodes/{node_id}/sessions/{session_id}", agent, s.register)
 	s.handle("POST /v1/sessions/{session_id}/heartbeats", agent, s.heartbeat)
 	s.handle("PUT /v1/sessions/{session_id}/claims/{claim_id}", agent, s.claim)
@@ -75,15 +88,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 type handlerFunc func(ctx context.Context, r *http.Request) (any, error)
 
-func (s *Server) handle(pattern, token string, h handlerFunc) {
-	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-		if token != "" {
-			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-			if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-				writeJSON(w, http.StatusUnauthorized, ErrorBody{ErrorDTO{Kind: "validation", Code: "unauthorized", Message: "missing or wrong token"}})
-				return
-			}
-		}
+func (s *Server) handle(pattern, token string, h handlerFunc, adms ...*Admission) {
+	inner := func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBody)
 		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.RequestTimeout)
 		defer cancel()
@@ -93,6 +99,17 @@ func (s *Server) handle(pattern, token string, h handlerFunc) {
 			return
 		}
 		writeJSON(w, http.StatusOK, out)
+	}
+	limited := limit(inner, adms...)
+	s.mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+		if token != "" {
+			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+			if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
+				writeJSON(w, http.StatusUnauthorized, ErrorBody{ErrorDTO{Kind: "validation", Code: "unauthorized", Message: "missing or wrong token"}})
+				return
+			}
+		}
+		limited(w, r)
 	})
 }
 

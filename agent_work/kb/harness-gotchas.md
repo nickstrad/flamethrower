@@ -21,3 +21,15 @@ Added by Opus 5.5, build, 2026-12-23. Evidence: the runs named below.
   sits in LEASED long enough to catch it there (demo-s4's kill "during launch").
 - A late Complete from an old epoch is hard to time (the agent needs flamed for signed
   upload URLs, and is fenced on return), so demo-s7 replays one with curl.
+
+## demo-s8 (2026-12-23)
+
+- `flame-agent` on SIGTERM drains: it waits for in-flight attempts, including one stuck in
+  staging (up to the 120 s stage budget). A harness `stop_proc` can therefore sit for
+  ~90 s. If you must interrupt a demo script, SIGTERM to the script runs its EXIT trap but
+  that trap waits on the drain; kill the recorded agent PID afterwards if needed.
+- The blob cache must hold kernel + rootfs + init (~61 MiB for x86_64): `--cache-mib 64`
+  fails every stage with `cache full` and the attempt ends `stage_timeout` after 120 s.
+- Submit validation: `scratch_mib >= inputs + output_mib` and `scratch_mib + 64 <= mem_mib`.
+  A small-memory job needs `--output-mib` lowered too (default 64).
+- A fork bomb in the 256 MiB guest ends `guest_crashed` (kernel OOM panic), not a timeout.
