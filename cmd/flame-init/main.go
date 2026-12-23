@@ -130,12 +130,12 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("input drive size: %w", err)
 	}
-	_, payload, err := guestio.ReadDrive(in, size, attempt, lim)
+	inRec, payload, err := guestio.ReadDrive(in, size, attempt, lim)
 	if err != nil {
 		return fmt.Errorf("input drive: %w", err)
 	}
 	_ = in.Close()
-	if err := guestio.ExtractTar(payload, work, lim); err != nil {
+	if err := guestio.ExtractTar(payload, inRec.EntryCount, work, lim); err != nil {
 		return fmt.Errorf("unpack input: %w", err)
 	}
 	jb, err := os.ReadFile(work + "/.flame/job.json")

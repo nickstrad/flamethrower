@@ -60,7 +60,7 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 		return res, err
 	}
 	lim := guestio.DefaultLimits()
-	_, payload, err := guestio.ReadDrive(inF, st.Size(), spec.AttemptID, lim)
+	inRec, payload, err := guestio.ReadDrive(inF, st.Size(), spec.AttemptID, lim)
 	inF.Close()
 	if err != nil {
 		return res, fmt.Errorf("vmmtest: input drive: %w", err)
@@ -70,7 +70,7 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 		return res, err
 	}
 	defer os.RemoveAll(tmp)
-	if err := guestio.ExtractTar(payload, tmp, lim); err != nil {
+	if err := guestio.ExtractTar(payload, inRec.EntryCount, tmp, lim); err != nil {
 		return res, fmt.Errorf("vmmtest: unpack: %w", err)
 	}
 	var job GuestJob
