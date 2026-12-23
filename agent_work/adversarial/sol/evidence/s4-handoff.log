@@ -1,0 +1,8 @@
+=== RUN   TestSolHandoff
+    adv_sol_test.go:29: heartbeat fenced/superseded
+    adv_sol_test.go:29: claim replay fenced/superseded
+    adv_sol_test.go:29: release fenced/superseded
+    adv_sol_test.go:36: old=01a2a19aa34a76beaed3ce56f046621b current=01a2a19aa3cb765b9affb5087f4d4a57 grants=[{AttemptID:01a2a19aa34a76beaed3ce56f046621b JobID:01a2a19aa2b67aaabca5bb2a05aecf80 Ordinal:1 NodeID:58ed479d5f204bfbad8c0e04251b4c15 SessionID:1eb82cdd6e77454fb0a23c3f2386ff84 ClaimID:cbcb9f7f529348069018dde533855aaf State:LOST VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:false Settled:true ExitCode:<nil> Reason:superseded} {AttemptID:01a2a19aa3cb765b9affb5087f4d4a57 JobID:01a2a19aa2b67aaabca5bb2a05aecf80 Ordinal:2 NodeID:58ed479d5f204bfbad8c0e04251b4c15 SessionID:ba880b8b7b7944c887ec8ada5ff80eed ClaimID:515c77610250494c90ed30367f3a1b91 State:RUNNING VCPUs:1 MemMiB:256 DiskMiB:208 GrantedAt:2026-12-23 12:00:00 +0000 UTC LeaseExpiresAt:2026-12-23 12:00:10 +0000 UTC DeadlineAt:2026-12-23 12:09:00 +0000 UTC StopRequested:false CommandStarted:true Settled:false ExitCode:<nil> Reason:}] live totals={VCPUs:1 MemMiB:256 DiskMiB:208}
+--- PASS: TestSolHandoff (1.26s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/control	1.291s

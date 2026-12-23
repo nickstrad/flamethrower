@@ -1,0 +1,96 @@
+// Story: paired key identities and classification precedence survive boundary inputs.
+// What these tests prove: I9 key boundaries and PLAN 4.1 classification ordering.
+// How they probe: near-identical IDs, each key kind, malformed paths and all event rows.
+// What they do not prove: object-store ordering or launcher process lifetime.
+package domain_test
+
+import (
+	"errors"
+	d "github.com/nickstrad/flamethrower/internal/domain"
+	"strings"
+	"testing"
+)
+
+func TestSolKeys(t *testing.T) {
+	var keys []d.Key
+	for _, end := range []string{"0", "1"} {
+		id := strings.Repeat("a", 31) + end
+		j, _ := d.ParseJobID(id)
+		a, _ := d.ParseAttemptID(id)
+		e, _ := d.ParseEpochID(id)
+		dig, _ := d.ParseDigest("sha256:" + strings.Repeat("a", 63) + end)
+		im, _ := d.NewImageRef("image"+end, "v1")
+		keys = append(keys, d.BlobKey(dig), d.ImageTagKey(im), d.SpecKey(j), d.ResultKey(j), d.OutcomeKey(j, a), d.OutputKey(j, a), d.EpochKey(e))
+		for _, seq := range []int{1, d.MaxLogSeq} {
+			k, err := d.LogSegmentKey(j, a, seq)
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys = append(keys, k)
+		}
+		for _, seq := range []int{-1, 0, d.MaxLogSeq + 1} {
+			if _, err := d.LogSegmentKey(j, a, seq); !errors.Is(err, d.ErrInvalidKey) {
+				t.Fatalf("seq %d: %v", seq, err)
+			}
+		}
+	}
+	for _, k := range keys {
+		text := k.String()
+		got, err := d.ParseKey(text)
+		if err != nil || got != k || got.String() != text {
+			t.Fatalf("roundtrip %s: %+v %v", text, got, err)
+		}
+		parts := strings.Split(text, "/")
+		for i := range parts {
+			bad := strings.Join(append(append([]string{}, parts[:i]...), parts[i+1:]...), "/")
+			if _, err := d.ParseKey(bad); !errors.Is(err, d.ErrInvalidKey) {
+				t.Fatalf("missing component accepted %s: %v", bad, err)
+			}
+		}
+		if _, err := d.ParseKey(text + "/extra"); !errors.Is(err, d.ErrInvalidKey) {
+			t.Fatalf("appended component accepted %s", text)
+		}
+		for _, q := range keys {
+			if k != q && strings.HasPrefix(q.String(), text) {
+				t.Fatalf("prefix collision %s %s", text, q)
+			}
+		}
+	}
+	j, a := d.NewJobID(), d.NewAttemptID()
+	for _, seq := range []string{"000000", "1000000", "-00001"} {
+		if _, err := d.ParseKey(d.AttemptPrefix(j, a) + "log/" + seq + ".log"); !errors.Is(err, d.ErrInvalidKey) {
+			t.Fatalf("bad segment %s: %v", seq, err)
+		}
+	}
+	t.Logf("%d exact round trips; all component removals, appends and segment bounds rejected", len(keys))
+}
+func TestSolClassify(t *testing.T) {
+	rows := []struct {
+		ev      d.HostEvent
+		reason  string
+		state   d.AttemptState
+		stopped bool
+	}{
+		{d.HostKilledStop, d.ReasonStopped, "", true}, {d.HostKilledSelfFence, d.ReasonSelfFenced, "", true}, {d.HostKilledDeadline, d.ReasonRunTimeout, d.AttemptTimedOut, false}, {d.HostStageTimeout, d.ReasonStageTimeout, d.AttemptFailed, false}, {d.HostCollectTimeout, d.ReasonCollectTimeout, d.AttemptFailed, false}, {d.HostBlobCorrupt, d.ReasonBlobCorrupt, d.AttemptFailed, false}}
+	for _, r := range rows {
+		for _, drive := range []d.DriveStatus{d.DriveNotCommitted, d.DriveInvalid, d.DriveOverflow, d.DriveValid} {
+			for _, exit := range []int{0, 17} {
+				got := d.Classify(r.ev, drive, exit)
+				if got.Reason != r.reason || got.State != r.state || got.Stopped != r.stopped {
+					t.Fatalf("event %d drive %d exit %d: %+v", r.ev, drive, exit, got)
+				}
+			}
+		}
+	}
+	for _, r := range []struct {
+		drive  d.DriveStatus
+		exit   int
+		reason string
+		state  d.AttemptState
+	}{{d.DriveNotCommitted, 0, d.ReasonGuestCrashed, d.AttemptFailed}, {d.DriveInvalid, 0, d.ReasonOutputInvalid, d.AttemptFailed}, {d.DriveOverflow, 17, d.ReasonOutputTooLarge, d.AttemptFailed}, {d.DriveValid, 17, d.ReasonExitNonzero, d.AttemptFailed}, {d.DriveValid, 0, d.ReasonOK, d.AttemptSucceeded}} {
+		got := d.Classify(d.HostVMExited, r.drive, r.exit)
+		if got.Reason != r.reason || got.State != r.state {
+			t.Fatalf("%+v -> %+v", r, got)
+		}
+	}
+}

@@ -1,0 +1,5 @@
+=== RUN   TestSolKeys
+    adv_sol_test.go:24: 18 exact round trips; all component removals, appends and segment bounds rejected
+--- PASS: TestSolKeys (0.01s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.078s

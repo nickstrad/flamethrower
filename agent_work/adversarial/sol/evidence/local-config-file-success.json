@@ -1,0 +1,12 @@
+{
+  "attempt_id": "01a2a199422e78d184da437d2988a3a6",
+  "elapsed": "1.131196936s",
+  "exit_code": 0,
+  "log_bytes": 42,
+  "log_dropped": 0,
+  "log_truncated": false,
+  "output_len": 2048,
+  "output_sha256": "sha256:8d90483fd3f2fbadecf43ad8715948b1f95bc23379126c79199e40fdb2c77eca",
+  "reason": "ok",
+  "state": "SUCCEEDED"
+}

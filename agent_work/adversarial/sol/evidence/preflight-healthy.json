@@ -1,0 +1,123 @@
+{
+  "host": "ubuntu-PostgreSQL-practice",
+  "arch": "amd64",
+  "rows": [
+    {
+      "name": "host",
+      "status": "INFO",
+      "evidence": "x86_64, kernel 6.8.0-139-generic, page size 4096, uid 0"
+    },
+    {
+      "name": "page size",
+      "status": "PASS",
+      "evidence": "4096"
+    },
+    {
+      "name": "kvm",
+      "status": "PASS",
+      "evidence": "/dev/kvm read-write, KVM_GET_API_VERSION = 12"
+    },
+    {
+      "name": "firecracker binary",
+      "status": "PASS",
+      "evidence": "/opt/lab-firecracker/bin/firecracker sha256:2f356bb4eeb6b2a2d7985825f68d88025a15d61b3018143c641c692de9da7c7a matches the pin"
+    },
+    {
+      "name": "firecracker version",
+      "status": "INFO",
+      "evidence": "Firecracker v1.19.0"
+    },
+    {
+      "name": "jailer binary",
+      "status": "PASS",
+      "evidence": "/opt/lab-firecracker/bin/jailer sha256:774afbfb220a3eceadaf33175076ae7cfcfb00ddef9d862091b0f56ab1eb51d6 matches the pin"
+    },
+    {
+      "name": "guest kernel",
+      "status": "PASS",
+      "evidence": "images/out/x86_64/vmlinux sha256:e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2 matches the pin"
+    },
+    {
+      "name": "guest rootfs",
+      "status": "PASS",
+      "evidence": "images/out/x86_64/rootfs.ext4 sha256:1c9bf933eb58588d8d601b63d09e34c273092982ee17a3df241391e3fdc66039 matches the pin"
+    },
+    {
+      "name": "cgroup v2",
+      "status": "PASS",
+      "evidence": "/sys/fs/cgroup/flamethrower/preflight-443648 writable; child cgroups have cgroup.kill"
+    },
+    {
+      "name": "vm slot locks",
+      "status": "PASS",
+      "evidence": "took slot 0 of 4 under /run/lock/flamethrower-vm-slots"
+    },
+    {
+      "name": "sdk: two extra drives, verified output, clean power-off (exit 0), console capture",
+      "status": "PASS",
+      "evidence": "SUCCEEDED/ok in 1.06s, cgroup empty afterwards"
+    },
+    {
+      "name": "sdk: read-only rootfs, no network device",
+      "status": "PASS",
+      "evidence": "SUCCEEDED/ok in 1.03s, cgroup empty afterwards"
+    },
+    {
+      "name": "sdk: kill on cancel (through the cgroup)",
+      "status": "PASS",
+      "evidence": "/stopped in 2.03s, cgroup empty afterwards"
+    },
+    {
+      "name": "sdk: kill on timeout",
+      "status": "PASS",
+      "evidence": "TIMED_OUT/run_timeout in 3.12s, cgroup empty afterwards"
+    },
+    {
+      "name": "sdk: launch inside a per-attempt cgroup",
+      "status": "PASS",
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-443648/attempt-\u003cid\u003e (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+    },
+    {
+      "name": "config-file: two extra drives, verified output, clean power-off (exit 0), console capture",
+      "status": "PASS",
+      "evidence": "SUCCEEDED/ok in 1.18s, cgroup empty afterwards"
+    },
+    {
+      "name": "config-file: read-only rootfs, no network device",
+      "status": "PASS",
+      "evidence": "SUCCEEDED/ok in 1.16s, cgroup empty afterwards"
+    },
+    {
+      "name": "config-file: kill on cancel (through the cgroup)",
+      "status": "PASS",
+      "evidence": "/stopped in 2.04s, cgroup empty afterwards"
+    },
+    {
+      "name": "config-file: kill on timeout",
+      "status": "PASS",
+      "evidence": "TIMED_OUT/run_timeout in 3.05s, cgroup empty afterwards"
+    },
+    {
+      "name": "config-file: launch inside a per-attempt cgroup",
+      "status": "PASS",
+      "evidence": "every VMM above was born in /sys/fs/cgroup/flamethrower/preflight-443648/attempt-\u003cid\u003e (clone3) as uid 0; a dedicated service user is set up with the systemd packaging (slice 5)"
+    },
+    {
+      "name": "postgres",
+      "status": "PASS",
+      "evidence": "connected and pinged"
+    },
+    {
+      "name": "object store: create-if-absent",
+      "status": "PASS",
+      "evidence": "first write 200, second 412, stored bytes are the first"
+    },
+    {
+      "name": "object store: signed conditional PUT",
+      "status": "PASS",
+      "evidence": "first signed PUT 200, second 412"
+    }
+  ],
+  "verdict": "PASS",
+  "elapsed": "15.228s"
+}

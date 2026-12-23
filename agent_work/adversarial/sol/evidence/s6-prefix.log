@@ -1,0 +1,48 @@
+=== RUN   TestSolLogPrefix
+=== RUN   TestSolLogPrefix/attempt0/length0
+=== RUN   TestSolLogPrefix/attempt0/length1
+=== RUN   TestSolLogPrefix/attempt0/length30
+=== RUN   TestSolLogPrefix/attempt0/length31
+=== RUN   TestSolLogPrefix/attempt0/length32
+=== RUN   TestSolLogPrefix/attempt0/length63
+=== RUN   TestSolLogPrefix/attempt0/length64
+=== RUN   TestSolLogPrefix/attempt0/length65
+=== RUN   TestSolLogPrefix/attempt0/length94
+=== RUN   TestSolLogPrefix/attempt0/length95
+=== RUN   TestSolLogPrefix/attempt0/length96
+=== RUN   TestSolLogPrefix/attempt1/length0
+=== RUN   TestSolLogPrefix/attempt1/length1
+=== RUN   TestSolLogPrefix/attempt1/length30
+=== RUN   TestSolLogPrefix/attempt1/length31
+=== RUN   TestSolLogPrefix/attempt1/length32
+=== RUN   TestSolLogPrefix/attempt1/length63
+=== RUN   TestSolLogPrefix/attempt1/length64
+=== RUN   TestSolLogPrefix/attempt1/length65
+=== RUN   TestSolLogPrefix/attempt1/length94
+=== RUN   TestSolLogPrefix/attempt1/length95
+=== RUN   TestSolLogPrefix/attempt1/length96
+--- PASS: TestSolLogPrefix (0.03s)
+    --- PASS: TestSolLogPrefix/attempt0/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length63 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length64 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length65 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length95 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt0/length96 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length0 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length1 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length30 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length31 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length32 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length63 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length64 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length65 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length94 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length95 (0.00s)
+    --- PASS: TestSolLogPrefix/attempt1/length96 (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agent	0.034s

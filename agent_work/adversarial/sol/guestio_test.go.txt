@@ -1,0 +1,97 @@
+// Story: committed output only verifies at a complete logical drive boundary.
+// What these tests prove: PLAN 4.1 commit, attempt and payload checks on real files.
+// How they probe: two-file and empty trees, truncation around record/entry/payload ends.
+// What they do not prove: power-loss atomicity or cryptographic hardness.
+package guestio_test
+
+import (
+	"archive/tar"
+	"bytes"
+	"crypto/sha256"
+	"errors"
+	g "github.com/nickstrad/flamethrower/internal/guestio"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestSolDrive(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(map[bool]string{false: "two-files", true: "empty"}[empty], func(t *testing.T) {
+			dir := t.TempDir()
+			tree := filepath.Join(dir, "tree")
+			os.Mkdir(tree, 0700)
+			files := []struct {
+				name string
+				b    []byte
+			}{{"a", bytes.Repeat([]byte{0x73}, 512)}, {"b", []byte("fixture-b\x00\xff")}}
+			var want bytes.Buffer
+			tw := tar.NewWriter(&want)
+			if !empty {
+				for _, f := range files {
+					if err := os.WriteFile(filepath.Join(tree, f.name), f.b, 0600); err != nil {
+						t.Fatal(err)
+					}
+					if err := tw.WriteHeader(&tar.Header{Name: f.name, Mode: 0600, Size: int64(len(f.b)), Typeflag: tar.TypeReg, Format: tar.FormatUSTAR}); err != nil {
+						t.Fatal(err)
+					}
+					tw.Write(f.b)
+				}
+			}
+			tw.Close()
+			f, err := os.Create(filepath.Join(dir, "drive"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			const size = 32768
+			f.Truncate(size)
+			id := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0"
+			lim := g.DefaultLimits()
+			rec, err := g.WriteDrive(f, id, 0, tree, size, lim)
+			if err != nil {
+				t.Fatal(err)
+			}
+			all, err := os.ReadFile(f.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Compare actual tar bytes against an independently authored archive, not WriteDrive's digest.
+			_, payload, err := g.ReadDrive(bytes.NewReader(all), size, id, lim)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sha256.Sum256(payload) != sha256.Sum256(want.Bytes()) {
+				t.Fatalf("independent payload digest mismatch actual=%x expected=%x", sha256.Sum256(payload), sha256.Sum256(want.Bytes()))
+			}
+			end := g.BlockSize + int(rec.PayloadLen)
+			for _, cut := range []int{g.BlockSize - 1, g.BlockSize, g.BlockSize + 1, g.BlockSize + 512 - 1, g.BlockSize + 512, g.BlockSize + 512 + 1, end - 1, end, end + 1} {
+				_, _, err := g.ReadDrive(bytes.NewReader(all[:cut]), int64(cut), id, lim)
+				if cut < end && err == nil {
+					t.Fatalf("short %d/%d accepted", cut, end)
+				}
+				if cut >= end && err != nil {
+					t.Fatalf("logical complete %d: %v", cut, err)
+				}
+				if cut < g.BlockSize && !errors.Is(err, g.ErrBadRecord) {
+					t.Fatalf("short record: %v", err)
+				}
+				if cut >= g.BlockSize && cut < end && !errors.Is(err, g.ErrTooLarge) {
+					t.Fatalf("short payload: %v", err)
+				}
+				t.Logf("cut=%d logical_end=%d err=%v", cut, end, err)
+			}
+			if _, _, err := g.ReadDrive(bytes.NewReader(all), size, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1", lim); !errors.Is(err, g.ErrWrongAttempt) {
+				t.Fatalf("wrong attempt %v", err)
+			}
+			if _, _, err := g.ReadDrive(bytes.NewReader(make([]byte, size)), size, id, lim); !errors.Is(err, g.ErrNotCommitted) {
+				t.Fatalf("zero drive %v", err)
+			}
+			bad := append([]byte{}, all...)
+			bad[g.BlockSize] ^= 1
+			if _, _, err := g.ReadDrive(bytes.NewReader(bad), size, id, lim); !errors.Is(err, g.ErrPayloadDigest) {
+				t.Fatalf("damaged payload %v", err)
+			}
+		})
+	}
+}

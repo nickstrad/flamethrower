@@ -1,0 +1,228 @@
+// Story: delayed old-session replies cannot corrupt replacement grants or terminal truth.
+// What these tests prove: PLAN 2.4 session fencing and D11/D19 late success/cancel ordering.
+// How they probe: real PG and SeaweedFS, presign/result I/O barriers, distinct output bytes.
+// What they do not prove: CLI rendering, node process cleanup or network liveness.
+package control_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"github.com/nickstrad/flamethrower/internal/control"
+	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/objstore"
+	"github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest"
+	"reflect"
+	"slices"
+	"sync"
+	"testing"
+	"time"
+)
+
+func solEnv(t *testing.T) *env {
+	t.Helper()
+	b, ok := s3Backend(t)
+	if !ok {
+		t.Fatal("SeaweedFS required")
+	}
+	return newEnv(t, pgstoretest.URL(t), b)
+}
+func TestSolHandoff(t *testing.T) {
+	e := solEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	job := domain.NewJobID()
+	if _, err := e.svc.Submit(ctx, job, request(0, 3)); err != nil {
+		t.Fatal(err)
+	}
+	old := e.register(t, ctx)
+	cid := domain.NewClaimID()
+	// Hold the real response construction after the claim's DB commit.
+	bar := e.fault.Hold(objstore.OpPresignGet, objstore.After, objstore.AnyKey)
+	defer bar.Release()
+	var gs []control.GrantAnswer
+	var claimErr error
+	done := make(chan struct{})
+	go func() { defer close(done); gs, claimErr = e.svc.Claim(ctx, old.sid, cid, nodeFree) }()
+	if err := bar.WaitArrived(ctx, 1); err != nil {
+		t.Fatalf("invalid trial: %v", err)
+	}
+	if err := e.svc.Drain(ctx, old.id); err != nil {
+		t.Fatal(err)
+	}
+	next := node{id: old.id, sid: domain.NewSessionID()}
+	in := registerInput(next)
+	in.Supersedes = &old.sid
+	if _, err := e.svc.Register(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.svc.Register(ctx, in); err != nil {
+		t.Fatal("duplicate register", err)
+	}
+	bar.Release()
+	<-done
+	if claimErr != nil || len(gs) != 1 {
+		t.Fatalf("delayed claim: %v %v", gs, claimErr)
+	}
+	current, err := e.svc.Claim(ctx, next.sid, domain.NewClaimID(), nodeFree)
+	if err != nil || len(current) != 1 {
+		t.Fatalf("replacement claim: %v %v", current, err)
+	}
+	a := current[0].AttemptID
+	before, _ := e.pg.GetAttempt(ctx, a)
+	nodesBefore, _ := e.pg.ListNodes(ctx)
+	_, hbErr := e.svc.Heartbeat(ctx, hbReq(old, 999, gs[0].AttemptID, true))
+	_, replayErr := e.svc.Claim(ctx, old.sid, cid, nodeFree)
+	releaseErr := e.svc.Release(ctx, old.sid, a)
+	for label, err := range map[string]error{"heartbeat": hbErr, "claim replay": replayErr, "release": releaseErr} {
+		if !isFenced(err, control.FenceSuperseded) {
+			t.Fatalf("%s got %v want fenced/superseded", label, err)
+		}
+		t.Log(label, "fenced/superseded")
+	}
+	after, _ := e.pg.GetAttempt(ctx, a)
+	nodesAfter, _ := e.pg.ListNodes(ctx)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(nodesBefore, nodesAfter) {
+		t.Fatal("old call mutated new session/grant")
+	}
+	unknown := domain.NewAttemptID()
+	hb := hbReq(next, 1, a, true)
+	hb.Holding = append(hb.Holding, unknown)
+	ans, err := e.svc.Heartbeat(ctx, hb)
+	if err != nil || !ans.Accepted || !slices.Contains(ans.Stop, unknown) || slices.Contains(ans.Stop, a) {
+		t.Fatalf("current control: %+v %v", ans, err)
+	}
+	rows, _ := e.pg.JobAttempts(ctx, job)
+	total := control.Capacity{}
+	for _, r := range rows {
+		if r.Live() {
+			total.VCPUs += r.VCPUs
+			total.MemMiB += r.MemMiB
+			total.DiskMiB += r.DiskMiB
+		}
+	}
+	if !nodeFree.Fits(total) {
+		t.Fatal("overcommit", total)
+	}
+	t.Logf("old=%s current=%s grants=%+v live totals=%+v", gs[0].AttemptID, a, rows, total)
+}
+func TestSolCancel(t *testing.T) {
+	for _, abandoned := range []bool{false, true} {
+		for _, order := range []string{"race", "cancel-first", "success-first"} {
+			t.Run(fmt.Sprintf("abandoned=%t/%s", abandoned, order), func(t *testing.T) {
+				e := solEnv(t)
+				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				defer cancel()
+				job := domain.NewJobID()
+				if _, err := e.svc.Submit(ctx, job, request(0, 3)); err != nil {
+					t.Fatal(err)
+				}
+				n := e.register(t, ctx)
+				gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+				if err != nil || len(gs) != 1 {
+					t.Fatal("claim", err)
+				}
+				old := gs[0].AttemptID
+				if abandoned {
+					if err := e.svc.Release(ctx, n.sid, old); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					row, _ := e.pg.GetAttempt(ctx, old)
+					e.clock.Advance(row.LeaseExpiresAt.Sub(e.clock.Now()))
+					if err := e.svc.ReaperTick(ctx); err != nil {
+						t.Fatal(err)
+					}
+				}
+				next, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)
+				if err != nil || len(next) != 1 {
+					t.Fatalf("replacement claim %d %v", len(next), err)
+				}
+				replacement := next[0].AttemptID
+				e.writeOutcome(t, ctx, job, old, n, true)
+				e.writeOutcome(t, ctx, job, replacement, n, true)
+				key := domain.ResultKey(job).String()
+				e.fault.LoseResponses(objstore.OpCreateIfAbsent, objstore.KeyIs(key), 1)
+				var complete control.CompleteAnswer
+				var completeErr, cancelErr error
+				var cancelResult domain.Result
+				callC := func() { complete, completeErr = e.svc.Complete(ctx, old) }
+				callX := func() { cancelResult, cancelErr = e.svc.Cancel(ctx, job) }
+				if order == "cancel-first" {
+					callX()
+					callC()
+				} else if order == "success-first" {
+					callC()
+					callX()
+				} else {
+					var wg sync.WaitGroup
+					wg.Add(2)
+					go func() { defer wg.Done(); callC() }()
+					go func() { defer wg.Done(); callX() }()
+					wg.Wait()
+				}
+				// One lost acknowledgement is uncertain; repeat each operation to resolve it.
+				_ = completeErr
+				_ = cancelErr
+				replay, err := e.svc.Cancel(ctx, job)
+				if err != nil {
+					t.Fatal(err)
+				}
+				again, err := e.svc.Complete(ctx, old)
+				if err != nil {
+					t.Fatal(err)
+				}
+				raw, _, err := e.raw.Get(ctx, key, 1<<20)
+				if err != nil {
+					t.Fatal(err)
+				}
+				res, err := domain.DecodeResult(raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				row, _ := e.pg.GetJob(ctx, job)
+				if row.State != res.State || !bytes.Equal(row.Decision, raw) || !bytes.Equal(domain.Encode(replay), raw) {
+					t.Fatalf("terminal disagreement row=%+v res=%+v replay=%+v", row, res, replay)
+				}
+				for _, r := range []*domain.Result{complete.Result, again.Result} {
+					if r != nil && !bytes.Equal(domain.Encode(*r), raw) {
+						t.Fatal("definite Complete reply disagrees")
+					}
+				}
+				if cancelErr == nil && !bytes.Equal(domain.Encode(cancelResult), raw) {
+					t.Fatal("definite cancel reply disagrees")
+				}
+				if (abandoned || order == "cancel-first") && res.State != domain.JobCancelled {
+					t.Fatalf("ineligible/after-cancel won: %+v", res)
+				}
+				if !abandoned && order == "success-first" && res.State != domain.JobSucceeded {
+					t.Fatalf("eligible LOST success failed: %+v", res)
+				}
+				if res.State == domain.JobSucceeded {
+					b, _, err := e.raw.Get(ctx, domain.OutputKey(job, old).String(), 1<<20)
+					if err != nil || !bytes.Equal(b, outputFor(old)) {
+						t.Fatal("winner output changed", err)
+					}
+				}
+				ar, _ := e.pg.GetAttempt(ctx, replacement)
+				if !ar.Live() || !ar.StopRequested {
+					t.Fatalf("reservation disappeared before stop: %+v", ar)
+				}
+				hb, err := e.svc.Heartbeat(ctx, hbReq(n, 1, replacement, false))
+				if err != nil || !slices.Contains(hb.Stop, replacement) {
+					t.Fatalf("no stop request %+v %v", hb, err)
+				}
+				if _, err := e.svc.Heartbeat(ctx, control.HeartbeatReq{SessionID: n.sid, Seq: 2, Stopped: []control.StoppedAttempt{{AttemptID: replacement, Reason: "stopped"}}}); err != nil {
+					t.Fatal(err)
+				}
+				ar, _ = e.pg.GetAttempt(ctx, replacement)
+				if ar.Live() {
+					t.Fatal("reservation held after stop")
+				}
+				_, _, _ = complete, errors.Is, time.Second
+				t.Logf("old=%s replacement=%s order=%s state=%s result=%s", old, replacement, order, res.State, raw)
+			})
+		}
+	}
+}

@@ -80,3 +80,7 @@ questions 4, 5 and 10 are in the plan, which gained slice 9 (not built).
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).
 - To check the host is still able to run VMs: `agent_work/scripts/kvm-smoke.sh`.
+
+## Sol campaign checkpoint
+
+Base e8d35f8. In progress in the isolated clone `/root/Software/flamethrower-adv-sol`, branch `sol/adversarial`. Tests and findings: `agent_work/adversarial/`. Private dependencies: Compose project `flamethrower-adv-sol`, ports 35432/38333. Resume with `bash agent_work/adversarial/sol/run.sh <case> 731`; case implementation status in FINDINGS-sol.md. No product repair authorized.

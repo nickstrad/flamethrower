@@ -1,0 +1,14 @@
+=== RUN   TestSolClassify
+--- PASS: TestSolClassify (0.00s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/domain	0.020s
+sdk success classification, exit, independent digest, extracted files PASS
+sdk empty classification, exit, independent digest, extracted files PASS
+sdk nonzero classification, exit, independent digest, extracted files PASS
+sdk signal exact launcher 431464 children [(431472, '/sys/fs/cgroup/flamethrower/run-local-431464/attempt-01a2a1993f9773ac92e7c60ab288a226')]
+sdk VMM gone, cgroup empty, slots available 4
+config-file success classification, exit, independent digest, extracted files PASS
+config-file empty classification, exit, independent digest, extracted files PASS
+config-file nonzero classification, exit, independent digest, extracted files PASS
+config-file signal exact launcher 431840 children [(431849, '/sys/fs/cgroup/flamethrower/run-local-431840/attempt-01a2a19952867454b9bfefa12240f751')]
+config-file VMM gone, cgroup empty, slots available 4

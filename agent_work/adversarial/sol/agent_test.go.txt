@@ -1,0 +1,86 @@
+// Story: binary console prefixes remain exact across Flush and cap boundaries.
+// What these tests prove: PLAN slice 6 byte, segment and truncation invariants locally.
+// How they probe: distinct attempt bytes, cap-1/cap/cap+1 and segment neighbors, empty flushes.
+// What they do not prove: durable upload or follower behavior (separate real-process case).
+package agent
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestSolLogPrefix(t *testing.T) {
+	for _, attempt := range []int{0, 1} {
+		for _, n := range []int{0, 1, 30, 31, 32, 63, 64, 65, 94, 95, 96} {
+			t.Run(fmt.Sprintf("attempt%d/length%d", attempt, n), func(t *testing.T) {
+				const capBytes = 95
+				const segment = 32
+				input := make([]byte, n)
+				for i := range input {
+					input[i] = byte(i*37 + attempt*97)
+				}
+				s, err := NewLogSpool(filepath.Join(t.TempDir(), "log"), capBytes, segment)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var accepted []byte
+				var sealed []int
+				s.OnSeal(func(seq int) { sealed = append(sealed, seq) })
+				s.Flush()
+				s.Flush()
+				at := 0
+				for _, end := range []int{31, 32, 33, 63, 64, 65, 94, 95, 96} {
+					end = min(end, n)
+					if end < at {
+						continue
+					}
+					chunk := input[at:end]
+					w, err := s.Write(chunk)
+					if w != len(chunk) || err != nil {
+						t.Fatal(w, err)
+					}
+					accepted = append(accepted, chunk...)
+					at = end
+					s.Flush()
+					s.Flush()
+					var prefix []byte
+					for i, q := range sealed {
+						if q != i+1 {
+							t.Fatal("gap", sealed)
+						}
+						b, err := os.ReadFile(s.SegmentPath(q))
+						if err != nil || len(b) == 0 || len(b) > segment {
+							t.Fatal("bad segment", len(b), err)
+						}
+						prefix = append(prefix, b...)
+					}
+					if len(prefix) > min(len(accepted), capBytes) || !bytes.Equal(prefix, accepted[:len(prefix)]) {
+						t.Fatal("not prefix")
+					}
+				}
+				k, err := s.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				var got []byte
+				for q := 1; q <= k; q++ {
+					b, err := os.ReadFile(s.SegmentPath(q))
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = append(got, b...)
+				}
+				if !bytes.Equal(got, input[:min(n, capBytes)]) {
+					t.Fatalf("bytes mismatch %d", len(got))
+				}
+				recorded, dropped, segs := s.Stats()
+				if recorded != int64(min(n, capBytes)) || dropped != int64(max(0, n-capBytes)) || segs != k {
+					t.Fatal(recorded, dropped, segs)
+				}
+			})
+		}
+	}
+}
