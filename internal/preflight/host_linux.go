@@ -218,7 +218,7 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			time.AfterFunc(c.stop, func() { cancel(&vmm.KillError{Cause: vmm.KilledStop}) })
 		}
 		t0 := time.Now()
-		cg := filepath.Join(root.Path, "attempt-"+plan.AttemptID.String())
+		cg := filepath.Join(root.Path, cgroup.AttemptName(plan.AttemptID.String()))
 		sampled := make(chan bool, 1)
 		stopSample := make(chan struct{})
 		go func() {
@@ -246,7 +246,7 @@ func qualify(rep *Report, launcher string, o Options, root *cgroup.Root, jail fi
 			seenIn++
 		}
 		log, _ := os.ReadFile(filepath.Join(plan.Dir, "log", "000001.log"))
-		left, _ := cgroup.Procs(filepath.Join(root.Path, "attempt-"+plan.AttemptID.String()))
+		left, _ := cgroup.Procs(filepath.Join(root.Path, cgroup.AttemptName(plan.AttemptID.String())))
 		switch {
 		case err != nil:
 			rep.add(name, Fail, err.Error())

@@ -92,7 +92,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
   `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
   `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
-  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`). Needs the
+  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`);
+  `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
+  Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
+  `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`
+  (`internal/guestio/drive_boundary_test.go`). Needs the
   compose Postgres. Run it in a scratch worktree, not in a
   tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
   worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
@@ -102,5 +106,22 @@ drivers live in `scripts/demo-sN.sh`, not here.
   review, 2026-12-23, Fable, in a scratch worktree: the script now passes
   `-rapid.nofailfile` so every repeat draws its own cases; `a2-selffence` `CAUGHT (4/4
   runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
-  `collect-wallclock` caught on their independent first runs. Added by Opus 5.5, strengthen,
-  2026-12-23; `outcome-read-fault` and `publish-conflict` by Fable 5.2, review.
+  `collect-wallclock` caught on their independent first runs. Promote-Sol round, Opus 5.5,
+  2026-12-23, in its own worktree: the six mutations it added each `CAUGHT (1/1 runs)` with
+  the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
+  `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
+  mutations by Opus 5.5, 2026-12-23.
+- `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
+  unmodified from `origin/sol/adversarial`, against the current tree on this repository's
+  compose services: a real agent is SIGKILLed with its VMM running and left down, and the
+  run fails if the dead node keeps an attempt directory or cgroup. Boots VMs (x86_64,
+  root); about 35 s a run; cleans up the schema, bucket prefix, cgroups and work directory
+  of each run by its recorded ID. Do not wrap it in `flock` on the gate lock (the fixture
+  takes it). Last run: vm-1, 2026-12-23, Fable's review of `opus/followups` at c391876:
+  `VERDICT: PASS (3/3 runs)` and then `VERDICT: FAIL (5 of 6 runs …)`, the attempt cgroup
+  left each time (review finding F1; 10 of 15 runs failed in all). Then, after the F1
+  repair (Opus 5.5, 2026-12-23, at dbfe019): `VERDICT: PASS (15/15 runs)`, a VMM in the
+  cgroup at the kill in every run, about 35 s a run as stated. Fable's confirm review
+  (2026-12-23, at e1e3f8d): `VERDICT: PASS (12/12 runs)`; with ffbc097's two product files
+  reverted in a scratch worktree, `VERDICT: FAIL (5 of 6 runs …)`. Added by Fable 5.2,
+  follow-up batch review, 2026-12-23.

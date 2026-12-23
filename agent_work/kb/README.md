@@ -24,3 +24,6 @@ win.
 - [agent-property.md](agent-property.md) — the agent's stateful property against the real
   control plane: the manual clock and its scopes, settling in real time, how an in-process
   crash frees the state-directory flock, why seeds reproduce draws but not interleavings.
+- [clustertest.md](clustertest.md) — real-process tests (`internal/clustertest`): real
+  `flamed`/`flame`/`flame-agent` killed at crash points or by PID, the fake agent, the
+  lost-reply proxy, a VM-free real agent, and the facts these tests rely on.

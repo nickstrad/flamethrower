@@ -285,7 +285,7 @@ func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
 	if !found {
 		t.Fatalf("GC missed the unreachable blob %s (plan %v)", orphanKey, plan.Blobs)
 	}
-	if _, err := control.RunGC(ctx, e.raw, plan); err != nil {
+	if _, err := control.RunGC(ctx, e.raw, plan, func(context.Context) error { return nil }); err != nil {
 		t.Fatalf("RunGC: %v", err)
 	}
 	var keys []string
@@ -401,4 +401,84 @@ func TestServeLockLossIsDetected_I14(t *testing.T) {
 		t.Fatalf("maintenance lock after the serve lock was lost: %v", err)
 	}
 	gc.Release()
+}
+
+// countingDeleter deletes nothing; it counts calls and runs onDelete before each.
+type countingDeleter struct {
+	n        int
+	onDelete func(n int)
+}
+
+func (d *countingDeleter) Delete(_ context.Context, _ string) error {
+	d.n++
+	d.onDelete(d.n)
+	return nil
+}
+
+// Deferred review minor A3 (Nick, 2026-12-23): `flamed gc --delete` checked its lock once,
+// before deleting. If the lock's session ended during a long deletion, a flamed could
+// start serving beside it while it kept deleting. RunGC now checks the lock before the
+// first delete and after every GCCheckEvery deletes, and stops on a loss. Here the GC's
+// lock backend is terminated in the middle of the second batch and a serving flamed takes
+// the (shared) serve lock at once; the run must stop at the next check, with the rest of
+// the plan undeleted. Before the fix every key was deleted.
+func TestGCStopsWhenItsLockIsLostMidRun_I14(t *testing.T) {
+	url := pgstoretest.URL(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	pg := pgstoretest.Open(t, url)
+	lock, err := pg.HoldMaintenanceLock(ctx)
+	if err != nil {
+		t.Fatalf("maintenance lock: %v", err)
+	}
+	defer lock.Release()
+	admin, err := pgx.Connect(ctx, url)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	defer admin.Close(ctx)
+	var plan control.GCPlan
+	for i := 0; i < 10*control.GCCheckEvery; i++ {
+		plan.Blobs = append(plan.Blobs, fmt.Sprintf("blobs/sha256/%064d", i))
+	}
+	lostAt := control.GCCheckEvery + control.GCCheckEvery/2 // mid second batch
+	var serving interface{ Release() }
+	d := &countingDeleter{onDelete: func(n int) {
+		if n != lostAt {
+			return
+		}
+		var ok bool
+		if err := admin.QueryRow(ctx, "SELECT pg_terminate_backend($1)", lock.PID()).Scan(&ok); err != nil || !ok {
+			t.Errorf("pg_terminate_backend(%d): %v, %v", lock.PID(), ok, err)
+			return
+		}
+		// The lock is gone with its session: a flamed can now start serving.
+		deadline := time.Now().Add(10 * time.Second)
+		for {
+			l, err := pg.HoldServeLock(ctx)
+			if err == nil {
+				serving = l
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Errorf("serve lock not obtainable after the GC lock was lost: %v", err)
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}}
+	n, err := control.RunGC(ctx, d, plan, lock.Check)
+	if serving == nil {
+		t.Fatal("invalid trial: no flamed took the lock mid-run")
+	}
+	defer serving.Release()
+	if err == nil {
+		t.Fatalf("RunGC deleted all %d keys after its lock was lost at delete %d", n, lostAt)
+	}
+	// Deletes after the loss stop at the next batch boundary, and the run reports them.
+	next := (lostAt/control.GCCheckEvery + 1) * control.GCCheckEvery
+	if n != next || d.n != next {
+		t.Fatalf("RunGC stopped after %d deletes (deleter saw %d); want the batch boundary %d", n, d.n, next)
+	}
+	t.Logf("lock lost at delete %d; RunGC stopped after %d of %d: %v", lostAt, n, len(plan.Blobs), err)
 }

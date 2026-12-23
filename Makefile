@@ -14,7 +14,7 @@ LDFLAGS := -s -w
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
-        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 gate clean
+        images preflight demo-s0 demo-s1 demo-s1-arm64 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
 
 all: build
 
@@ -119,3 +119,8 @@ clean:
 
 demo-s8: build images
 	scripts/demo-s8.sh
+
+# Slice 8 boundary probes (x86_64; boots VMs, not part of the gate): the admission
+# bucket's refill to the token, and the disk reserve to the 4 KiB block.
+probe-s8: build images
+	scripts/probe-s8.sh

@@ -368,11 +368,24 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
 - The VMM is started with a parent-death signal (`SIGKILL`), from a thread locked for the
   agent's life, so killing the agent kills its VMs even if the agent never comes back.
 - A starting agent, before it registers: takes the state-directory lock, then for every
-  leftover attempt cgroup kills it with `cgroup.kill`, **waits until `cgroup.procs` is
-  empty**, removes the attempt directory. Only then does it report capacity. Killing is by
+  leftover attempt cgroup kills it with `cgroup.kill`, **waits until `cgroup.events` says
+  `populated 0`** (an empty `cgroup.procs` is not enough: a dying VMM leaves it before its
+  threads have exited), removes the cgroup, retrying `EBUSY` within a 30 s bound and
+  failing the start if it is still busy, then removes the attempt directory. Only then does it report capacity. Killing is by
   cgroup membership, never by name or pattern.
 - A running agent removes an attempt directory only after `Complete` was answered or the
   attempt was stopped. A restart abandons what it finds; those attempts are lost.
+- An agent that dies and stays down leaves no attempt state either (SOL-1; fix approved by
+  Nick, 2026-12-23). Each attempt has a guard: a tiny process started with the attempt,
+  outside its cgroup, holding the read end of a pipe only the agent can write. On every
+  path the agent lives through it removes the attempt's directory (and the launcher the
+  cgroup) itself, then stands the guard down. If the agent dies first, the guard reads EOF,
+  kills the attempt cgroup, retries `rmdir` (re-arming `cgroup.kill`, with backoff) until
+  the cgroup is gone, within 30 s, and removes the attempt directory; a cgroup it cannot
+  remove in that time is reported on the agent's stderr and the guard exits 1. It acts only on its own attempt's paths (attempt IDs are never
+  reused) and only after its owner is dead, so it cannot race live work, and it tolerates a
+  restarted agent sweeping the same paths. Under the systemd unit (`KillMode=mixed`) the
+  final kill of the unit's cgroup may take the guard too; the restart then sweeps.
 - On a shared host, every VMM launch (agents, tests, demos, any worktree) first takes one
   of four `flock` slot files under `/run/lock/flamethrower-vm-slots/` and passes the locked
   descriptor to the VMM, so the slot stays taken while an orphan lives. This is how the
@@ -949,7 +962,9 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   specs with no row, and GC. **Destructive GC is offline maintenance** (B7): `flamed`
   holds a shared Postgres advisory lock while it serves; `flamed gc --delete` takes it
   exclusively, so it cannot run beside a serving `flamed`, then waits out the signed-URL
-  lifetime so no upload authorised earlier can still land, then marks and sweeps. Since
+  lifetime so no upload authorised earlier can still land, then marks and sweeps; it
+  re-checks that it still holds the lock before the first delete and after every 16, and
+  stops if it was lost (Nick, 2026-12-23). Since
   every write to the bucket is either `flamed`'s or made through a URL `flamed` signed,
   that excludes submits, image pushes, staging uploads and completions. A grace period is
   not relied on. The deletion set: attempt directories that did not win, for terminal
