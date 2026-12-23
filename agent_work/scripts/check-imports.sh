@@ -15,8 +15,14 @@ LIST=$(go list -f '{{.ImportPath}} {{join .Imports " "}}' ./...) || { echo "chec
 while read -r pkg imports; do
   rel=${pkg#"$M"/}
   for imp in $imports; do
-    case "$imp" in
-      pgregory.net/rapid*|github.com/google/go-cmp*) breach "$rel" "$imp" "test-only library in non-test code" ;;
+    # Test-helper packages (name ends in "test": objstoretest, runnertest, vmmtest) may use
+    # test libraries; no other non-test package may import them or a test library.
+    case "$rel" in
+      *test) ;;
+      *) case "$imp" in
+           pgregory.net/rapid*|github.com/google/go-cmp*|testing) breach "$rel" "$imp" "test-only library in non-test code" ;;
+           "$M"/*test) breach "$rel" "$imp" "test-helper package linked into non-test code" ;;
+         esac ;;
     esac
     case "$imp" in
       github.com/jackc/pgx*|github.com/pressly/goose*)
@@ -44,9 +50,6 @@ while read -r pkg imports; do
           "$M"/*|github.com/google/uuid|golang.org/x/sync/*|golang.org/x/sys/*|github.com/cenkalti/backoff/*) ;;
           *) breach "$rel" "$imp" "use cases import no driver or SDK" ;;
         esac ;;
-    esac
-    case "$imp" in
-      "$M"/internal/vmm/vmmtest*) breach "$rel" "$imp" "the scripted runner is test-only" ;;
     esac
   done
 done <<< "$LIST"

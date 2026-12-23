@@ -581,7 +581,7 @@ allows and get no interface and no fake.
 | Migrations | `github.com/pressly/goose/v3`, embedded SQL files, over `pgx/v5/stdlib` (goose needs a `database/sql` handle) | `internal/pgstore` |
 | Object store | `github.com/aws/aws-sdk-go-v2` modules: `aws`, `config`, `credentials`, `service/s3` (typed `IfNoneMatch`/`IfMatch`, presigning), and `github.com/aws/smithy-go` for error codes | `internal/objstore` |
 | Firecracker | `github.com/firecracker-microvm/firecracker-go-sdk`, only if it wins the slice 0 qualification (section 6.1) | `internal/vmm/firecracker` |
-| Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go` only |
+| Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go`, and test-helper packages named `*test` (`objstoretest`, `runnertest`, `vmmtest`) that no binary links (enforced by `check-imports.sh`) |
 | Test diffs | `github.com/google/go-cmp` | `*_test.go` only |
 | CLI | `github.com/spf13/cobra` | `internal/cli`, `cmd/` |
 | IDs | `github.com/google/uuid` (UUIDv7) | `internal/domain` (the one exception to stdlib-only there) |

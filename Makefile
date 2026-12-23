@@ -5,11 +5,10 @@ BIN ?= bin
 SQLC_VERSION := v1.30.0
 FLAME_PG_PORT ?= 25432
 FLAME_S3_PORT ?= 28333
-export FLAME_TEST_PG_URL ?= postgres://flame:flame-dev@127.0.0.1:$(FLAME_PG_PORT)/flame?sslmode=disable
-export FLAME_TEST_S3_ENDPOINT ?= http://127.0.0.1:$(FLAME_S3_PORT)
-export FLAME_TEST_S3_ACCESS_KEY ?= flamed
-export FLAME_TEST_S3_SECRET_KEY ?= flamed-dev-secret
-export FLAME_TEST_S3_BUCKET ?= flamethrower-test
+# Integration settings: set only for test-int and the demos, so `make test` stays offline.
+INT_ENV := FLAME_TEST_PG_URL='postgres://flame:flame-dev@127.0.0.1:$(FLAME_PG_PORT)/flame?sslmode=disable' \
+  FLAME_TEST_S3_ENDPOINT=http://127.0.0.1:$(FLAME_S3_PORT) FLAME_TEST_S3_ACCESS_KEY=flamed \
+  FLAME_TEST_S3_SECRET_KEY=flamed-dev-secret FLAME_TEST_S3_BUCKET=flamethrower-test
 
 LDFLAGS := -s -w
 CMDS := flame flamed flame-agent flame-init
@@ -50,7 +49,7 @@ test-prop:
 
 # Integration budget: Postgres and SeaweedFS from compose.yaml (make deps-up first).
 test-int:
-	FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m ./...
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -p 1 -timeout 30m ./...
 
 # VM budget: boots real microVMs through the host-wide slot locks.
 test-vm: images
