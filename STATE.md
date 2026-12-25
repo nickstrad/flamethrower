@@ -10,7 +10,7 @@ Agent rules: [AGENTS.md](AGENTS.md).
 `opus/strengthen`, `opus/followups` and `opus/arm-removal` were merged after passing
 reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
 gate passes and every demo, slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned
-and not built. The repository has no CI; the gate run is the verification.
+and not built. The gate also runs in GitHub Actions (`.github/workflows/gate.yml`) on pushes to `main` and on pull requests; a push to `main` is judged from the commit before it, so it must carry a work log.
 
 ## Done
 
@@ -82,6 +82,15 @@ and not built. The repository has no CI; the gate run is the verification.
   `/root/runs/flamethrower-2026-12-22/`; work log
   `agent_work/worklog/2026-12-23-ux-work-guide-review-fable.md`.
 
+- Completeness program, landed so far (2026-12-25): C4 diagrams in `docs/diagram/`
+  (context, containers, operator paths, `flamed` and agent components, the commit rule),
+  checked by `agent_work/scripts/check-diagrams.py` in the gate, with the standing rule in
+  AGENTS.md section 5 and a `## Diagrams` work-log section (merge 9a5ec0a, Opus 5.5 built,
+  Fable reviewed); CI, one workflow running the gate as root on a hosted runner, and three
+  test helpers that ended themselves fixed (merge 82296c3, Opus 5.5 built, Fable
+  reviewed; runner against vm-1 in `agent_work/kb/ci-runner-vs-vm1.md`). Reviews:
+  `c4-review.md`, `ci-review.md` in the program's run directory.
+
 ## In progress — the completeness program (started 2026-12-25)
 
 Nick commissioned the completeness survey's items
@@ -109,11 +118,11 @@ N4 and N6, with CI and the diagrams first.
 
 | Chunk | What | Seats | Status |
 |---|---|---|---|
-| `ci` | GitHub Actions workflow running the gate | Opus → Fable | dispatched |
-| `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | dispatched |
-| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | next |
-| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | queued |
-| `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | queued |
+| `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
+| `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | building |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | building |
+| `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | building |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | queued |
 | `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | queued |
 | `n1` | the two-host leg (D40) | Fable → Astra | queued, after `n2-install` |
