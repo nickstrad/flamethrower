@@ -186,7 +186,15 @@ drivers live in `scripts/demo-sN.sh`, not here.
   (the self-fence oracle each time), and `selffence-wallclock`, `drain-ignored`,
   `stage-wallclock` and `collect-wallclock` `CAUGHT (2/2 runs)` each;
   `selffence-wallclock` is now caught by the stage-timeout scenario's "ended by the
-  budget" check before the liveness bound it used to fail. Added by Opus 5.5, strengthen, 2026-12-23;
+  budget" check before the liveness bound it used to fail. n5-flake repair round, Fable
+  5.2, 2026-12-25, scratch worktrees under the gate lock: Astra's fence probe
+  (`TestReviewFenceEdge`, a reused guest with 8.5 s left) `SURVIVED` `a2-selffence` on
+  the code before the repair and was `CAUGHT (3/3 runs)` after; a drain probe with a 9 s
+  guest likewise `SURVIVED` the new `drain-deadline-ignored` before and was `CAUGHT (3/3
+  runs)` after; with `--run '^TestScenarioGuestOutlastsTheOracle$/^fence$' a2-selffence`
+  all four fence cases failed, and with `/^drain$' drain-deadline-ignored` all three
+  drain cases. The full-property runs of that round are in its report. Added by Opus 5.5, strengthen, 2026-12-23;
+  `drain-deadline-ignored` by Fable 5.2, n5-flake repair round;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
 - `agentprop-repeat.sh [--tree DIR] [--overlay FILE.json] [--run REGEX] [--seed N]
@@ -211,8 +219,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   behind other gates; the seed passed 3 of 3. Again after merging chunk n5-agent
   (e7197de): `VERDICT: PASS (20/20)`, every run 15/15. The first attempt at twenty failed its
   first run on a mistake in the branch's own stage-timeout wait (seed
-  15559785370407977450), fixed before the count started again.
-  Added by Fable 5.2, chunk n5-flake, 2026-12-25.
+  15559785370407977450), fixed before the count started again. Repair round after
+  Astra's review, 2026-12-25: `VERDICT: PASS (10/10)`, every run 15/15, `--hold 5`, at
+  b766879 and again at eb49876 after merging chunk n4; seeds 13808450454844790303 and
+  5010795166676277544 passed; and with `GOFLAGS=-skip=TestAgentAgainstControlPlane` (the
+  review's reproduction of a run in which nothing ran) it now prints `BAD (no PASS line
+  …)` and `VERDICT: FAIL (1 of 1 runs)`.
+  Added by Fable 5.2, chunk n5-flake, 2026-12-25; the verdict and `--judge` in the repair
+  round.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the
