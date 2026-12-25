@@ -188,7 +188,8 @@ drivers live in `scripts/demo-sN.sh`, not here.
   with the scenario followed at once by an evict (`--overlay`), and seed
   13808450454844790303 failed 3 of 3 on the drain group. On the branch: `VERDICT: PASS
   (20/20)`, every run 15/15, `--hold 5`, four holds over about 90 minutes of queueing
-  behind other gates; the seed passed 3 of 3. The first attempt at twenty failed its
+  behind other gates; the seed passed 3 of 3. Again after merging chunk n5-agent
+  (e7197de): `VERDICT: PASS (20/20)`, every run 15/15. The first attempt at twenty failed its
   first run on a mistake in the branch's own stage-timeout wait (seed
   15559785370407977450), fixed before the count started again.
   Added by Fable 5.2, chunk n5-flake, 2026-12-25.

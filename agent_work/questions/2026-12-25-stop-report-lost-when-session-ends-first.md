@@ -36,5 +36,7 @@ that an upload had timed out a second earlier.
 first three rows cannot be fixed from the agent (the session is gone or the process is
 dead). The fourth can: one last heartbeat before `Deregister` when `n.stopped` is not
 empty. That edit sits next to the drain path the `fable/drain-deadline` chain is changing,
-so it should wait for that chain to land. Related: D32 (chunk `n5-agent`) changes what
-`collect_timeout` means and may make it an outcome instead of a stop report.
+so it should wait for that chain to land. Related: D32 (chunk `n5-agent`, landed
+2026-12-25) narrowed `collect_timeout` to "the budget ran out" and added `collect_failed`;
+both are still stop reports (`runGrant`, `internal/agent/node.go`), so this question
+applies to both.
