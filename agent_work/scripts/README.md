@@ -87,6 +87,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
   `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
   `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`);
+  `complete-outlives-drain`, `complete-outlives-fence` (the Complete-retry witness,
+  `internal/agent/complete_abandon_test.go`; no Postgres needed; both `CAUGHT (3/3 runs)`
+  on vm-1, 2026-12-25, Fable, `fable/drain-deadline`);
   `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
   Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
   `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`

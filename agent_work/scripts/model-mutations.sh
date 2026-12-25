@@ -28,7 +28,7 @@ export FLAME_TEST_INT=1 FLAME_TEST_PG_URL="postgres://flame:flame-dev@127.0.0.1:
 SCR=$(mktemp -d /tmp/flamethrower-mutations.XXXXXX)
 FILE=""
 # rapid saves a failing case under testdata/rapid/; remove the ones this run created.
-TESTDATA="internal/control/testdata internal/agentprop/testdata"
+TESTDATA="internal/control/testdata internal/agentprop/testdata internal/agent/testdata"
 # shellcheck disable=SC2086
 before=$(git status --porcelain --untracked-files=all -- $TESTDATA)
 restore() {
@@ -88,6 +88,12 @@ for name in "$@"; do
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.StageBudget)' 'context.WithTimeout(ctx, g.StageBudget)' ;;
   collect-wallclock)  # the collect budget runs on the wall clock (strengthening review finding 2 reverted)
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.CollectBudget)' 'context.WithTimeout(ctx, g.CollectBudget)' ;;
+  complete-outlives-drain)  # the drain deadline no longer ends an unanswered Complete retry (deferred minor A2 reverted)
+    test_re='^TestCompleteRetryNeverOutlivesTheNode$'; pkg=./internal/agent/
+    plant internal/agent/node.go 'n.abandonComplete(errDrainDeadline)' '_ = errDrainDeadline' ;;
+  complete-outlives-fence)  # the exit after a superseded fence no longer ends an unanswered Complete retry
+    test_re='^TestCompleteRetryNeverOutlivesTheNode$'; pkg=./internal/agent/
+    plant internal/agent/node.go 'n.abandonComplete(errShuttingDown)' '_ = errShuttingDown' ;;
   abandoned-success-wins)  # an ABANDONED attempt's late success is eligible (section 2.3 says never)
     test_re='^TestCancelVersusLateSuccessOrders$'
     plant internal/pgstore/membership.go 'st != domain.AttemptRunning && st != domain.AttemptLost) {' \

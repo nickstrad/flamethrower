@@ -74,11 +74,16 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   `ACTIVE`. The harness waits for a heartbeat accepted after the stall ended
   (`healthySince`) before draining. Filed as
   `agent_work/questions/2026-12-23-drain-of-lost-node.md`.
-- *Bounds hold today's design, including two deferred minors.* The drain bound allows
-  one Complete backoff past the deadline (a4) and registration after a crash at
-  `agent.after_register` is allowed the session TTL (a6); both point at
-  `agent_work/questions/2026-12-23-deferred-review-minors.md`. Tighten them when those
-  are fixed.
+- *Bounds hold today's design, including one deferred minor.* Registration after a crash
+  at `agent.after_register` is allowed the session TTL (a6); it points at
+  `agent_work/questions/2026-12-23-deferred-review-minors.md`. Tighten it when that is
+  fixed. The drain bound no longer allows a Complete backoff past the deadline (a4, fixed
+  2026-12-25): the deadline abandons the retry. The property rarely has a Complete
+  unanswered at a drain deadline, so it is not the witness of that fix;
+  `internal/agent/complete_abandon_test.go` is (a unit property on the manual clock that
+  drives the real `runGrant` through a failed stage, so it needs no VM and no Postgres).
+  The evict and supersede bounds still carry `2*maxBackoff`: an `expired` fence waits for
+  the attempts before registering again and nothing abandons Complete there.
 - *Cost.* About 6 to 15 s of real time per case (the scenario actions plus 14 random
   actions, `maxActions`; rapid's Repeat draws about 30 steps and the rest are no-ops).
   Default 2 cases per subtest (`caseBudget`), about 55 to 70 s in all; `-rapid.checks=N`
@@ -101,5 +106,16 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   reaches the region fails the oracle (4 of 4 independently seeded runs), and a run in
   which no case reached it fails the coverage verdict. Making `prepVM` always start its
   own hang job would make it per case.
+- *A unit test on the manual clock must wait for the heartbeat's first sleep before it
+  moves the clock* (Fable, 2026-12-25, `internal/agent/complete_abandon_test.go`).
+  `Node.register` calls flamed, then writes the session file with an fsync, and only then
+  does `Run` start the heartbeat loop. A test that treats "Register was called" as
+  "the agent is up" can advance the clock before the loop has armed its first timer; the
+  clock then stops and the beat the test waits for never comes (seen once in about 100
+  cases as `superseded: Run had not returned one heartbeat after the fence`, rapid seed
+  9076208025983988943, not reproducible by seed). The test's clock wrapper records the
+  timer lengths the node asks for and waits until it has seen the heartbeat interval.
+  The same wrapper learns the drain deadline: it notes when a timer of the drain's length
+  is armed, under the lock its `Advance` takes.
 - *`--repeat` evidence before the confirm review was one draw counted K times*:
   `agent_work/pain-points/2026-12-23-mutation-repeat-replays-failfile.md`.

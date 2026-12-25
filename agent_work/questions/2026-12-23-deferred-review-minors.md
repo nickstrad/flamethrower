@@ -20,7 +20,10 @@ handoff.
    `flamed` at both points; no defect found. Was: No harness kills `flamed` on both sides of the
    result write during a cancel against a late success. Add a leg armed at
    `decide.after_intent` and `decide.after_result`.
-2. **The Complete retry can hold a drain past its deadline.** `internal/agent/node.go`
+2. ~~**The Complete retry can hold a drain past its deadline.**~~ Done 2026-12-25
+   (`fable/drain-deadline`, Nick's ruling of 2026-12-24): the drain deadline and the exit
+   after a fence abandon the retry (`Node.completeAttempt`); the attempt is left to the
+   loss path. Witness: `TestCompleteRetryNeverOutlivesTheNode`. Was: `internal/agent/node.go`
    retries Complete with `time.Sleep` and a background context for up to five minutes.
    Since `flame node drain` now ends the agent, `drain` waits on that loop after the
    deadline. Bound the loop by the drain and test it.
@@ -76,3 +79,8 @@ Part B: a PLAN.md edit, or a line here saying the current behaviour stands.
   deadline; registration after a crash at the new crash point `agent.after_register`
   recovers within the session TTL) and names this file where it does, so tightening
   either is a one-line change to its bound.
+- 2026-12-25, Fable 5.2 (`fable/drain-deadline`): item 2 closed. The agent property's drain
+  bound lost its backoff allowance (`drainGrace + 2*hbEvery + 2*tick`). Not changed, and
+  seen while there: after an `expired` or `unknown_session` fence the agent waits for its
+  attempts before registering again, and an unanswered Complete can hold that wait for
+  the full retry (`agent_work/pain-points/2026-12-25-complete-retry-holds-reregister.md`).
