@@ -33,3 +33,10 @@ lock had demo-s5 fail at its own `docker compose up -d --wait` while another wor
 just recreated the shared container. `run-demos.sh` does not take the gate lock; running
 the demo as `flock /run/lock/flamethrower-gate.lock make demo-s5` passed. Run demo sets
 under the lock too.
+
+Seen again 2026-12-25, chunk n4 (Opus 5.5), under the gate lock: two of four
+`make demo-image` runs failed at "flamed did not come up". The demo's own `docker compose
+up -d --wait` recreated the container (the previous run had been from another worktree)
+and flamed's 10 s health wait in `start_flamed` ran out while SeaweedFS came back.
+`scripts/demo-image.sh` now polls the S3 endpoint after compose and retries flamed once;
+the other demos still have the 10 s wait.
