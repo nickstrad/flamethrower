@@ -189,6 +189,20 @@ func alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z"
 }
 
+// exiting reports whether pid has PF_EXITING set (/proc/<pid>/stat field 9, flags).
+func exiting(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true // gone between the two reads
+	}
+	f := strings.Fields(string(b[strings.LastIndexByte(string(b), ')')+1:]))
+	if len(f) < 7 {
+		return false
+	}
+	flags, err := strconv.ParseUint(f[6], 10, 64)
+	return err == nil && flags&0x4 != 0 // PF_EXITING
+}
+
 func exists(p string) bool { _, err := os.Stat(p); return !errors.Is(err, os.ErrNotExist) }
 
 // startOwner starts the helper and returns it with the PIDs of its VMM stand-in and guard.
@@ -277,8 +291,16 @@ func TestGuardRemovesCgroupOfASlowDyingVMM(t *testing.T) {
 		if exists(dir) {
 			t.Fatalf("trial %d: the guard exited and left the attempt directory", i)
 		}
+		// The cgroup is gone, so the kernel has detached every task from it; a stand-in
+		// still in /proc must be in its last steps of exiting (PF_EXITING). Newer
+		// kernels (GitHub's runner, 7.0) show that window; vm-1's 6.8 rarely did. A
+		// stand-in that is alive and not exiting escaped the kill: that fails at once.
 		if alive(vm) {
-			t.Fatalf("trial %d: the VMM stand-in %d is still alive", i, vm)
+			if !exiting(vm) {
+				t.Fatalf("trial %d: the VMM stand-in %d is still alive and not exiting", i, vm)
+			}
+			t.Logf("trial %d: the stand-in %d was still exiting when the guard finished", i, vm)
+			waitGone(t, "the exiting VMM stand-in", func() bool { return !alive(vm) })
 		}
 	}
 }
