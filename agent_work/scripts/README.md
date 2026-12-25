@@ -37,7 +37,18 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
   `TestAgentAgainstControlPlane`. Last run: vm-1, 2026-12-23, Fable's review of
   `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
+  Since the CI chunk (2026-12-25) the fast budget runs `go test -v` into a log and prints
+  each test that skipped (`gate: fast-budget skip:`), and `GATE_LOG_DIR=DIR` keeps the
+  gate's logs in DIR. It also runs in GitHub Actions on pushes to `main` and on pull
+  requests (`.github/workflows/gate.yml`, as root on the hosted runner; differences:
+  `agent_work/kb/ci-runner-vs-vm1.md`). Last run: see the CI chunk's report.
   Added by Opus 5.5, build, 2026-12-23.
+- `gate-test-list.sh LOG...` — the tests a `go test -v` log ran, one sorted
+  `STATUS name` line each (PASS, FAIL, SKIP; subtests included). Diff two to compare what
+  two gate runs exercised: before and after a change, or vm-1 against the CI runner (the
+  workflow uploads the gate's logs as the artifact `gate-logs`; `gh run download <id>`).
+  Last run: 2026-12-25, CI chunk: vm-1's `test-int` at 14582dd (309 lines) against the
+  runner's; see the chunk report. Added by Opus 5.5, CI chunk, 2026-12-25.
 - `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
   one after another from an emptied demo bucket, one log per
   target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
