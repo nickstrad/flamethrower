@@ -41,8 +41,9 @@ bucket prefix per `New`), skips unless `FLAME_TEST_INT=1`, and is part of the ga
   `result.json`: compare decoded values (pain point
   `2026-12-23-wire-result-is-not-result-json-bytes.md`).
 - Run ad-hoc integration tests under the gate lock (`flock
-  /run/lock/flamethrower-gate.lock go test …`) and never run `docker compose up` from a
-  worktree (pain point `2026-12-23-shared-seaweedfs-recreated-mid-test.md`).
+  /run/lock/flamethrower-gate.lock go test …`). Bring the shared stack up with
+  `scripts/deps-up.sh` (or `make deps-up`); since n2-install it is safe from any worktree
+  (resolved pain point `resolved/2026-12-23-shared-seaweedfs-recreated-mid-test.md`).
 
 ## Agents of another build (Opus 5.5, chunk n2-code, 2026-12-25)
 

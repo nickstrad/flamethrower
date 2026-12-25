@@ -187,3 +187,21 @@ drivers live in `scripts/demo-sN.sh`, not here.
   (x86_64 only): all 45 commands ran with the exit statuses and outputs the guide quotes.
   The review dropped the `--arch arm64` refusal probe (not in the guide; ARM is gone, PLAN.md
   D26). Added by Opus 5.5, UX guide, 2026-12-23.
+- `compose-recreate-probe.sh [GIT-REF]` — does `docker compose up` from a second checkout
+  recreate the containers the first one created? Copies this checkout's `compose.yaml`
+  (and, with a ref, that ref's `compose.yaml` and the file it bind-mounted) into two
+  scratch directories and brings the throwaway project `flamethrower-recreate-probe` up
+  from each, with random host ports; prints `kept` or `recreated` per file and removes
+  the project. Exit 0 when this checkout's file is kept and the old one (the negative
+  leg) recreated. Never touches the shared `flamethrower` project. About a minute.
+  Last run: vm-1, 2026-12-25, chunk n2-install, against 835f6cd: this checkout's
+  `compose.yaml` kept, 835f6cd's (bind-mounted `./deploy/seaweedfs/s3.json`) recreated.
+  Added by Opus 5.5, chunk n2-install, 2026-12-25.
+- `install-control-system-check.sh` — exercises `install-control.sh --system` as root
+  without touching `/etc`: scratch prefix and config directory, runtime units in
+  `/run/systemd/system`, its own Compose project and ports (36532, 36433, 36800, 36890).
+  Checks both units active, `control.env` 0600, flamed running as a dynamic non-root user,
+  a restart after its lock session is terminated, then `--uninstall --purge` leaves
+  nothing. Run under the gate lock. About two minutes. `make demo-install` covers the
+  user mode; this covers the system mode.
+  Last run: see the n2-install work log. Added by Opus 5.5, chunk n2-install, 2026-12-25.

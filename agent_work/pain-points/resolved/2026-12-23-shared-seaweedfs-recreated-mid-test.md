@@ -40,3 +40,17 @@ demo-s0's `--remote` leg failed "flamed did not come up" with an empty flamed lo
 its compose working dir in this worktree, and another worktree's `gate.sh main` was
 running at the same time (the gate lock does not cover every compose call). demo-s0
 alone, rerun under the lock, is the workaround; the summary keeps both results.
+
+Resolved (Opus 5.5, chunk n2-install, 2026-12-25): `compose.yaml` no longer bind-mounts
+anything from the checkout. The S3 identity is delivered with Compose `configs.content`
+(inline, location-free), and `deploy/seaweedfs/s3.json` is gone. Every demo, `gate.sh`
+and `make deps-up` now call `scripts/deps-up.sh`, which skips `docker compose up` when
+both shared containers are already healthy, so a run never touches a healthy stack.
+Evidence: `agent_work/scripts/compose-recreate-probe.sh 835f6cd` (throwaway project,
+two checkout directories) prints this checkout's file kept and 835f6cd's recreated; and
+on the shared stack, `up` from this worktree, from a second worktree at the same commit,
+from the first again and `deps-up.sh` from the second kept the same container IDs and
+start times (`/root/runs/flamethrower-completeness-build-2026-12-25/n2-install-shared-stack.log`,
+RESULT: kept). Transition: until every checkout runs this compose.yaml, an `up` from an
+older checkout (main before the merge, older worktrees) still recreates seaweedfs once,
+and the first `up` from a new one recreates it once back.

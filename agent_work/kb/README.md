@@ -27,6 +27,9 @@ win.
 - [clustertest.md](clustertest.md) — real-process tests (`internal/clustertest`): real
   `flamed`/`flame`/`flame-agent` killed at crash points or by PID, the fake agent, the
   lost-reply proxy, a VM-free real agent, and the facts these tests rely on.
+- [install-gotchas.md](install-gotchas.md) — the installers, units and production Compose
+  stack: location-free compose configs, the manifest, driving `systemctl --user` from
+  root, runtime units, the unit serving an empty database after a loss.
 - [diagrams.md](diagrams.md) — building and checking the C4 diagrams in `docs/diagram/`: the
   three places a picture lives, grid-drawing slips, crossings, citations, GitHub rendering.
 - [ci-runner-vs-vm1.md](ci-runner-vs-vm1.md) — the GitHub Actions runner against vm-1:
