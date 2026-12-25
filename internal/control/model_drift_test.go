@@ -55,6 +55,7 @@ var storeMethods = map[string]string{
 	"UnsettledLost": "reaper", "OrphanRunning": "reaper", "ListNodes": "read",
 	"PruneEvents": "reaper (pruneEvents; events are not compared)", "CapEvents": "reaper (pruneEvents; events are not compared)",
 	"Events":            "not modelled: the job event log is a view (snapshot_int_test.go)",
+	"ListJobsInState":   "not modelled: a read-only listing filtered by state, no transition (clustertest/cli_exit_int_test.go)",
 	"Stats":             "not modelled: /metrics (snapshot_int_test.go)",
 	"RebuildJob":        "not modelled: rebuild from the bucket (rebuild_int_test.go)",
 	"MarkStopRequested": "not modelled: declared on Store, implemented in pgstore, called nowhere in internal/control",
