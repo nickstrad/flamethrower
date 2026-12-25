@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -99,20 +100,95 @@ func evictCmd(env *Env) *cobra.Command {
 }
 
 func drainCmd(env *Env) *cobra.Command {
-	return &cobra.Command{Use: "drain NODE", Args: cobra.ExactArgs(1),
+	var wait bool
+	var timeout time.Duration
+	c := &cobra.Command{Use: "drain NODE", Args: cobra.ExactArgs(1),
 		Short: "Stop granting work to a node; running attempts finish or are handed back",
-		Long:  "Starts a drain: the node gets no new work and leaves once its attempts finish or are handed back.\n\n" + nodeArgHelp,
+		Long: `Starts a drain: the node gets no new work, its running attempts finish or are handed
+back within the drain grace (60 s by default), and then the agent deregisters and the
+node is LEFT. Without --wait the command returns as soon as the drain has started.
+With --wait it returns once the node has left (exit 0), or exits 4 when --timeout runs
+out first.
+
+` + nodeArgHelp,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			id, err := resolveNode(cmd.Context(), env, args[0])
+			if timeout < 0 {
+				return UsageError{errors.New("--timeout must not be negative")}
+			}
+			if timeout > 0 && !wait {
+				return UsageError{errors.New("--timeout needs --wait")}
+			}
+			ctx := cmd.Context()
+			id, err := resolveNode(ctx, env, args[0])
 			if err != nil {
 				return err
 			}
-			if err := env.client().Drain(cmd.Context(), id); err != nil {
+			if err := env.client().Drain(ctx, id); err != nil {
 				return err
 			}
-			if !env.JSON {
-				fmt.Fprintf(env.Out, "%s drained\n", id)
+			if !wait {
+				if !env.JSON {
+					fmt.Fprintf(env.Out, "%s drain started: no new work; it leaves once its attempts finish or are handed back (--wait waits for that)\n", id)
+				}
+				return nil
 			}
-			return nil
+			return waitLeft(ctx, env, id, timeout)
 		}}
+	c.Flags().BoolVar(&wait, "wait", false, "return only when the node has left (LEFT)")
+	c.Flags().DurationVar(&timeout, "timeout", 0, "with --wait: give up after this long (exit 4); 0 waits until the node has left")
+	return c
+}
+
+// waitLeft polls the node list until id is LEFT (N6, edge 22). A node that goes LOST
+// while draining may still come back and finish its drain, so the wait goes on (and
+// says so once). Infrastructure errors while polling are retried.
+func waitLeft(ctx context.Context, env *Env, id domain.NodeID, timeout time.Duration) error {
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	cl := env.client()
+	state, saidLost, saidErr := "", false, false
+	for {
+		ns, err := cl.Nodes(ctx)
+		switch {
+		case err == nil:
+			found := false
+			for _, n := range ns {
+				if n.NodeID == id.String() {
+					found, state = true, n.State
+				}
+			}
+			if !found {
+				return fmt.Errorf("node %s is no longer listed", id)
+			}
+			if state == "LEFT" {
+				if !env.JSON {
+					fmt.Fprintf(env.Out, "%s drained: LEFT\n", id)
+				}
+				return nil
+			}
+			if state == "LOST" && !saidLost {
+				fmt.Fprintf(env.Err, "flame: node %s is LOST (no heartbeats) while draining; still waiting for it to leave\n", id)
+				saidLost = true
+			}
+		case ctx.Err() != nil:
+		case errors.Is(err, domain.ErrInfrastructure) || errors.Is(err, domain.ErrOverload):
+			if !saidErr {
+				fmt.Fprintf(env.Err, "flame: drain --wait %s: %v; still waiting\n", id, err)
+				saidErr = true
+			}
+		default:
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			if timeout > 0 && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return ExitError{ExitNotTerminal, fmt.Errorf("node %s has not left after %s (state %s)", id, timeout, state)}
+			}
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
