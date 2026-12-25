@@ -1468,11 +1468,20 @@ func (w *world) budgetScenario(kind string) {
 		tag = fmt.Sprintf("s%d", w.variant)
 		putImage(w.rt, w.ctx, w.svc, w.mem, tag)
 	}
+	// The attempts flamed already holds as stage_timeout: the scenario waits for a new one.
+	staged := map[domain.AttemptID]bool{}
+	for _, v := range w.jobViews() {
+		for _, a := range v.Attempts {
+			if a.Reason == domain.ReasonStageTimeout {
+				staged[a.AttemptID] = true
+			}
+		}
+	}
 	w.mu.Lock()
 	w.trFaults[kind] = 1
 	n := len(w.hangs)
 	w.mu.Unlock()
-	job := w.submitJob("ok", 250, tag)
+	w.submitJob("ok", 250, tag)
 	held := func() *hangRec {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -1505,20 +1514,23 @@ func (w *world) budgetScenario(kind string) {
 			kind, took, cause, budget, w.describeJobs())
 	}
 	// What flamed must now record, on which attempt, and how long the agent may take.
-	want, bound := domain.ReasonStageTimeout, 2*tick // the outcome upload and Complete take no clock time
-	mine := func(v control.JobView, _ control.AttemptRow) bool { return v.Row.JobID == job }
+	// The held fetch is the first one after the fault was set, of whichever attempt needs
+	// a blob the cache lacks: the scenario's job on its fresh image, or, in a case that has
+	// staged nothing yet, an earlier job on alpine:v1 (and every attempt waiting on that
+	// one fetch times out with it). So: an attempt that was not stage_timeout before. The
+	// outcome upload and Complete take no clock time.
+	want, bound := domain.ReasonStageTimeout, 2*tick
+	mine := func(a control.AttemptRow) bool { return !staged[a.AttemptID] }
 	if kind == "hangPut" {
 		// A stop report rides the next heartbeat (PLAN.md section 2.4). The held upload
-		// is the first outcome.json after the fault was set, of whichever attempt.
+		// is the first outcome.json after the fault was set; its URL names its attempt.
 		want, bound = "stopped:"+domain.ReasonCollectTimeout, hbEvery+2*tick
-		mine = func(_ control.JobView, a control.AttemptRow) bool {
-			return strings.Contains(h.url, a.AttemptID.String())
-		}
+		mine = func(a control.AttemptRow) bool { return strings.Contains(h.url, a.AttemptID.String()) }
 	}
 	w.await(fmt.Sprintf("%s: flamed has not recorded the attempt as %s after the budget ended its transfer", kind, want), in, bound, func() bool {
 		for _, v := range w.jobViews() {
 			for _, a := range v.Attempts {
-				if mine(v, a) && a.Reason == want {
+				if mine(a) && a.Reason == want {
 					return true
 				}
 			}
