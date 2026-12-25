@@ -84,6 +84,8 @@ for name in "$@"; do
     agent; plant internal/agent/node.go $'\t\tsince := n.clk.Now().Sub(n.lastAccepted)\n' $'\t\tsince := time.Since(n.lastAccepted)\n' ;;
   drain-ignored)  # the agent never acts on the drain flamed reports (review finding 3 reverted)
     agent; plant internal/agent/node.go $'\tif resp.Draining && !n.draining {' $'\tif false && resp.Draining && !n.draining {' ;;
+  drain-deadline-ignored)  # the agent hears of the drain but waits its own DrainTimeout, not flamed's deadline (run it with --run '^TestScenarioGuestOutlastsTheOracle$/^drain$')
+    agent; plant internal/agent/node.go $'\t\tdrainFor = min(drainFor, left)\n' $'\t\t_ = left\n' ;;
   stage-wallclock)  # the stage budget runs on the wall clock (strengthening review finding 2 reverted)
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.StageBudget)' 'context.WithTimeout(ctx, g.StageBudget)' ;;
   collect-wallclock)  # the collect budget runs on the wall clock (strengthening review finding 2 reverted)

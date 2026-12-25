@@ -76,6 +76,37 @@ has "the first lines of a long failure" 'line 1$' "$T/long.txt"
 has "the last lines of a long failure" 'line 500$' "$T/long.txt"
 has "a note of what was left out" 'lines left out' "$T/long.txt"
 hasnot "the middle of a long failure" 'line 250$' "$T/long.txt"
+# Astra's review of n5-flake, finding 2: a failing subtest's one assertion between long
+# passing siblings (50 setup lines before it, 165 audit lines after) fell in the part cut
+# out of the middle. The same shape as `go test -v` prints it.
+{
+  printf '=== RUN   TestIntegration\n=== RUN   TestIntegration/setup\n'
+  for i in $(seq 0 49); do echo "    probe_test.go:4: setup $i"; done
+  printf '=== RUN   TestIntegration/verify\n    probe_test.go:5: missing stop report for attempt 17\n=== RUN   TestIntegration/audit\n'
+  for i in $(seq 0 164); do echo "    probe_test.go:6: audit $i"; done
+  printf -- '--- FAIL: TestIntegration (0.00s)\n    --- PASS: TestIntegration/setup (0.00s)\n    --- FAIL: TestIntegration/verify (0.00s)\n    --- PASS: TestIntegration/audit (0.00s)\nFAIL\nFAIL\tpkg/s\t0.1s\n'
+} > "$T/subs.log"
+gate_show_failures "$T/subs.log" > "$T/subs.txt"
+has "a failing subtest's only assertion between long passing siblings" 'missing stop report for attempt 17' "$T/subs.txt"
+has "that subtest's result line" '    --- FAIL: TestIntegration/verify' "$T/subs.txt"
+has "a note that passing subtests' lines were left out" 'of them from subtests that passed' "$T/subs.txt"
+[ "$(wc -l < "$T/subs.txt")" -le 204 ] && echo "  PASS keeps a long failure with subtests within the limit" || { echo "  FAIL prints $(wc -l < "$T/subs.txt") lines for a limit of 200"; FAIL=1; }
+# The failing subtest is itself long, among passing siblings: its own start and end stay,
+# the siblings go first.
+{
+  printf '=== RUN   TestBig\n=== RUN   TestBig/chatty\n'
+  for i in $(seq 1 300); do echo "    s_test.go:1: sibling $i"; done
+  printf '=== RUN   TestBig/broken\n'
+  for i in $(seq 1 400); do echo "    s_test.go:2: broken $i"; done
+  printf '=== RUN   TestBig/late\n'
+  for i in $(seq 1 300); do echo "    s_test.go:3: late $i"; done
+  printf -- '--- FAIL: TestBig (0.00s)\n    --- PASS: TestBig/chatty (0.00s)\n    --- FAIL: TestBig/broken (0.00s)\n    --- PASS: TestBig/late (0.00s)\nFAIL\nFAIL\tpkg/t\t0.1s\n'
+} > "$T/big.log"
+gate_show_failures "$T/big.log" > "$T/big.txt"
+has "the first lines of a long failing subtest" 'broken 1$' "$T/big.txt"
+has "the last lines of a long failing subtest" 'broken 400$' "$T/big.txt"
+hasnot "a passing sibling's lines when the failing subtest fills the limit" 'sibling 1$\|late 300$' "$T/big.txt"
+hasnot "the middle of a long failing subtest" 'broken 200$' "$T/big.txt"
 gate_show_failures "$T/ok.log" > "$T/none.txt"
 [ -s "$T/none.txt" ] && { echo "  FAIL prints something for a log with no failure"; cat "$T/none.txt"; FAIL=1; } || echo "  PASS prints nothing for a log with no failure"
 
@@ -91,6 +122,26 @@ rejects "a profile that missed an event" 'never reached' gate_model_coverage "$T
 rejects "a profile that did not run" 'did not run' gate_model_coverage "$T/none.log" TestModelControlPlane
 printf 'MODEL COVERAGE TestModelControlPlane: not judged (the property failed)\n' > "$T/covfail.log"
 rejects "a profile that failed" 'did not run' gate_model_coverage "$T/covfail.log" TestModelControlPlane
+
+echo "== gate-selftest: agentprop-repeat.sh counts a run only on evidence that it ran and passed"
+# Astra's review of n5-flake, finding 3: with the property skipped, go test exits 0 with
+# "[no tests to run]", and the driver counted the run towards its N of N at full coverage.
+REPEAT=agent_work/scripts/agentprop-repeat.sh
+printf 'testing: warning: no tests to run\nPASS\nok  \tpkg/agentprop\t0.014s [no tests to run]\n' > "$T/rp-none.log"
+printf -- '=== RUN   TestAgentAgainstControlPlane\nMODEL COVERAGE TestAgentAgainstControlPlane: 15/15\n--- PASS: TestAgentAgainstControlPlane (60.00s)\n    --- PASS: TestAgentAgainstControlPlane/drain (20.00s)\nPASS\nok  \tpkg/agentprop\t60.1s\n' > "$T/rp-full.log"
+sed 's#15/15#14/15#' "$T/rp-full.log" > "$T/rp-miss.log"
+sed 's#: 15/15#: not judged (1 of 3 groups ran)#' "$T/rp-full.log" > "$T/rp-group.log"
+grep -v '^MODEL COVERAGE' "$T/rp-full.log" > "$T/rp-nocov.log"
+printf -- '=== RUN   TestOther\n--- PASS: TestOther (1.00s)\nPASS\nok  \tpkg/agentprop\t1.1s\n' > "$T/rp-other.log"
+accepts "a whole-property run at full coverage" $REPEAT --judge 0 "$T/rp-full.log"
+rejects "the property skipped (exit 0, no test ran)" 'no PASS line for TestAgentAgainstControlPlane' $REPEAT --judge 0 "$T/rp-none.log"
+rejects "a whole-property run with no coverage verdict" 'no numeric coverage verdict' $REPEAT --judge 0 "$T/rp-nocov.log"
+rejects "a whole-property run whose verdict is not judged" 'no numeric coverage verdict' $REPEAT --judge 0 "$T/rp-group.log"
+rejects "a whole-property run that missed a region" 'coverage 14/15' $REPEAT --judge 0 "$T/rp-miss.log"
+rejects "a run go test failed, whatever it printed" 'go test exited 1' $REPEAT --judge 1 "$T/rp-full.log"
+accepts "a selected group that passed" $REPEAT --run '^TestAgentAgainstControlPlane$/^drain$' --judge 0 "$T/rp-group.log"
+accepts "a selected test that passed" $REPEAT --run '^TestOther$' --judge 0 "$T/rp-other.log"
+rejects "a selection that matched no test" 'no test passed' $REPEAT --run '^TestNoSuch$' --judge 0 "$T/rp-none.log"
 
 echo "== gate-selftest: check-agent-work.sh, in a throwaway repository"
 R=$T/repo
