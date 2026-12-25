@@ -33,13 +33,18 @@ handoff.
    (`pgstore/membership.go`). The deadlock is retried today.
 5. `FinishAttempt` accepts an unsettled `LOST`, an edge section 2.2 does not have. Charged
    once either way; the planner should say which state a late failure leaves.
-6. A 412 on an agent PUT is taken as done with no `HEAD`; `artifact_conflict` exists
-   nowhere. Harmless while `flamed` re-verifies `output.tar`.
-7. The disk gate does not subtract drives already staged.
-8. The session file is written only after Register succeeds (worst case `node_busy` until
-   the session TTL).
+6. ~~A 412 on an agent PUT is taken as done with no `HEAD`; `artifact_conflict` exists
+   nowhere.~~ Done 2026-12-25 (chunk n5-agent, D32): `Uploads` signs a HEAD beside each
+   PUT; a 412 is followed by it; a different size is `artifact_conflict`
+   (`internal/agent/reasons_test.go`).
+7. ~~The disk gate does not subtract drives already staged.~~ Done 2026-12-25 (chunk
+   n5-agent): `Node.free` subtracts every held attempt's reservation; no claim while it
+   is zero (`internal/agent/diskgate_test.go`).
+8. ~~The session file is written only after Register succeeds.~~ Done 2026-12-25 (chunk
+   n5-agent): written before Register with the candidates that may be live
+   (`internal/agent/sessionfile_test.go`; the agent property's bound is now `tick`).
 9. `/v1/nodes`, the node rows of `/v1/status` and `GET /v1/gc` are unbounded.
-10. `cobra` is pinned at v1.0.0.
+10. ~~`cobra` is pinned at v1.0.0.~~ Done 2026-12-25 (chunk n5-agent): v1.10.2.
 11. Empty join and API tokens only warn.
 12. The I10 property draws six fixed fates; the plan names partial uploads, abandoned
     attempts and old agents alive.
@@ -53,10 +58,10 @@ handoff.
 
 ## Part B: needs a plan change first (planner)
 
-- Every stage error that is not `blob_corrupt` is reported `stage_timeout`; section 4.1 has
-  no other stage reason.
-- A symlink or special file in `/work/out` classifies as `guest_crashed`; the drive format
-  has no commit meaning "output invalid".
+- ~~Every stage error that is not `blob_corrupt` is reported `stage_timeout`.~~ Done
+  2026-12-25 (chunk n5-agent, D32): `stage_failed` / `collect_failed`.
+- ~~A symlink or special file in `/work/out` classifies as `guest_crashed`.~~ Done
+  2026-12-25 (chunk n5-agent, D32): the `invalid` flag, `output_invalid`.
 - A bad token gets 401 with `kind: "validation"`; section 2.5 has no auth kind.
 - `POST /v1/blobs/uploads` now also returns a signed GET for a stored digest, so that
   `flame preflight --remote` can read its probe back. The repair changed the route's row in
