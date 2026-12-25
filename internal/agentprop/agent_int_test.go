@@ -36,7 +36,9 @@
 // VMs, each crash point, each budget run out, a transfer fault) run in a drawn order
 // among random actions, then rapid.T.Repeat over the random actions. A scenario returns
 // only when its region was reached and fails the case if it was not: the fence scenario
-// in every case carries a VM with long enough left to run across SelfFence, and a
+// in every case carries a VM whose guest would outlast the stall across SelfFence and
+// sees it killed there, the drain, evict and supersede scenarios act on a VM whose guest
+// would outlast what their oracle observes (prepvm_edge_int_test.go), and a
 // scenario whose job must wait its turn waits as long as the queue before it can take
 // (queueBound), not a fixed time. A coverage verdict
 // (coverage_test.go) fails the test if the cases together missed a required region, and
@@ -107,6 +109,27 @@ const (
 	// budget is the grant's stage and collect budget (flamed's Limits.StageBudget and
 	// CollectBudget, shortened from 120 s so a case can run one out).
 	budget = 10 * time.Second
+
+	// What each scenario observes of the VM it acts on, and so how long that VM's guest
+	// must have left to run when the scenario begins (prepVM's need). A guest that would
+	// end by itself inside the window lets the scenario's region count while its oracle
+	// has nothing to bite on (Astra's review of n5-flake, finding 1).
+	//
+	// fenceLook: the fence scenario holds the stall until this long after the last
+	// accepted heartbeat. checkSelfFence reports a VM it finds past SelfFence + 2 ticks at
+	// two steps in a row, the second at most SelfFence + 4 ticks after that heartbeat,
+	// which is never later than the scenario's start.
+	fenceLook = selfFence + 6*tick
+	// drainBound: how long after Service.Drain the agent's Run may take to return. An
+	// agent that hears of the drain and ignores flamed's deadline waits for its guests, so
+	// only a guest that would run past this bound makes it late.
+	drainBound = drainGrace + 2*hbEvery + maxBackoff + 2*tick
+	// fencedLook: an evicted or superseded agent learns it at its next heartbeat, at
+	// most hbEvery after the session ended. That is the only moment evict and supersede
+	// observe the VM at: a correct agent has killed it by the time it holds a new session
+	// (or Run returns), and the self-fence watch would kill it 8 s after the last accepted
+	// heartbeat whatever the fenced path did, so a longer guest tells them nothing more.
+	fencedLook = hbEvery
 )
 
 var (
@@ -1075,7 +1098,7 @@ func (w *world) drain(rt *rapid.T) {
 	// deadline flamed set, Releases it and Deregisters. A Complete retry in its backoff
 	// sleep can hold the drain one backoff past the deadline: review minor a4, deferred
 	// (agent_work/questions/2026-12-23-deferred-review-minors.md), so the bound allows it.
-	bound := drainGrace + 2*hbEvery + maxBackoff + 2*tick
+	bound := drainBound
 	start := w.clk.Now()
 	for !in.finished() && w.clk.Now().Sub(start) <= bound {
 		w.advance(tick)
@@ -1379,21 +1402,26 @@ func (w *world) describeJobs() string {
 }
 
 // prepVM ends every fault, makes sure the agent is registered and holds a VM that will
-// still be running need of clock time from now unless something kills it. A VM already
-// running counts only if its guest has that long left (a hang job's guest runs to its
-// 25 s run timeout); otherwise prepVM submits a hang job of its own and waits for such a
-// VM. So the scenario that follows always acts on a VM that outlasts it: before, any
-// running VM was accepted, and a short job's VM could end before the scenario reached its
-// region (Fable's confirm review of the strengthening build).
-func (w *world) prepVM(why string, need time.Duration) {
+// still be running need of clock time from now unless something kills it, and returns
+// that VM. A VM already running counts only if its guest has that long left (a hang job's
+// guest runs to its 25 s run timeout); otherwise prepVM submits a hang job of its own and
+// waits for such a VM. So the scenario that follows always acts on a VM that outlasts it:
+// before, any running VM was accepted, and a short job's VM could end before the scenario
+// reached its region (Fable's confirm review of the strengthening build). need is what
+// the scenario's oracle observes plus a margin (the constants fenceLook, drainBound and
+// fencedLook say what that is for each): a guest that ends by itself before the oracle's
+// last look is not one the oracle can report.
+func (w *world) prepVM(why string, need time.Duration) *vmRec {
 	w.quiet()
 	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, why)
+	var got *vmRec
 	carried := func() bool {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		now := w.clk.Now()
 		for _, v := range w.vms {
 			if v.alive && v.gen == in.gen && !v.endsBy.IsZero() && v.endsBy.Sub(now) >= need {
+				got = v
 				return true
 			}
 		}
@@ -1401,20 +1429,27 @@ func (w *world) prepVM(why string, need time.Duration) {
 	}
 	if carried() {
 		w.stats.add("prepVM: a running VM with long enough left")
-		return
+		return got
 	}
 	w.submitJob("hang", 0, "v1")
 	w.stats.add("prepVM: its own hang job")
 	w.await(why+": no VM with "+need.String()+" left to run was started", in, w.queueBound(), carried)
+	return got
 }
 
 // fenceScenario: a VM runs, then the control plane hangs every call until well past
 // SelfFence since the last accepted heartbeat. The watch must kill the VM (review a2);
-// checkSelfFence reports it if it does not. The scenario fails if it did not carry a
-// running VM across SelfFence: every case reaches the region, not only every run.
+// checkSelfFence reports it if it does not. The VM is one whose guest would run past the
+// end of the stall (fenceLook, and a step), so nothing but the watch ends it while
+// checkSelfFence looks: a guest with less left could end by itself between the step that
+// counts the region and the second look the oracle needs, and the case would pass with
+// the watch disabled (Astra's review of n5-flake, finding 1; the witness is
+// TestFenceScenarioGuestOutlastsTheOracle). The scenario fails if it did not carry that
+// VM across SelfFence, or if the VM was not killed there: every case reaches the region,
+// not only every run, and reaches it with the oracle able to bite.
 func (w *world) fenceScenario() {
 	const region = "self-fence: a running VM crossed SelfFence"
-	w.prepVM("fence scenario", selfFence+2*tick)
+	vm := w.prepVM("fence scenario", fenceLook+tick)
 	in := w.current()
 	crossed := w.stats.get(region)
 	w.mu.Lock()
@@ -1429,17 +1464,27 @@ func (w *world) fenceScenario() {
 		w.mu.Lock()
 		since := w.clk.Now().Sub(in.lastAccepted)
 		w.mu.Unlock()
-		if since > selfFence+6*tick || in.finished() {
+		if since > fenceLook || in.finished() {
 			break
 		}
 		w.advance(tick)
 	}
+	w.mu.Lock()
+	last, alive, end, endsBy := in.lastAccepted, vm.alive, vm.end, vm.endsBy
+	w.mu.Unlock()
 	w.liftStall()
 	w.settle()
 	if w.stats.get(region) == crossed {
 		w.rt.Fatalf("fence scenario: no running VM was carried past SelfFence (the agent instance: finished=%v err=%v)\n%s",
 			in.finished(), in.err, w.describeJobs())
 	}
+	// The VM prepVM chose ran past SelfFence and was killed before its guest's own end.
+	// (Had it still been running, checkSelfFence has failed the case already.)
+	if alive || end.Sub(last) <= selfFence || !end.Before(endsBy) {
+		w.rt.Fatalf("fence scenario: VM %s was not ended by the self-fence watch: alive=%v, ended %s after the last accepted heartbeat (SelfFence %s), %s before its guest's own end (the agent instance: finished=%v err=%v)\n%s",
+			vm.attempt, alive, end.Sub(last), selfFence, endsBy.Sub(end), in.finished(), in.err, w.describeJobs())
+	}
+	w.stats.add("fence scenario: the chosen VM was killed past SelfFence")
 }
 
 // crashRunAt arms an attempt crash point and runs a short job until an attempt reaches
@@ -1570,11 +1615,11 @@ func (w *world) transferScenario() {
 func (w *world) scenarios(rt *rapid.T) map[string]func() {
 	return map[string]func(){
 		"fence": w.fenceScenario,
-		// Each acts on a VM that would outlast the action: still running at the drain
-		// deadline, at the heartbeat that fences, at the kill.
-		"drain":                       func() { w.prepVM("before drain", drainGrace+2*hbEvery); w.drain(rt) },
-		"evict":                       func() { w.prepVM("before evict", 2*hbEvery); w.evict(rt) },
-		"supersede":                   func() { w.prepVM("before supersede", 2*hbEvery); w.supersede(rt) },
+		// Each acts on a VM whose guest would run past the last moment the action's oracle
+		// observes (drainBound, fencedLook), so only the agent's kill can end it in time.
+		"drain":                       func() { w.prepVM("before drain", drainBound+2*tick); w.drain(rt) },
+		"evict":                       func() { w.prepVM("before evict", 2*fencedLook); w.evict(rt) },
+		"supersede":                   func() { w.prepVM("before supersede", 2*fencedLook); w.supersede(rt) },
 		"restart":                     func() { w.prepVM("before restart", tick); w.restart(rt) },
 		"crash:agent.before_upload":   func() { w.crashRunAt("agent.before_upload") },
 		"crash:agent.before_outcome":  func() { w.crashRunAt("agent.before_outcome") },
