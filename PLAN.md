@@ -299,9 +299,15 @@ object store, so it lives in Postgres.
 - **Register** `(node_id, session_id, name, arch, capacity, capabilities, firecracker
   version, join token, supersedes?)`. Idempotent: repeating it for the node's current
   session returns the same answer. For a node with a *different* live session it is
-  refused (`409 node_busy`) unless `supersedes` names that live session's ID. The agent
-  keeps its last session ID in the state directory, so a restarted agent can take over at
-  once, and only it can. The superseded session's attempts go through the loss path below.
+  refused (`409 node_busy`) unless `supersedes` names that live session's ID; a
+  `supersedes` that names no live session is ignored when the node has none, and refused
+  `node_busy` when another is live. The agent keeps the session file in the state
+  directory, so a restarted agent can take over at once, and only it can. The file is
+  written **before** Register (section 13.1): it names the new session, then the sessions
+  that may still be live from before, newest first (at most four). A restart tries each
+  as `supersedes` in turn while the answer is `node_busy`, so a crash on either side of
+  Register costs no session-TTL wait; after Register succeeds the file names the new
+  session alone. The superseded session's attempts go through the loss path below.
 - **Heartbeat** `(session, seq, holding[], started[], stopped[], free)` every 2 s. `seq`
   rises by one per beat; a beat whose `seq` is not above the last one accepted changes
   nothing. `holding` names every attempt the agent holds, from the moment it has the grant
@@ -416,7 +422,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
 | `POST /v1/sessions/{session_id}/heartbeats` | `seq` not above the last accepted → no change. |
 | `PUT /v1/sessions/{session_id}/claims/{claim_id}` | Same `claim_id` → same grants. |
-| `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only; repeatable. |
+| `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only: a create-if-absent PUT per name, each with a signed `HEAD` of the same key (`head`) for the check that follows a 412 (section 2.3, D32); repeatable. |
 | `POST /v1/attempts/{attempt_id}/complete`, `/release` | Idempotent by attempt ID. |
 | `DELETE /v1/sessions/{session_id}`, `POST /v1/nodes/{node_id}/drain`, `/evict` | Idempotent. |
 
@@ -548,7 +554,12 @@ block 1 …              payload: one tar stream, zero-padded to a whole block.
   is extracted.
 - **The exit code lives in the commit record**, not in the payload. A valid empty output is
   a committed record over an empty tar stream. If `/work/out` does not fit, the guest
-  commits a record with the `overflow` flag and no payload.
+  commits a record with the `overflow` flag and no payload. If `/work/out` holds a link
+  or special file, or breaks a tar limit, the guest commits a record with the `invalid`
+  flag and no payload (D32), so the host reads `output_invalid`, not `guest_crashed`. The
+  two flags are exclusive. A reader that predates `invalid` rejects the record as an
+  unknown flag, which is also `output_invalid`; the format version and `init_contract`
+  do not change.
 
 How the agent classifies an attempt, in this order of precedence:
 
@@ -556,9 +567,9 @@ How the agent classifies an attempt, in this order of precedence:
 |---|---|---|
 | 1 | The agent killed the VM for a stop request or self-fence | no outcome; reported `stopped` |
 | 2 | The agent killed the VM at the run deadline | `TIMED_OUT` (even if a commit record is present) |
-| 3 | Stage or collect budget ran out, or a blob failed its digest | `FAILED` `stage_timeout` / `collect_timeout` / `blob_corrupt` |
+| 3 | Stage or collect budget ran out; a stage or collect step failed for another reason before its budget ended (D32); a blob failed its digest; the attempt's own upload key holds a different object (section 2.3) | `FAILED` `stage_timeout` / `collect_timeout`; `stage_failed` / `collect_failed`; `blob_corrupt`; `artifact_conflict`. A collect that cannot write `outcome.json` is reported in the heartbeat's `stopped` list with the same reason and charged through the loss path |
 | 4 | The VM exited; block 0 is all zero | `FAILED` `guest_crashed` (covers guest OOM: the kernel panics and the VM exits) |
-| 5 | Block 0 or the payload fails any check above | `FAILED` `output_invalid` |
+| 5 | Block 0 or the payload fails any check above, or a valid record with the `invalid` flag (D32) | `FAILED` `output_invalid` |
 | 6 | Valid record with the `overflow` flag | `FAILED` `output_too_large` |
 | 7 | Valid record, exit code ≠ 0 | `FAILED` `exit_nonzero`; the output is still uploaded |
 | 8 | Valid record, exit code 0 | `SUCCEEDED` |
@@ -600,7 +611,7 @@ allows and get no interface and no fake.
 | Firecracker | `github.com/firecracker-microvm/firecracker-go-sdk`, only if it wins the slice 0 qualification (section 6.1) | `internal/vmm/firecracker` |
 | Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go`, and test-helper packages named `*test` (`objstoretest`, `runnertest`, `vmmtest`) that no binary links (enforced by `check-imports.sh`) |
 | Test diffs | `github.com/google/go-cmp` | `*_test.go` only |
-| CLI | `github.com/spf13/cobra` | `internal/cli`, `cmd/` |
+| CLI | `github.com/spf13/cobra` v1.10.2, the current release (moved from v1.0.0 by chunk n5-agent, PLAN.md 13.1): released 2025-12-03, Apache-2.0, repository active (last push 2026-12-19, 536 open issues and pull requests on 2026-12-25). Its default `completion` command is switched off so the command set stays the documented one | `internal/cli`, `cmd/` |
 | SDK logger | `github.com/sirupsen/logrus` v1.8.1, only because the Firecracker SDK's `WithLogger` takes a logrus entry (added in the repair round, 2026-12-23) | `internal/vmm/firecracker` (the SDK launcher only) |
 | IDs | `github.com/google/uuid` (UUIDv7) | `internal/domain` (the one exception to stdlib-only there) |
 | Concurrency | `golang.org/x/sync` (`errgroup`, `semaphore`, `singleflight`) | anywhere outside `internal/domain` |

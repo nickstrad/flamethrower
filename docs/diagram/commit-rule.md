@@ -107,7 +107,7 @@ sequenceDiagram
 
 | Arrow | From → to | What it carries | Carried by |
 |---|---|---|---|
-| (1) | flame-agent → Object store | signed create-if-absent PUTs of `output.tar` and the log segments under the attempt's prefix | `internal/agent/node.go:Node.upload`, `internal/httpapi/transfer.go:Transfer.Put` |
+| (1) | flame-agent → Object store | signed create-if-absent PUTs of `output.tar` and the log segments under the attempt's prefix; a 412 is followed by a signed HEAD (same size: done; different: `artifact_conflict`) | `internal/agent/node.go:Node.upload`, `internal/httpapi/transfer.go:Transfer.Put`, `internal/httpapi/transfer.go:Transfer.Head` |
 | (2) | flame-agent → Object store | `outcome.json`, written last: its presence means the attempt's files are all there | `internal/agent/node.go:Node.upload` |
 | (3) | flame-agent → HTTP API | `POST /v1/attempts/{attempt_id}/complete`, repeated until a definite answer | `POST /v1/attempts/{attempt_id}/complete`, `internal/httpapi/client.go:Client.Complete` |
 | (4) | HTTP API → Use cases | `Service.Complete(attempt_id)`, idempotent by attempt ID | `internal/httpapi/server.go:Server.complete` |

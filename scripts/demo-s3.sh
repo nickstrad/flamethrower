@@ -134,20 +134,20 @@ for p in agent.before_upload agent.before_outcome agent.before_complete; do
   wait_state "$JID" SUCCEEDED
 done
 
-# Crash points around the session file (agent.after_register: flamed holds the new
-# session, the state directory still names the old one; agent.after_session_file: both
-# name the new one). After after_register the restarted agent is refused node_busy until
-# the new session's TTL runs out (deferred minor a6), so it is restarted after that.
+# Crash points around the session file, which is written before Register (PLAN.md
+# section 13.1) and names the new session and the one live before it.
+# agent.after_session_file: flamed still holds the previous session; agent.after_register:
+# flamed holds the new one. Either way the restarted agent supersedes the live session at
+# once: it must register within 5 s, half the 10 s session TTL it used to wait out.
 for p in agent.after_register agent.after_session_file; do
   stop_proc a1; FLAME_CRASH_AT=$p start_agent a1 "${AGENT_FLAGS[@]}"
   await_crash a1 $p
-  [ $p = agent.after_register ] && sleep 13
   # The log is appended across restarts: the restart must add a registration.
   before=$(grep -c '"registered"' "$W/logs/a1.log")
   start_agent a1 "${AGENT_FLAGS[@]}"
   ok=0
-  for _ in $(seq 1 100); do [ "$(grep -c '"registered"' "$W/logs/a1.log")" -gt "$before" ] && alive a1 && { ok=1; break; }; sleep 0.2; done
-  [ $ok = 1 ] && note "a1 registered again after crashing at $p" || bad "a1 did not register again after crashing at $p"
+  for _ in $(seq 1 25); do [ "$(grep -c '"registered"' "$W/logs/a1.log")" -gt "$before" ] && alive a1 && { ok=1; break; }; sleep 0.2; done
+  [ $ok = 1 ] && note "a1 registered again within 5 s after crashing at $p" || bad "a1 did not register again within 5 s after crashing at $p"
 done
 
 echo "-- object store stopped for 10 s while jobs run and heartbeats continue"

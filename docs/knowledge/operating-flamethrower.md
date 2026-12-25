@@ -48,11 +48,13 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
 - Crash points: flamed `submit.after_intent`, `submit.after_spec`, `decide.after_intent`,
   `decide.after_result`, `complete.after_charge`, `loss.before_charge`; agent
   `agent.before_upload`, `agent.before_outcome`, `agent.before_complete`,
-  `agent.after_register` (flamed accepted the new session; the state directory still
-  names the previous one, so a restart is answered `node_busy` until that session's TTL
-  runs out) and `agent.after_session_file` (the file names the new session; a restart
-  supersedes it at once). The last two are reached at every registration, including the
-  one after an `expired` fence. `internal/agentprop` drives all five in process.
+  `agent.after_session_file` (the session file, written before Register, names the new
+  session and the sessions that may still be live; flamed has not seen the new one, and a
+  restart supersedes the one that is live) and `agent.after_register` (flamed accepted the
+  new session; the file still lists it first, and a restart supersedes it at once). Since
+  chunk n5-agent neither waits out the session TTL (PLAN.md section 13.1). The last two
+  are reached at every registration, including the one after an `expired` fence.
+  `internal/agentprop` drives all five in process.
 
 ## flame-agent
 Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_STATE_DIR`,

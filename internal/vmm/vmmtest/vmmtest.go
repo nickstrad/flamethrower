@@ -9,6 +9,7 @@ package vmmtest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ type Behaviour struct {
 	Crash    bool              // die without committing (guest_crashed)
 	Garbage  bool              // write a corrupt commit record (output_invalid)
 	Overflow bool              // commit an overflow record
+	Link     bool              // leave a symlink in /work/out (the guest commits an invalid record)
 	Hang     bool              // never finish (until killed)
 }
 
@@ -205,7 +207,13 @@ func (r *Runner) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 			return res, err
 		}
 	}
-	if _, err := guestio.WriteDrive(out, spec.AttemptID, b.ExitCode, outDir, size, lim); err != nil {
+	if b.Link {
+		if err := os.Symlink("/etc/passwd", filepath.Join(outDir, "link")); err != nil {
+			return res, err
+		}
+	}
+	if _, err := guestio.WriteDrive(out, spec.AttemptID, b.ExitCode, outDir, size, lim); err != nil &&
+		!errors.Is(err, guestio.ErrOutputRejected) { // committed as invalid, as flame-init does
 		return res, fmt.Errorf("vmmtest: commit: %w", err)
 	}
 	return res, nil
