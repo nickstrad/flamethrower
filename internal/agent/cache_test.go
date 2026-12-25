@@ -111,6 +111,10 @@ func (f *fakeTransfer) Put(context.Context, SignedURL, io.Reader, int64) error {
 	return errors.New("the cache never uploads")
 }
 
+func (f *fakeTransfer) Head(context.Context, SignedURL) (int64, error) {
+	return 0, errors.New("the cache never asks for a HEAD")
+}
+
 // hold makes every Get from now on stop half way until the returned func is called.
 func (f *fakeTransfer) hold() (release func()) {
 	f.mu.Lock()

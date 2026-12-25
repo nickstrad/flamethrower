@@ -47,20 +47,37 @@ func (w *driveWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// ErrOutputRejected is returned by WriteDrive together with a committed record: the
+// tree broke a tar rule or a limit, so the drive now holds an invalid record (FlagInvalid,
+// no payload). It wraps the ErrTarInvalid or ErrLimit that named the cause. It is the only
+// error this package returns alongside a committed record.
+var ErrOutputRejected = errors.New("guestio: output rejected, committed as invalid")
+
 // WriteDrive packs srcDir (as PackDir) into the payload area, syncs, then writes and
 // syncs the commit record. If the tar stream does not fit in deviceSize-BlockSize it
-// commits an overflow record (FlagOverflow, no payload) instead. A tar rule or limit
-// failure (ErrTarInvalid, ErrLimit) commits nothing. Block 0 is zeroed and synced before
-// the payload is written, so a crash at any point before the final sync leaves the
-// drive "not committed". It returns the record written.
+// commits an overflow record (FlagOverflow, no payload) instead. If the tree breaks a tar
+// rule or a limit (a link or special file in /work/out, PLAN.md D32) it commits an
+// invalid record (FlagInvalid, no payload) and returns it with an error wrapping
+// ErrOutputRejected and the cause. Block 0 is zeroed and synced before the payload is
+// written, so a crash at any point before the final sync leaves the drive "not
+// committed". It returns the record written.
 func WriteDrive(dev Device, attemptID string, exitCode int32, srcDir string, deviceSize int64, lim Limits) (Record, error) {
-	return writeDrive(dev, attemptID, exitCode, deviceSize, func(w io.Writer) (uint32, error) {
+	rec, err := writeDrive(dev, attemptID, exitCode, deviceSize, func(w io.Writer) (uint32, error) {
 		return PackDir(w, srcDir, lim)
 	})
+	if errors.Is(err, ErrTarInvalid) || errors.Is(err, ErrLimit) {
+		inv := Record{AttemptID: attemptID, Flags: FlagInvalid, ExitCode: exitCode}
+		if cerr := commit(dev, inv); cerr != nil {
+			return Record{}, cerr
+		}
+		return inv, fmt.Errorf("%w: %w", ErrOutputRejected, err)
+	}
+	return rec, err
 }
 
-// WriteDriveEntries is WriteDrive for an in-memory tree (PackEntries order and rules).
-// The host builds input drives this way.
+// WriteDriveEntries is WriteDrive for an in-memory tree (PackEntries order and rules),
+// except that a tar rule or limit failure commits nothing: the host builds input drives
+// this way, and a bad input is the host's error, not the guest's.
 func WriteDriveEntries(dev Device, attemptID string, exitCode int32, entries []Entry, deviceSize int64, lim Limits) (Record, error) {
 	return writeDrive(dev, attemptID, exitCode, deviceSize, func(w io.Writer) (uint32, error) {
 		return PackEntries(w, entries, lim)
@@ -133,8 +150,8 @@ func commit(dev Device, rec Record) error {
 
 // ReadDrive verifies a drive of deviceSize bytes and returns its record and its tar
 // payload (unpadded). Order: block 0 must decode (ErrNotCommitted, ErrBadRecord) and
-// name wantAttempt (ErrWrongAttempt); an overflow record is returned with a nil payload
-// and a nil error; the declared length must fit the device (ErrTooLarge); the payload
+// name wantAttempt (ErrWrongAttempt); an overflow or invalid record is returned with a
+// nil payload and a nil error (the caller reads its flag); the declared length must fit the device (ErrTooLarge); the payload
 // must hash to the declared digest (ErrPayloadDigest); the tar stream must pass
 // ValidateTar with the declared entry count (ErrTarInvalid, ErrLimit). The padding after
 // the payload is not inspected. Read errors other than a short read are returned
@@ -157,7 +174,7 @@ func ReadDrive(r io.ReaderAt, deviceSize int64, wantAttempt string, lim Limits) 
 	if rec.AttemptID != wantAttempt {
 		return Record{}, nil, fmt.Errorf("guestio: read drive: %w: record names %s, want %q", ErrWrongAttempt, rec.AttemptID, wantAttempt)
 	}
-	if rec.Overflow() {
+	if rec.NoPayload() {
 		return rec, nil, nil
 	}
 	if rec.PayloadLen > uint64(deviceSize-BlockSize) || rec.PayloadLen > math.MaxInt {

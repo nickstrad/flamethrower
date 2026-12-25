@@ -47,6 +47,9 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		Short:         "Flamethrower: run batch jobs in Firecracker microVMs on a cluster",
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		// cobra 1.2+ adds a `completion` command by default; the CLI's command set is the
+		// one README.md and docs/ux-work-guide.md document, so it stays off.
+		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
 	}
 	root.PersistentFlags().BoolVar(&env.JSON, "json", false, "machine-readable JSON output")
 	root.PersistentFlags().StringVar(&env.URL, "url", envOr("FLAME_URL", "http://127.0.0.1:7700"), "flamed's advertised URL (env FLAME_URL)")

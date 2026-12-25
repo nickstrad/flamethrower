@@ -67,6 +67,17 @@ run_case run_timeout      TIMED_OUT/run_timeout     null ""         --timeout 3s
 run_case output_too_large FAILED/output_too_large   0    ""         --output-mib 1 -- /bin/sh -c 'head -c 3000000 /dev/zero > /work/out/big'
 run_case guest_crash      FAILED/guest_crashed      null ""         -- /bin/sh -c 'echo c > /proc/sysrq-trigger; sleep 30'
 run_case guest_oom        FAILED/guest_crashed      null ""         --mem-mib 128 --scratch-mib 16 -- /bin/sh -c 'a=xxxxxxxx; while true; do a="$a$a"; done'
+# Row 5 (PLAN.md D32): a link in /work/out is committed as an invalid record, not left
+# uncommitted (which read guest_crashed before), and nothing is published.
+run_case output_link      FAILED/output_invalid     0    ""         --out "$W/out-link" -- /bin/sh -c 'echo kept > /work/out/a.txt; ln -s /etc/passwd /work/out/link'
+# The same guest without --json echoes its console: flame-init names the refused file.
+$FLAME run-local -- /bin/sh -c 'ln -s /etc/passwd /work/out/link' > "$W/link-console.out" 2>&1
+if grep -q 'flame-init: /work/out not published.*"link"' "$W/link-console.out" && grep -q 'FAILED output_invalid' "$W/link-console.out"; then
+  echo "  PASS output_link: the guest named the refused file on the console: $(grep -o 'flame-init: /work/out not published.*' "$W/link-console.out" | head -1 | cut -c1-90)"
+else echo "  FAIL output_link: no flame-init refusal line naming the link"; tail -3 "$W/link-console.out"; FAIL=1; fi
+n=$(find "$W/out-link" -mindepth 1 2>/dev/null | wc -l)
+[ "$n" = 0 ] && echo "  PASS negative leg: --out is left empty for the invalid output (it held a.txt and a link)" \
+  || { echo "  FAIL negative leg: $n entries published for an invalid output"; FAIL=1; }
 WANT_TRUNC=true run_case chatty_log_cap SUCCEEDED/ok   0    "$EMPTY"   --log-mib 1 --timeout 120s -- /bin/sh -c 'yes chatty-guest-line-0123456789 | head -c 1200000'
 run_case children_left    SUCCEEDED/ok              0    "$CHILD"   -- /bin/sh -c 'sleep 1000 & sleep 1000 & echo done > /work/out/d.txt'
 

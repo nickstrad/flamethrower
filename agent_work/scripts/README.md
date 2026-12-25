@@ -51,10 +51,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   (`gate_show_failures`); a gate that failed without `GATE_LOG_DIR` keeps its full test
   logs under `/tmp/flamethrower-gate-failed/<UTC>-<sha>/` (`GATE_KEEP_DIR` overrides) and
   prints the path; and `make test-seeds` replays two seeds. Last run: vm-1,
-  2026-12-25, chunk n5-flake, twice in a row on its final commit; verdicts and logs in
+  2026-12-25, chunk n5-flake, twice in a row; verdicts and logs in
   `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-report.md` (before
-  that: 2026-12-23, `opus/arm-removal` at d000ed7, `GATE: PASS` on the first run, 31/31,
-  15/15, 15/15, about 6 minutes).
+  that: 2026-12-25, chunk n5-agent at 1b6901c, `GATE: PASS` on the first run, 31/31,
+  15/15, 15/15).
   Added by Opus 5.5, build, 2026-12-23.
 - `gate-test-list.sh LOG...` — the tests a `go test -v` log ran, one sorted
   `STATUS name` line each (PASS, FAIL, SKIP; subtests included). Diff two to compare what
@@ -68,7 +68,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
   line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
   it boots VMs, so not beside a gate or another demo. Last run: vm-1, 2026-12-23, Fable's
   review of `opus/arm-removal` at d000ed7, with `probe-s8` named as an extra target: ten
-  of ten `VERDICT: PASS`, about 20 minutes. Added by Opus 5.5, strengthening repair round, 2026-12-23.
+  of ten `VERDICT: PASS`, about 20 minutes. Since then: vm-1, 2026-12-25, chunk n5-agent at 1b6901c:
+  nine of ten PASS, demo-s5 FAIL at `docker compose up` while another session had just
+  recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
@@ -121,6 +123,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   PNGs. About 15 s a page. Last run: vm-1, 2026-12-25, chunk c4, all six
   `docs/diagram/*.md` files on `completeness/c4`: one rendered SVG diagram each, PNGs
   inspected. Added by Opus 5.5, chunk c4, 2026-12-25.
+- `cli-diff.sh OLD_FLAME NEW_FLAME [ARGS-FILE]` — runs two `flame` binaries with the same
+  argument lists (help, usage errors, unknown commands and flags; nothing that needs a
+  control plane) and diffs stdout, stderr and exit status per list; exit 0 only when all
+  are identical. For a CLI dependency bump or a command-tree refactor. No services, no
+  VMs; under a second. Last run: vm-1, 2026-12-25, chunk n5-agent, cobra v1.0.0 against
+  v1.10.2: 21 invocations, one difference, in cobra's hidden `__complete` directive (the
+  default `completion` command is switched off). Added by Opus 5.5, chunk n5-agent,
+  2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.

@@ -67,6 +67,8 @@ func FuzzDecodeRecord(f *testing.F) {
 	f.Add(b)
 	b, _ = EncodeRecord(Record{AttemptID: fuzzAttempt, Flags: FlagOverflow})
 	f.Add(b)
+	b, _ = EncodeRecord(Record{AttemptID: fuzzAttempt, Flags: FlagInvalid, ExitCode: 3})
+	f.Add(b)
 	f.Add(make([]byte, BlockSize))
 	f.Add([]byte{})
 	f.Fuzz(func(t *testing.T, block []byte) {
@@ -110,9 +112,9 @@ func FuzzReadDrive(f *testing.F) {
 		if rec.AttemptID != fuzzAttempt {
 			t.Fatalf("accepted a record for %s", rec.AttemptID)
 		}
-		if rec.Overflow() {
+		if rec.NoPayload() {
 			if payload != nil {
-				t.Fatalf("overflow record with a payload")
+				t.Fatalf("overflow or invalid record with a payload")
 			}
 			return
 		}

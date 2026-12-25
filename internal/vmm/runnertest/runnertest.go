@@ -66,6 +66,10 @@ func Cases(timeoutScale time.Duration) []Case {
 		{Name: "output_too_large", Command: []string{"/bin/sh", "-c", "head -c 2000000 /dev/zero > /work/out/big"}, Res: tiny,
 			RunTimeout: 30 * timeoutScale,
 			Want:       domain.Classification{State: domain.AttemptFailed, Reason: domain.ReasonOutputTooLarge}, WantExit: i32(0)},
+		// D32: a link in /work/out is committed as an invalid record, not left uncommitted.
+		{Name: "output_link", Command: []string{"/bin/sh", "-c", "echo kept > /work/out/a.txt; ln -s /etc/passwd /work/out/link"},
+			Res: small, RunTimeout: 30 * timeoutScale,
+			Want: domain.Classification{State: domain.AttemptFailed, Reason: domain.ReasonOutputInvalid}, WantExit: i32(0)},
 		{Name: "children_left_running", Command: []string{"/bin/sh", "-c", "sleep 1000 & echo spawned; echo done > /work/out/d.txt"},
 			Res: small, RunTimeout: 30 * timeoutScale,
 			Want: domain.Classification{State: domain.AttemptSucceeded, Reason: domain.ReasonOK}, WantExit: i32(0),
@@ -100,6 +104,8 @@ func ScriptFor() vmmtest.Script {
 			return vmmtest.Behaviour{Crash: true}
 		case strings.Contains(cmd, "/dev/zero"):
 			return vmmtest.Behaviour{Overflow: true}
+		case strings.Contains(cmd, "ln -s"):
+			return vmmtest.Behaviour{Files: map[string][]byte{"a.txt": []byte("kept\n")}, Link: true}
 		case strings.Contains(cmd, "spawned"):
 			return vmmtest.Behaviour{Console: []byte("spawned\n"), Files: map[string][]byte{"d.txt": []byte("done\n")}}
 		case strings.Contains(cmd, "rootfs-write-probe"):

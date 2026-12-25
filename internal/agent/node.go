@@ -26,7 +26,11 @@ type Config struct {
 	FCVersion    string
 	Capacity     Capacity
 	CacheBytes   int64
-	DiskReserve  int64
+	// DiskReserve is the free disk under StateDir the agent always leaves (PLAN.md section
+	// 4, step 3: default 2 GiB).
+	DiskReserve int64
+	// DiskFree reads the free bytes of the file system holding a directory (nil: statfs).
+	DiskFree     func(dir string) (int64, error)
 	SelfFence    time.Duration
 	DrainTimeout time.Duration
 	CallTimeout  time.Duration
@@ -116,6 +120,9 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 		cfg.ClaimTimeout = 30 * time.Second
 	}
 	cfg.Clock = clockOr(cfg.Clock)
+	if cfg.DiskFree == nil {
+		cfg.DiskFree = diskFree
+	}
 	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep, clk: cfg.Clock,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
 		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
@@ -155,8 +162,13 @@ func writeFileSync(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// identity loads or creates the node ID and reads the last session ID.
-func (n *Node) identity() (*domain.SessionID, error) {
+// maxSessionCandidates bounds the session file: the sessions of this node that may still
+// be live at flamed, newest first.
+const maxSessionCandidates = 4
+
+// identity loads or creates the node ID and reads the session file: the sessions this
+// node may still own at flamed, newest first.
+func (n *Node) identity() ([]domain.SessionID, error) {
 	p := filepath.Join(n.cfg.StateDir, "node_id")
 	if s, ok := readID(p); ok {
 		id, err := domain.ParseNodeID(s)
@@ -170,31 +182,81 @@ func (n *Node) identity() (*domain.SessionID, error) {
 			return nil, err
 		}
 	}
-	if s, ok := readID(filepath.Join(n.cfg.StateDir, "session_id")); ok {
-		if sid, err := domain.ParseSessionID(s); err == nil {
-			return &sid, nil
-		}
-	}
-	return nil, nil
+	return readSessions(filepath.Join(n.cfg.StateDir, "session_id")), nil
 }
 
-func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error {
-	sid := domain.NewSessionID()
-	req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
-		Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: supersedes}
-	var resp RegisterResp
-	var err error
-	for try := 0; ; try++ {
-		cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
-		resp, err = n.cp.Register(cctx, req)
-		cancel()
-		var fe *FencedError
-		if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+// readSessions reads the session file: one session ID per line, newest first. Lines that
+// do not parse are skipped (a torn file names fewer candidates, never a wrong one).
+func readSessions(path string) []domain.SessionID {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []domain.SessionID
+	for _, line := range strings.Fields(string(b)) {
+		if sid, err := domain.ParseSessionID(line); err == nil && len(out) < maxSessionCandidates {
+			out = append(out, sid)
+		}
+	}
+	return out
+}
+
+func writeSessions(path string, sids []domain.SessionID) error {
+	var b strings.Builder
+	for i, s := range sids {
+		if i == maxSessionCandidates {
 			break
 		}
-		n.log.Warn("register failed; retrying", "err", err)
-		if !n.sleepCtx(ctx, backoffDelay(try)) {
-			return ctx.Err()
+		b.WriteString(s.String() + "\n")
+	}
+	return writeFileSync(path, []byte(b.String()))
+}
+
+// register starts a new session. The session file is written before Register is sent
+// (PLAN.md section 13.1): it names the new session first, then candidates, the sessions
+// that may still be live from before. Whichever side of Register a crash falls on, the
+// next start names the live session in supersedes and takes over at once instead of
+// waiting out the session TTL: the new session if Register landed, otherwise the one that
+// was live before. Register is tried with each candidate as supersedes in turn while
+// flamed answers node_busy (a candidate that names no live session is answered so when
+// another session is live, and ignored when none is).
+func (n *Node) register(ctx context.Context, candidates []domain.SessionID) error {
+	sid := domain.NewSessionID()
+	file := filepath.Join(n.cfg.StateDir, "session_id")
+	if err := writeSessions(file, append([]domain.SessionID{sid}, candidates...)); err != nil {
+		return err
+	}
+	// Crash points around the session file (docs/knowledge/operating-flamethrower.md).
+	// Here the file names the new session and the candidates; flamed has not seen it.
+	n.crash("agent.after_session_file")
+	supers := []*domain.SessionID{nil}
+	if len(candidates) > 0 {
+		supers = supers[:0]
+		for i := range candidates {
+			supers = append(supers, &candidates[i])
+		}
+	}
+	var resp RegisterResp
+	var err error
+	for _, sup := range supers {
+		req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
+			Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: sup}
+		for try := 0; ; try++ {
+			cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
+			resp, err = n.cp.Register(cctx, req)
+			cancel()
+			var fe *FencedError
+			if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+				break
+			}
+			n.log.Warn("register failed; retrying", "err", err)
+			if !n.sleepCtx(ctx, backoffDelay(try)) {
+				return ctx.Err()
+			}
+		}
+		var fe *FencedError
+		if !errors.As(err, &fe) || fe.Reason != FenceNodeBusy {
+			break
 		}
 	}
 	var fe *FencedError
@@ -204,13 +266,11 @@ func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error
 	if err != nil {
 		return err
 	}
-	// Crash points around the session file (docs/knowledge/operating-flamethrower.md):
-	// flamed has the new session, the state directory still names the previous one.
+	// flamed has the new session; the file still lists the candidates too.
 	n.crash("agent.after_register")
-	if err := writeFileSync(filepath.Join(n.cfg.StateDir, "session_id"), []byte(sid.String()+"\n")); err != nil {
+	if err := writeSessions(file, []domain.SessionID{sid}); err != nil {
 		return err
 	}
-	n.crash("agent.after_session_file")
 	n.mu.Lock()
 	n.session, n.seq, n.heartbeat = sid, 0, resp.Heartbeat
 	n.lastAccepted = n.clk.Now()
@@ -337,21 +397,30 @@ func (n *Node) killAll(cause vmm.KillCause) {
 	}
 }
 
+// free is what the node can still offer: capacity less what its held attempts reserve,
+// with disk capped by the disk gate (PLAN.md section 4, step 3). Staged drives are sparse
+// files that take almost nothing until the guest writes them, so the file system's free
+// space overstates what is left: the gate subtracts, on top of the reserve, the full size
+// of every held attempt's drives and log cap (its reservation, Resources.DiskMiB). The
+// claim loop claims nothing while the result is zero.
 func (n *Node) free() Capacity {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	f := n.cfg.Capacity
+	staged := 0
 	for _, h := range n.attempts {
 		f.VCPUs -= h.res.VCPUs
 		f.MemMiB -= h.res.MemMiB
 		f.DiskMiB -= h.res.DiskMiB
+		staged += h.res.DiskMiB
 	}
-	if avail, err := diskFree(n.cfg.StateDir); err == nil {
-		mib := int((avail - n.cfg.DiskReserve) >> 20)
+	n.mu.Unlock()
+	if avail, err := n.cfg.DiskFree(n.cfg.StateDir); err == nil {
+		mib := int((avail-n.cfg.DiskReserve)>>20) - staged
 		if mib < f.DiskMiB {
-			f.DiskMiB = max(mib, 0)
+			f.DiskMiB = mib
 		}
 	}
+	f.DiskMiB = max(f.DiskMiB, 0)
 	return f
 }
 
@@ -493,7 +562,7 @@ func (n *Node) claimLoop(ctx context.Context) {
 		draining, sid := n.draining, n.session
 		n.mu.Unlock()
 		free := n.free()
-		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 {
+		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 || free.DiskMiB <= 0 {
 			n.sleepCtx(ctx, 500*time.Millisecond)
 			continue
 		}
@@ -587,9 +656,12 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 	var stageErr error
 	img := Image{BootArgs: g.BootArgs}
 	var inputs []InputFile
+	stageBudgetOut := false
 	for _, b := range g.Blobs {
 		if err := n.cache.Acquire(sctx, b); err != nil {
 			stageErr = err
+			// Read before scancel: only the budget's own end is a timeout (D32).
+			stageBudgetOut = errors.Is(context.Cause(sctx), context.DeadlineExceeded)
 			break
 		}
 		pinned = append(pinned, b.Digest)
@@ -611,11 +683,14 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			n.reportStopped(g.AttemptID, cause)
 			return
 		}
-		ev := domain.HostStageTimeout
-		if errors.Is(stageErr, ErrBlobCorrupt) {
+		ev := domain.HostStageFailed
+		switch {
+		case errors.Is(stageErr, ErrBlobCorrupt):
 			ev = domain.HostBlobCorrupt
+		case stageBudgetOut:
+			ev = domain.HostStageTimeout
 		}
-		log.Warn("stage failed", "err", stageErr)
+		log.Warn("stage failed", "err", stageErr, "budget_out", stageBudgetOut)
 		rep.Class = domain.Classify(ev, domain.DriveNotCommitted, 0)
 	} else {
 		n.mu.Lock()
@@ -632,12 +707,30 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		var err error
 		rep, err = RunAttempt(ctx, n.runner, plan)
 		liveDone = live.finish()
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrStageFailed), errors.Is(err, ErrCollectFailed):
+			// The drives could not be staged, or the output drive could not be read back
+			// (D32): the attempt fails with an outcome, charged like any failure.
+			log.Warn("attempt step failed", "err", err)
+			ev := domain.HostStageFailed
+			if errors.Is(err, ErrCollectFailed) {
+				ev = domain.HostCollectFailed
+			}
+			stageFailed := ev == domain.HostStageFailed
+			rep = AttemptReport{Class: domain.Classify(ev, domain.DriveNotCommitted, 0), Started: rep.Started, Ended: rep.Ended,
+				LogRecorded: rep.LogRecorded, LogDropped: rep.LogDropped, LogSegments: rep.LogSegments, LogTruncated: rep.LogTruncated}
+			if stageFailed {
+				stageErr = err // the command never started
+				rep.LogSegments, rep.LogRecorded = 0, 0
+			}
+		case err != nil:
 			log.Warn("runner failed", "err", err)
 			n.reportStoppedReason(g.AttemptID, domain.ReasonRunnerFailed)
 			return
 		}
-		started, ended = rep.Started, rep.Ended
+		if !rep.Started.IsZero() {
+			started, ended = rep.Started, rep.Ended
+		}
 		if rep.Class.Stopped {
 			n.reportStoppedReason(g.AttemptID, rep.Class.Reason)
 			return
@@ -660,8 +753,17 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			n.reportStopped(g.AttemptID, cause)
 			return
 		}
-		log.Warn("collect failed", "err", err)
-		n.reportStoppedReason(g.AttemptID, domain.ReasonCollectTimeout)
+		// D32: collect_timeout only when the collect budget ran out; artifact_conflict
+		// when the attempt's own outcome.json key holds a different object.
+		reason := domain.ReasonCollectFailed
+		switch {
+		case errors.Is(err, errArtifactConflict):
+			reason = domain.ReasonArtifactConflict
+		case errors.Is(context.Cause(cctx), context.DeadlineExceeded):
+			reason = domain.ReasonCollectTimeout
+		}
+		log.Warn("collect failed", "err", err, "reason", reason)
+		n.reportStoppedReason(g.AttemptID, reason)
 		return
 	}
 	n.crash("agent.before_complete")
@@ -716,10 +818,17 @@ func (n *Node) reportStoppedReason(id domain.AttemptID, reason string) {
 	n.mu.Unlock()
 }
 
+// errArtifactConflict: a create-if-absent PUT of the attempt's own key found a
+// different object there (PLAN.md section 2.3, D32).
+var errArtifactConflict = errors.New("artifact_conflict")
+
 // upload writes output.tar, the log segments, then outcome.json (last), each
-// create-if-absent through a signed URL. A 412 means an earlier try of the same write
-// landed: attempt IDs are never reused and only this attempt's agent gets URLs for its
-// prefix; flamed re-verifies output.tar against the outcome at Complete.
+// create-if-absent through a signed URL. A 412 is followed by a HEAD (PLAN.md section
+// 2.3): the same size is an earlier try of the same write that landed; a different size
+// is artifact_conflict. A conflict on output.tar or a log segment turns the outcome into
+// FAILED artifact_conflict with no output; a conflict on outcome.json itself returns
+// errArtifactConflict (no outcome of this attempt can be written). flamed re-verifies
+// output.tar against the outcome at Complete.
 func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir string, rep AttemptReport, o domain.Outcome, done map[string]bool) error {
 	var names []string
 	if rep.OutputPath != "" {
@@ -754,6 +863,7 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 		}
 		for try := 0; ; try++ {
 			var err error
+			var size int64
 			if path != "" {
 				var f *os.File
 				f, err = os.Open(path)
@@ -761,15 +871,20 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 					var st os.FileInfo
 					st, err = f.Stat()
 					if err == nil {
-						err = n.tr.Put(ctx, u, f, st.Size())
+						size = st.Size()
+						err = n.tr.Put(ctx, u, f, size)
 					}
 					f.Close()
 				}
 			} else {
-				err = n.tr.Put(ctx, u, bytes.NewReader(body), int64(len(body)))
+				size = int64(len(body))
+				err = n.tr.Put(ctx, u, bytes.NewReader(body), size)
 			}
-			if err == nil || errors.Is(err, domain.ErrConflict) {
-				return nil
+			if errors.Is(err, domain.ErrConflict) {
+				err = n.sameObject(ctx, name, u, size)
+			}
+			if err == nil || errors.Is(err, errArtifactConflict) {
+				return err
 			}
 			if try >= 6 || ctx.Err() != nil {
 				return fmt.Errorf("upload %s: %w", name, err)
@@ -777,8 +892,15 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 			n.sleepCtx(ctx, backoffDelay(try))
 		}
 	}
+	conflict := func(name string) {
+		n.log.Warn("artifact conflict: the attempt's key holds a different object", "attempt_id", g.AttemptID.String(), "name", name)
+		o.State, o.Reason = domain.AttemptFailed, domain.ReasonArtifactConflict
+		o.OutputDigest, o.OutputLen, o.Entries = nil, 0, 0
+	}
 	if rep.OutputPath != "" {
-		if err := put("output.tar", rep.OutputPath, nil); err != nil {
+		if err := put("output.tar", rep.OutputPath, nil); errors.Is(err, errArtifactConflict) {
+			conflict("output.tar")
+		} else if err != nil {
 			return err
 		}
 	}
@@ -787,12 +909,33 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 		if done[name] {
 			continue
 		}
-		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); err != nil {
+		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); errors.Is(err, errArtifactConflict) {
+			conflict(name)
+		} else if err != nil {
 			return err
 		}
 	}
 	n.crash("agent.before_outcome")
 	return put("outcome.json", "", domain.Encode(o))
+}
+
+// sameObject decides a 412 on the PUT of name (size bytes): nil when the object there
+// has the same size (this agent's own earlier write), errArtifactConflict when it does
+// not, another error when the HEAD failed (the caller retries the PUT, which gives 412
+// again and comes back here). Without a signed HEAD (a flamed that predates it) the 412
+// is taken as the agent's own write, as before D32.
+func (n *Node) sameObject(ctx context.Context, name string, u SignedURL, size int64) error {
+	if u.Head == nil {
+		return nil
+	}
+	got, err := n.tr.Head(ctx, *u.Head)
+	if err != nil {
+		return fmt.Errorf("head %s after 412: %w", name, err)
+	}
+	if got != size {
+		return fmt.Errorf("%w: %s holds %d bytes, this attempt wrote %d", errArtifactConflict, name, got, size)
+	}
+	return nil
 }
 
 // liveLogFlush is how often a running attempt's console is sealed into a segment and
@@ -872,11 +1015,9 @@ func (l *liveLogs) put(ctx context.Context, name, path string) error {
 	if err != nil {
 		return err
 	}
-	err = l.n.tr.Put(ctx, u, f, st.Size())
-	if errors.Is(err, domain.ErrConflict) {
-		return nil // an earlier try landed
-	}
-	return err
+	// A 412 is not confirmed here: the final upload sends the segment again and decides
+	// the 412 with a HEAD (same size: an earlier try landed; different: conflict).
+	return l.n.tr.Put(ctx, u, f, st.Size())
 }
 
 // finish waits for queued uploads and returns the segments that are in the bucket.

@@ -524,4 +524,20 @@ func (s *S3) PresignGet(ctx context.Context, key string, ttl time.Duration) (Sig
 	return signed(p), nil
 }
 
+// PresignHead implements Store, signing against the advertised endpoint.
+func (s *S3) PresignHead(ctx context.Context, key string, ttl time.Duration) (Signed, error) {
+	if err := checkKey(s.root, key); err != nil {
+		return Signed{}, err
+	}
+	if err := checkTTL(ttl); err != nil {
+		return Signed{}, err
+	}
+	p, err := s.presign.PresignHeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.cfg.Bucket), Key: aws.String(s.root + key)},
+		s3.WithPresignExpires(ttl))
+	if err != nil {
+		return Signed{}, infra("presign head", key, err)
+	}
+	return signed(p), nil
+}
+
 var _ Store = (*S3)(nil)

@@ -23,6 +23,11 @@ type SignedURL struct {
 	Method  string            `json:"method"`
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// Head, on a create-if-absent PUT from Uploads, is a signed HEAD of the same key: a
+	// 412 is followed by it to tell the agent's own earlier write (same size) from a
+	// different object (artifact_conflict, PLAN.md section 2.3 and D32). nil from a
+	// flamed that predates it: a 412 is then taken as the agent's own write.
+	Head *SignedURL `json:"head,omitempty"`
 }
 
 // RegisterReq is the register call.
@@ -132,4 +137,7 @@ type Transfer interface {
 	Get(ctx context.Context, u SignedURL, w io.Writer, maxBytes int64) (int64, error)
 	// Put uploads size bytes from r. A 412 returns an error wrapping domain.ErrConflict.
 	Put(ctx context.Context, u SignedURL, r io.Reader, size int64) error
+	// Head returns the size of the object behind a signed HEAD. A missing object is an
+	// error wrapping domain.ErrNotFound.
+	Head(ctx context.Context, u SignedURL) (int64, error)
 }
