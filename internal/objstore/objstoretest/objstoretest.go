@@ -55,6 +55,7 @@ func RunWith(t *testing.T, opts Options, newStore func(t *testing.T) objstore.St
 	t.Run("ReplaceIfMatchOneWinner", c.replaceOneWinner)
 	t.Run("ReplaceIfMatchStaleOrAbsent", c.replaceStaleOrAbsent)
 	t.Run("ListPages", c.listPages)
+	t.Run("ListReportsWriteTime", c.listWriteTime)
 	t.Run("LostResponseOtherBodyWon", c.lostResponseOtherWon)
 	t.Run("LostResponseOwnBodyWon", c.lostResponseOwnWon)
 	t.Run("LostResponseReplace", c.lostResponseReplace)
@@ -435,6 +436,36 @@ func equalKeys(a, b []string) bool {
 
 // Keys are fixed-width under each level so the store's listing order is byte order
 // (SeaweedFS differs only where "/" and a smaller byte meet at one position).
+// listWriteTime: a listing says when each object was last written (GET /v1/images shows
+// it for a tag, N4). The store's clock is not ours, so the check is loose: within an hour
+// of now, and not earlier after a replace.
+func (c *suite) listWriteTime(t *testing.T) {
+	ctx, st := ctxFor(t), c.newStore(t)
+	key := "images/listed/one.json"
+	if err := st.CreateIfAbsent(ctx, key, []byte("a")); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	first := listOne(ctx, t, st, key)
+	if d := time.Since(first.Modified); first.Modified.IsZero() || d > time.Hour || d < -time.Hour {
+		t.Fatalf("listed write time %v, now %v", first.Modified, time.Now())
+	}
+	_, etag := mustGet(ctx, t, st, key)
+	if _, err := st.ReplaceIfMatch(ctx, key, []byte("b"), etag); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+	if again := listOne(ctx, t, st, key); again.Modified.Before(first.Modified) {
+		t.Fatalf("write time went back after a replace: %v then %v", first.Modified, again.Modified)
+	}
+}
+
+func listOne(ctx context.Context, t *testing.T, st objstore.Store, key string) objstore.Info {
+	items, _, err := st.List(ctx, key, "", 10)
+	if err != nil || len(items) != 1 || items[0].Key != key {
+		t.Fatalf("list %s: %v %v", key, items, err)
+	}
+	return items[0]
+}
+
 func (c *suite) listPages(t *testing.T) {
 	ctx, st := ctxFor(t), c.newStore(t)
 	var want []string // byte order: a/k00..a/k09, b/k00.., c/k00..
