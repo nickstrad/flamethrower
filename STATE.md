@@ -119,6 +119,7 @@ files, reports): `/root/runs/flamethrower-completeness-build-2026-12-25/`.
   push, and (once the CI chunk is in) a green Actions run on the merge commit.
 - **N1 hosts (Nick, 2026-12-25): vm-1 and nickstradlab, no other.** Control plane on
   nickstradlab, agents on vm-1 (PLAN.md D40).
+- **Sign-in outage, 2026-12-25 about 21:49–22:18 UTC.** The vm-1 Claude sign-in expired and killed the orchestrator and the `n5-flake` repair, `n6` and `n1` builders (exit 1, "Failed to authenticate" in each log). Each was re-dispatched once with a "Resume context" section appended to its brief; a second failure of any of them stops that chain.
 - `fable/drain-deadline` and its worktree belong to another chain: not touched here.
   Chunks that edit `internal/agent/node.go` stay out of its Complete retry loop.
 
@@ -129,13 +130,13 @@ N4 and N6, with CI and the diagrams first.
 |---|---|---|---|
 | `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
 | `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
-| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repair round running, then Astra's confirm |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repair committed at c95978c (gate PASS, not pushed, no report) when its builder died with the sign-in at 21:55 UTC. **Re-dispatched once** 22:20 UTC to finish the acceptance chain, push and report; then Astra's confirm |
 | `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | repaired (514113e); Astra's confirm: FINDINGS (one regression from the repair; a harness seed owned by `n5-flake`). **Arbitrated by Wonder Full** (Astra being a party): ADOPT WITH CHANGES, `n5-control-arbitration.log`. Waits for `n5-flake` to land; then one fenced repair (the empty-reason counter, two notes, merge of `main`), seed 5010795166676277544 and the gate on the combined head, one limited Astra confirm. Not a PASS then: held for Nick, no further rounds |
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). Lands after `n5-control`: its migration `00003` becomes `00004`, `SchemaVersion` 4, at the merge |
-| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | building, stacked on `completeness/n2-code` |
-| `n1` | the two-host leg (D40) | Fable → Astra | queued, after `n2-install` |
-| `n6` | CLI for scripts, D41 | Opus → Fable | queued |
+| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). Lands after `n2-code` |
+| `n1` | the two-host leg (D40) | Fable → Astra | building, stacked on `completeness/n2-install`. First builder died with the sign-in 35 minutes in, leaving uncommitted edits in `wt-n1`; **re-dispatched once** 22:20 UTC with that context |
+| `n6` | CLI for scripts, D41 | Opus → Fable | built (d398c15, pushed; its third gate PASS) but no report when its builder died with the sign-in; **re-dispatched once** 22:20 UTC to verify against the brief and report; then Fable's review |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
