@@ -352,6 +352,10 @@ the gate prints what that test said and keeps the full logs under
 gate failure is a known flake: a failure is diagnosed, not rerun until it passes.
 vm-1 has four shared vCPUs: the gate takes a host-wide lock for its resource-heavy parts,
 so two gates in different worktrees queue instead of colliding.
+The same gate runs in GitHub Actions (`.github/workflows/gate.yml`) on pushes to `main`
+and on pull requests, as root on a hosted x86_64 runner, against the pull request's base
+or the commit before the push. It is the same script with the same verdicts; the
+differences from vm-1 are in `agent_work/kb/ci-runner-vs-vm1.md`.
 
 At the end of a slice, also: `make test-prop`, `make test-vm`, the slice's `make demo-sN`,
 and every earlier slice's demo (they must keep passing). A leg that could not run is
