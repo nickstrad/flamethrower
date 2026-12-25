@@ -166,7 +166,13 @@ drivers live in `scripts/demo-sN.sh`, not here.
   scratch worktree at 0867cf0: the four ruling mutations each `CAUGHT (1/1 runs)`, the
   lock ones with `deadlock detected (SQLSTATE 40P01)` and the model ones at the
   `release(scenario: lease expired)` and `drain` steps. The script now creates
-  `MUTATION_LOGS` if it is missing (it used to lose the logs silently).
+  `MUTATION_LOGS` if it is missing (it used to lose the logs silently). Repair round of
+  n5-control, Fable 5.2, 2026-12-25, in a scratch worktree at 4762837: the five repair
+  mutations each `CAUGHT (1/1 runs)`: `tx-default-isolation` with `could not serialize
+  access due to concurrent update (SQLSTATE 40001)`, `complete-counts-stale-read` with
+  `completions lost=0 exit_nonzero=1`, `late-failure-noted-twice` with the report
+  appended twice, and the two drain ones in the model at a `reaper` step (`drain
+  requested false`, model true) and at the takeover's `register` (answered `ACTIVE`).
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the
