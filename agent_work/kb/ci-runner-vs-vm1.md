@@ -39,13 +39,20 @@ step prints the lines quoted here in every run.
   tests that vm-1 hid (fixed in the CI chunk): the slow-dying VMM stand-in (`hog` in
   `internal/vmm/cgroup` and `internal/clustertest`) parked every goroutine on `select {}`
   and was ended by Go's deadlock detector a moment after it filled its memory, so on the
-  runner the guard tests failed or hung until `test-int`'s 30-minute timeout; and on kernel
+  runner the guard tests failed or hung until `test-int`'s 30-minute timeout (the guard
+  helper that plays the agent had the same defect, and once failed vm-1's gate too); and on kernel
   7.0 a killed stand-in can still be exiting (`PF_EXITING`, not yet a zombie) after its
   emptied cgroup was removed. When a runner-only failure appears, suspect timing first and
   reproduce it on vm-1 before calling it an environment difference.
-- **`TestAgentAgainstControlPlane`'s coverage flake** (`stopped:collect_timeout` never
-  reached, 14/15; chunk `n5-flake`) shows up on the runner too: it failed in the first run.
-  The workflow does not retry.
+- **`TestAgentAgainstControlPlane` flakes far more on the runner than on vm-1** (chunk
+  `n5-flake`). Of the six completed gate attempts on the CI chunk's pull request, four
+  failed only on it: three as the coverage miss (`MODEL COVERAGE TestAgentAgainstControlPlane:
+  14/15`, `never reached: attempt reason stopped:collect_timeout`) and one as the
+  property failure `hangGet: the held transfer had not ended 1m30.25s of clock time in`
+  (`drain` group, seed 7091485097653789082). On vm-1 the documented rate is about one
+  gate in three or fewer (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
+  The workflow does not retry; until `n5-flake` lands, a red run whose only failure is
+  this test is that flake, and the brief allows one rerun of the job.
 
 ## Working with it
 

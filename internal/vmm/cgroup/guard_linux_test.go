@@ -105,7 +105,13 @@ func guardHelper() {
 		}
 	}
 	fmt.Printf("ready %d %d\n", vm.Process.Pid, g.PID())
-	select {}
+	// Not `select {}`: with no goroutine runnable and no timer, the runtime ends this
+	// process ("all goroutines are asleep - deadlock!") right after "ready", so the owner
+	// died by itself, not by the test's SIGKILL, and its parent-death signal sometimes
+	// took the stand-in down before startOwner looked (CI chunk, 2026-12-25).
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 // hog touches mib MiB from several goroutines, so the memory is spread over threads that
@@ -189,6 +195,15 @@ func alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z"
 }
 
+// procState is pid's /proc stat line after the command name, or why it cannot be read.
+func procState(pid int) string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return err.Error()
+	}
+	return "stat:" + string(b[strings.LastIndexByte(string(b), ')')+1:])
+}
+
 // exiting reports whether pid has PF_EXITING set (/proc/<pid>/stat field 9, flags).
 func exiting(pid int) bool {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
@@ -228,8 +243,9 @@ func startOwner(t *testing.T, r *Root, name, dir string, env ...string) (*exec.C
 	}
 	vm, _ := strconv.Atoi(f[1])
 	guard, _ := strconv.Atoi(f[2])
-	if !alive(vm) || !exists(filepath.Join(r.Path, name)) || !exists(filepath.Join(dir, "output.drive")) {
-		t.Fatalf("invalid trial: the attempt state is not all there before the kill")
+	if a, c, d := alive(vm), exists(filepath.Join(r.Path, name)), exists(filepath.Join(dir, "output.drive")); !a || !c || !d {
+		t.Fatalf("invalid trial: the attempt state is not all there before the kill (VMM %d alive %v, cgroup %v, directory %v; %s)",
+			vm, a, c, d, procState(vm))
 	}
 	return cmd, vm, guard
 }
