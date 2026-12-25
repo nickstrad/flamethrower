@@ -88,15 +88,22 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
     `LOST` with the mark; `flame node evict` ends it at once (`LEFT`) and drops the mark.
   - unknown node ID: exit 1, `not_found (unknown_node)`.
 
-  A node that was already `DRAINING` when it went `LOST` is not remembered: if it comes
-  back it registers `ACTIVE`, and the drain must be asked for again.
+  A drain outlives the session it was asked of. A node that goes `LOST` in the middle of
+  its drain keeps the drain as the same mark (`LOST (drain pending)`), and an agent that
+  restarts in mid-drain and takes over its `DRAINING` session before the session TTL
+  starts `DRAINING` again. Either way the new session gets a whole drain deadline, is
+  granted nothing, drains and deregisters. Only leaving (`LEFT`, by deregistering or by
+  `flame node evict`) ends a drain; the next start after that is `ACTIVE`.
 - A `Release` (the hand-back at the end of a drain) counts only while the attempt's lease
   is live on `flamed`'s clock. One that arrives after the lease expired is a loss: the
   attempt is `LOST` (`lease_expired`) and charged, whether or not the reaper got there
   first (PLAN.md D28). In `flame job history` such an attempt shows `lease_expired_at_release`.
 - A failure report that arrives for an attempt already `LOST` does not change its state
-  or charge it again; `flame job get` shows the reason as `<loss reason>; reported
-  <reason>` and the reported exit code (PLAN.md D30).
+  or charge it again. The attempt's reason becomes `<loss reason>; reported <reason>`,
+  which is what the `REASON` column of `flame job get` prints; the reported exit code is
+  kept on the attempt and is in `flame job get --json` (`attempts[].exit_code`), not in
+  the table (PLAN.md D30). In `flame top` and `/metrics` such an attempt is counted once,
+  as `lost`.
 - Self-fence: a watchdog kills every VM once no heartbeat has been accepted for 8 s,
   whatever the heartbeat call is doing.
 - Every agent crash or supersession charges the attempts it held (PLAN D10) — harnesses
@@ -124,7 +131,9 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   were more, and `flame top` prints a line saying so.
 - `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`). The three counts
   (`losing_attempt_file_count`, `old_epoch_attempt_file_count`, `unreachable_blob_count`)
-  and `deletable_bytes` are exact; the keys named stop at 500 in all, with `truncated`.
+  and `bytes` (the size of everything deletable) are exact; the keys named stop at 500
+  in all, with `truncated`. The two routes spell their flags differently on purpose:
+  status carries two bounded lists, so its flag for the node rows is `nodes_truncated`.
   `flame gc` prints the counts and says when the listing was cut.
 - `GET /v1/nodes` pages like `/v1/jobs`: `limit` (default 100, at most 500) and `after`
   (the reply's `next`), in node ID order. `flame node ls` follows the pages and sorts by

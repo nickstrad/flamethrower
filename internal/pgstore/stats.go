@@ -48,12 +48,20 @@ func (s *Store) Stats(ctx context.Context, maxLive int) (control.StoreStats, err
 
 // PruneEvents deletes up to limit old events of jobs that are gone or long terminal.
 func (s *Store) PruneEvents(ctx context.Context, cutoff time.Time, limit int) (int, error) {
-	n, err := db.New(s.pool).PruneEvents(ctx, db.PruneEventsParams{Cutoff: ts(cutoff), Lim: int32(limit)})
-	return int(n), wrap(err)
+	var n int64
+	err := s.tx(ctx, func(q *db.Queries) (err error) {
+		n, err = q.PruneEvents(ctx, db.PruneEventsParams{Cutoff: ts(cutoff), Lim: int32(limit)})
+		return err
+	})
+	return int(n), err
 }
 
 // CapEvents deletes up to limit events from the middle of over-long job histories.
 func (s *Store) CapEvents(ctx context.Context, keep, limit int) (int, error) {
-	n, err := db.New(s.pool).CapEvents(ctx, db.CapEventsParams{Keep: int64(keep), Lim: int32(limit)})
-	return int(n), wrap(err)
+	var n int64
+	err := s.tx(ctx, func(q *db.Queries) (err error) {
+		n, err = q.CapEvents(ctx, db.CapEventsParams{Keep: int64(keep), Lim: int32(limit)})
+		return err
+	})
+	return int(n), err
 }

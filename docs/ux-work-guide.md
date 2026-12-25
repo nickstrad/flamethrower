@@ -485,7 +485,9 @@ the start, and the node leaves (`LEFT` in `flame node ls`). Stopping an agent wi
 does the same. For you, a drain is at worst a restart of your job that does not use up its
 attempts. The command prints what it found: the node `was ACTIVE: draining now`, is
 `already DRAINING` or has `already LEFT` (nothing to do), or `is LOST: drain recorded and
-pending`, which means the node is not answering and will drain when it comes back. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 characters, and
+pending`, which means the node is not answering and will drain when it comes back. A drain
+is not forgotten if the node drops out or its agent restarts part-way: the node comes back
+draining and leaves. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 characters, and
 `flame node ls --json` shows it whole.
 
 ## 9. A complete worked example

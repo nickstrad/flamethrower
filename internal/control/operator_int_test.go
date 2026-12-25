@@ -9,7 +9,9 @@
 // every node, each once; GET /v1/status lists at most 500 node rows, nodes with a session
 // first, says `nodes_truncated`, and still counts every node; GET /v1/gc names at most
 // 500 keys, says `truncated`, and its counts and bytes are of the whole plan (PLAN.md
-// section 13.1, bounded lists).
+// section 13.1, bounded lists). Both flags are also read off the wire as plain JSON, at
+// exactly the bound (false, everything listed) and one above it (true), by the key each
+// route is ruled to use.
 // How they probe: the real Service on real Postgres and the in-memory store behind the
 // real HTTP server and typed client.
 // What they do not prove: what the CLI prints from these replies (internal/cli), or that
@@ -97,6 +99,48 @@ func TestDrainReplyByState_D27(t *testing.T) {
 	}
 }
 
+// statusOnTheWire reads GET /v1/status as plain JSON, the way a script does, and checks
+// the node rows and their flag by the keys of PLAN.md section 2.5: `nodes_truncated`,
+// since status carries two bounded lists (live attempts and node rows) and a bare
+// `truncated` would not say which was cut. The typed client would hide a key spelled
+// differently on both sides.
+func statusOnTheWire(t *testing.T, base string, wantRows int, wantTruncated bool) {
+	t.Helper()
+	code, body := rawCall(t, "GET", base+"/v1/status", "", "")
+	rows, _ := body["nodes"].([]any)
+	flag, isBool := body["nodes_truncated"].(bool)
+	if code != http.StatusOK || len(rows) != wantRows || !isBool || flag != wantTruncated {
+		t.Fatalf("GET /v1/status: status %d, %d node rows, nodes_truncated %v (present as a boolean: %v); want %d rows and %v",
+			code, len(rows), body["nodes_truncated"], isBool, wantRows, wantTruncated)
+	}
+	if _, has := body["truncated"]; has {
+		t.Fatalf("GET /v1/status carries a bare `truncated` key (%v); its flag for the node rows is `nodes_truncated`", body["truncated"])
+	}
+}
+
+// gcOnTheWire reads GET /v1/gc as plain JSON and checks the number of keys named and
+// the `truncated` flag by the keys of PLAN.md section 2.5.
+func gcOnTheWire(t *testing.T, base string, wantListed int, wantTruncated bool) {
+	t.Helper()
+	code, body := rawCall(t, "GET", base+"/v1/gc", "", "")
+	listed := 0
+	for _, k := range []string{"losing_attempt_files", "old_epoch_attempt_files", "unreachable_blobs"} {
+		keys, ok := body[k].([]any)
+		if !ok {
+			t.Fatalf("GET /v1/gc: %q is %v; want a list", k, body[k])
+		}
+		listed += len(keys)
+	}
+	flag, isBool := body["truncated"].(bool)
+	if code != http.StatusOK || listed != wantListed || !isBool || flag != wantTruncated {
+		t.Fatalf("GET /v1/gc: status %d, %d keys named, truncated %v (present as a boolean: %v); want %d keys and %v",
+			code, listed, body["truncated"], isBool, wantListed, wantTruncated)
+	}
+	if _, has := body["nodes_truncated"]; has {
+		t.Fatalf("GET /v1/gc carries `nodes_truncated`; its flag is `truncated`")
+	}
+}
+
 // Pins: PLAN.md section 13.1 (bounded lists), section 2.5 (lists paginate).
 func TestNodeListsAreBounded(t *testing.T) {
 	pgURL := pgstoretest.URL(t)
@@ -120,6 +164,14 @@ func TestNodeListsAreBounded(t *testing.T) {
 		all[n.id.String()] = n
 		if i < 3 {
 			some = append(some, n)
+		}
+		if i == control.MaxListed-1 {
+			// Exactly the bound: every node is listed and the wire says so.
+			statusOnTheWire(t, srv.URL, control.MaxListed, false)
+		}
+		if i == control.MaxListed {
+			// One above the bound.
+			statusOnTheWire(t, srv.URL, control.MaxListed, true)
 		}
 		if i == 2 {
 			// Few nodes: everything is listed and nothing says truncated.
@@ -223,9 +275,20 @@ func TestGCReportIsBounded(t *testing.T) {
 	if err != nil || before.Truncated || before.BlobCount != len(before.Blobs) {
 		t.Fatalf("report before: %+v, %v; want everything listed", before, err)
 	}
+	named := before.LosingCount + before.OldCount + before.BlobCount
+	if named >= control.MaxListed {
+		t.Fatalf("the fresh store already has %d deletable keys; the test needs room below the bound", named)
+	}
 	const extra = control.MaxListed + 7
 	var bytes int64
 	for i := range extra {
+		// On the wire, at the bound and one above it.
+		if named+i == control.MaxListed {
+			gcOnTheWire(t, srv.URL, control.MaxListed, false)
+		}
+		if named+i == control.MaxListed+1 {
+			gcOnTheWire(t, srv.URL, control.MaxListed, true)
+		}
 		body := []byte(fmt.Sprintf("an unreachable blob %d", i))
 		if err := e.raw.CreateIfAbsent(ctx, domain.BlobKey(domain.DigestOf(body)).String(), body); err != nil {
 			t.Fatalf("write blob: %v", err)

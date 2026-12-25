@@ -170,10 +170,13 @@ WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING') AND NOT settled;
 -- name: NoteLateFailure :exec
 -- D30: a failure reported for an attempt that is already LOST is detail only. The
 -- reported exit code is kept and the reported reason is appended to the reason the
--- attempt was lost for; state, ended_at and the charge are untouched.
-UPDATE attempts SET exit_code = coalesce(exit_code, sqlc.narg(exit_code)),
-                    reason = coalesce(reason, 'lost') || '; reported ' || sqlc.arg(reported)::text
-WHERE attempt_id = $1 AND state = 'LOST' AND position('; reported ' in coalesce(reason, '')) = 0;
+-- attempt was lost for; state, ended_at and the charge are untouched. It is noted once:
+-- late_failure_noted is the replay marker, a column of its own, because the loss reason
+-- may hold an agent's free text (a `stopped:` reason) and cannot be searched for one.
+UPDATE attempts SET exit_code = sqlc.narg(exit_code),
+                    reason = coalesce(reason, 'lost') || '; reported ' || sqlc.arg(reported)::text,
+                    late_failure_noted = true
+WHERE attempt_id = $1 AND state = 'LOST' AND NOT late_failure_noted;
 
 -- name: SettleAttempt :exec
 UPDATE attempts SET settled = true WHERE attempt_id = $1;
@@ -224,17 +227,20 @@ VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, 0, $10, $10);
 
 -- name: UpdateNodeSession :exec
 -- A node row takes a new session. It starts ACTIVE, or DRAINING with a deadline when a
--- drain was requested while it was LOST (D27); either way the mark is spent.
+-- drain waits for it: asked of it while it was LOST, kept when it vanished while
+-- DRAINING, or still running on the session this one supersedes (D27). Either way the
+-- mark is spent.
 UPDATE nodes SET name = $2, arch = $3, capabilities = $4, fc_version = $5, cap_vcpus = $6, cap_mem_mib = $7,
                  cap_disk_mib = $8, state = sqlc.arg(state), session_id = $9, last_seq = 0, last_heartbeat_at = $10,
                  drain_deadline = sqlc.narg(drain_deadline), drain_requested = false
 WHERE node_id = $1;
 
 -- name: SetNodeState :exec
--- Every state change other than a new session. It clears the drain mark: the mark lives
--- only on a LOST node (D27), and a node reaches LOST from a state that cannot hold it.
+-- Every state change other than a new session. It writes the drain mark too: true only
+-- when a DRAINING node's session expires (the node is LOST and its drain is kept for its
+-- next Register, D27), false for every other change. The mark lives only on a LOST node.
 UPDATE nodes SET state = $2, session_id = sqlc.narg(session_id), drain_deadline = sqlc.narg(drain_deadline),
-                 drain_requested = false
+                 drain_requested = sqlc.arg(drain_requested)
 WHERE node_id = $1;
 
 -- name: RequestDrain :exec

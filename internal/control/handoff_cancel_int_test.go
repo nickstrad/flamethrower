@@ -5,9 +5,11 @@
 // What these tests prove: (1) delayed-claim handoff (PLAN.md section 2.4; I2, I6, I7,
 // I8): a claim from session S1 commits its grant, its reply is held, the node is drained
 // and taken over by S2 (the Register sent twice), and only then does S1's reply arrive.
-// The stale grant is LOST and charged once; S2 is granted the job again; S1's heartbeat,
-// its claim replayed with the same claim_id, and a Release of S2's attempt are each
-// fenced as superseded and change no attempt or node row; S2's heartbeat renews its own
+// The stale grant is LOST and charged once. S2 took over a draining node, so it is
+// DRAINING itself and is granted nothing (D27 as amended: a drain outlives its session);
+// it deregisters, the node starts again as S3, and S3 is granted the job. S1's heartbeat,
+// its claim replayed with the same claim_id, and a Release of S3's attempt are each
+// fenced as superseded and change no attempt or node row; S3's heartbeat renews its own
 // attempt and asks it to stop one it was never granted; the node's live reservations
 // fit its capacity and the job has one live attempt. (2) Cancel against a late success
 // (I4, I12, D10, D11, D19, section 2.3 eligibility), for an attempt that is LOST (expired
@@ -117,9 +119,25 @@ func TestDelayedClaimAfterTakeover(t *testing.T) {
 			t.Fatalf("after takeover: attempt %s, job %s charged %d", oldRow.State, jr.State, jr.Charged)
 		}
 
-		cur, err := e.svc.Claim(ctx, s2.sid, domain.NewClaimID(), nodeFree)
+		// The drain did not end with S1's session (D27): the session that took over is
+		// DRAINING and is granted nothing (I6), though the job is PENDING again.
+		if first.Node.State != control.NodeDraining {
+			t.Fatalf("the session that took over the drained node is %s; want DRAINING (D27)", first.Node.State)
+		}
+		if none, err := e.svc.Claim(ctx, s2.sid, domain.NewClaimID(), nodeFree); err != nil || len(none) != 0 {
+			t.Fatalf("S2's claim while DRAINING: %+v, %v; want no grant (I6)", none, err)
+		}
+		// S2 finishes the drain and the node starts again as S3, which is granted the job.
+		if err := e.svc.Deregister(ctx, s2.sid); err != nil {
+			t.Fatalf("S2's deregister: %v", err)
+		}
+		s3 := node{id: s1.id, sid: domain.NewSessionID()}
+		if ans, err := e.svc.Register(ctx, registerInput(s3)); err != nil || ans.Node.State != control.NodeActive {
+			t.Fatalf("the node's next start: %s, %v; want ACTIVE", ans.Node.State, err)
+		}
+		cur, err := e.svc.Claim(ctx, s3.sid, domain.NewClaimID(), nodeFree)
 		if err != nil || len(cur) != 1 || cur[0].AttemptID == old {
-			t.Fatalf("S2's claim: %+v, %v", cur, err)
+			t.Fatalf("S3's claim: %+v, %v", cur, err)
 		}
 		a := cur[0].AttemptID
 		before, _ := e.pg.GetAttempt(ctx, a)
@@ -129,7 +147,7 @@ func TestDelayedClaimAfterTakeover(t *testing.T) {
 		_, hbErr := e.svc.Heartbeat(ctx, hbReq(s1, 999, old, true))
 		_, replayErr := e.svc.Claim(ctx, s1.sid, cid, nodeFree)
 		relErr := e.svc.Release(ctx, s1.sid, a)
-		for what, err := range map[string]error{"S1 heartbeat": hbErr, "S1 claim replay": replayErr, "S1 release of S2's attempt": relErr} {
+		for what, err := range map[string]error{"S1 heartbeat": hbErr, "S1 claim replay": replayErr, "S1 release of S3's attempt": relErr} {
 			if !isFenced(err, control.FenceSuperseded) {
 				t.Errorf("%s: got %v, want fenced (superseded)", what, err)
 			}
@@ -138,19 +156,19 @@ func TestDelayedClaimAfterTakeover(t *testing.T) {
 		oldAfter, _ := e.pg.GetAttempt(ctx, old)
 		nodesAfter, _ := e.pg.ListNodes(ctx)
 		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(oldBefore, oldAfter) || !reflect.DeepEqual(nodesBefore, nodesAfter) {
-			t.Fatalf("a fenced call changed state:\nS2 attempt %+v\n        -> %+v\nold %+v\n -> %+v\nnodes %+v\n   -> %+v",
+			t.Fatalf("a fenced call changed state:\nS3 attempt %+v\n        -> %+v\nold %+v\n -> %+v\nnodes %+v\n   -> %+v",
 				before, after, oldBefore, oldAfter, nodesBefore, nodesAfter)
 		}
 
 		unknown := domain.NewAttemptID()
-		hb := hbReq(s2, 1, a, true)
+		hb := hbReq(s3, 1, a, true)
 		hb.Holding = append(hb.Holding, unknown)
 		ans, err := e.svc.Heartbeat(ctx, hb)
 		if err != nil || !ans.Accepted || !slices.Contains(ans.Stop, unknown) || slices.Contains(ans.Stop, a) {
-			t.Fatalf("S2 heartbeat: %+v, %v", ans, err)
+			t.Fatalf("S3 heartbeat: %+v, %v", ans, err)
 		}
 		if r, _ := e.pg.GetAttempt(ctx, a); r.State != domain.AttemptRunning {
-			t.Fatalf("S2's attempt after its started heartbeat: %s", r.State)
+			t.Fatalf("S3's attempt after its started heartbeat: %s", r.State)
 		}
 
 		rows, _ := e.pg.JobAttempts(ctx, job)

@@ -185,7 +185,8 @@ Two edges the drawing does not have, on purpose. A `Release` of an attempt whose
 already expired is not a release: the attempt is `LOST` and charged, whether or not the
 reaper has swept it (D28, section 2.4). A failure reported for an attempt that is already
 `LOST` leaves it `LOST`: the reported reason and exit code are kept as detail (the reason
-reads `<loss reason>; reported <reason>`), and state and charge do not change (D30). A
+reads `<loss reason>; reported <reason>`, appended once), state and charge do not change,
+and it is counted once, as a loss (D30). A
 late *success* is the one report that still counts, through the outcome check of
 section 2.3.
 
@@ -384,9 +385,16 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
   The mark exists only on a `LOST` node (a table constraint), so Deregister, which needs
   a live session, never meets one. `flame node evict` stays the immediate override and
   drops the mark: the node is `LEFT`, which is what the drain asked for, and an evicted
-  node that registers again starts `ACTIVE`. A node that is already `DRAINING` when it
-  vanishes is not remembered: nobody asked again, and its return starts `ACTIVE`
-  (`agent_work/questions/2026-12-25-draining-node-that-vanishes.md`).
+  node that registers again starts `ACTIVE`.
+
+  A drain outlives the session it was asked of (D27, as amended). A node that vanishes
+  while `DRAINING` returns `DRAINING`, by either door: when the reaper ends its session
+  the node is `LOST` and keeps the drain as the same `drain_requested` mark, spent at its
+  next Register as above; and a Register that supersedes a `DRAINING` session (the agent
+  restarted in the middle of its drain, before the reaper saw it gone) starts the new
+  session `DRAINING` too. Both get a fresh drain deadline, are granted nothing, and
+  deregister. Only `LEFT` ends a drain
+  (`agent_work/questions/answered/2026-12-25-draining-node-that-vanishes.md`).
 - **Vanish.** No accepted heartbeat for the session TTL (10 s): the reaper ends the
   session, marks the node `LOST`, and its attempts go through the loss path.
 - **The loss path**, for every attempt that expires, is superseded or is reported
@@ -432,6 +440,10 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
 then attempt. Heartbeat, which names attempts, first locks the jobs of the attempts it
 names (in `accepted_at`, `job_id` order, the order Claim walks them), then touches the
 attempts. Nothing retries a deadlock: one that appears is a defect and fails the call.
+Every transaction is started explicitly at READ COMMITTED, the level the queries are
+written for, whatever the database's or the role's default is: a call that waited for a
+row lock then sees what the holder committed, and no serialization failure (40001)
+reaches a caller.
 Node and job rows are locked `FOR NO KEY UPDATE`, not `FOR UPDATE`: no transaction
 changes their keys, and the stronger lock would block the foreign-key check Postgres runs
 when an attempt row is inserted or updated a second time in one transaction, which takes
@@ -458,7 +470,7 @@ failure that names `FLAME_API_TOKEN`.
 |---|---|
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
-| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate (`/v1/nodes` like `/v1/jobs`: `limit`, default 100 and at most 500, and `after`, the `next` of the page before, in node ID order). `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts and at most 500 nodes (those with a session first), with `nodes_truncated` when there are more. |
+| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate (`/v1/nodes` like `/v1/jobs`: `limit`, default 100 and at most 500, and `after`, the `next` of the page before, in node ID order). `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts and at most 500 nodes (those with a session first), with `nodes_truncated` when there are more nodes (status carries two bounded lists, so the flag names the one it speaks for). |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
@@ -522,9 +534,9 @@ Only `flamed` talks to Postgres. It is not reachable from nodes.
 | Table | What it is for | If lost |
 |---|---|---|
 | `meta` | The epoch ID of this database. | A new epoch begins. |
-| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`, `drain_requested` (a drain of a `LOST` node waiting for its next Register, D27). | Nodes register again. |
+| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`, `drain_requested` (a drain waiting for a `LOST` node's next Register: asked of it while `LOST`, or kept when it vanished while `DRAINING`; D27). | Nodes register again. |
 | `jobs` | The queue and index: state, request hash, effective archs, resources, charged and dispatched counts, limits, `accepted_at`, the stored `decision`, winning attempt. A cache of `spec.json` and `result.json` plus the live state between them. | Rebuilt from the bucket. |
-| `attempts` | One row per grant: attempt ID, job, ordinal, node, session, `claim_id`, state, reservation, `lease_expires_at`, `deadline_at`, `stop_requested`, whether the command started, exit code, reason. The lease lives here. | Forgotten. Their jobs rerun in the new epoch. |
+| `attempts` | One row per grant: attempt ID, job, ordinal, node, session, `claim_id`, state, reservation, `lease_expires_at`, `deadline_at`, `stop_requested`, whether the command started, exit code, reason, `late_failure_noted` (a failure report for a `LOST` attempt was added to its reason and exit code, once; D30). The lease lives here. | Forgotten. Their jobs rerun in the new epoch. |
 | `job_events` | Append-only record of every transition (who, when, from, to, why). Feeds `flame job history`, harness timelines and test oracles. Bounded retention: the reaper deletes a job's events 7 days after it is terminal (`FLAME_EVENTS_RETENTION`) and keeps only the first and last 200 of any job, in bounded batches. | Lost; it is a debugging aid. |
 | `goose_db_version` | Migration bookkeeping. | Recreated by migrating. |
 
@@ -1193,7 +1205,7 @@ Questions 1 and 2 of section 11 keep the plan's answers (batch work; no guest ne
 
 | # | Ruling | Reason |
 |---|---|---|
-| D27 | **A drain of a `LOST` node is remembered.** `Drain` of an `ACTIVE` node is as before; of a `DRAINING` or `LEFT` node it is an idempotent no-op; of a `LOST` node it records `drain_requested` on the node row, and the next Register of that node starts it `DRAINING` (the agent then drains and deregisters as for any drain). An unknown node is 404. The reply names the state the node was found in and whether the drain is pending, and the CLI says so. `evict` stays the immediate override. | The operator asked for the node to leave. Refusing makes them poll for its return; forgetting (today) reports a success that never happens. |
+| D27 | **A drain of a `LOST` node is remembered.** `Drain` of an `ACTIVE` node is as before; of a `DRAINING` or `LEFT` node it is an idempotent no-op; of a `LOST` node it records `drain_requested` on the node row, and the next Register of that node starts it `DRAINING` (the agent then drains and deregisters as for any drain). An unknown node is 404. The reply names the state the node was found in and whether the drain is pending, and the CLI says so. `evict` stays the immediate override. **Amended 2026-12-25 (Astra's review, finding 6): a node that vanishes while `DRAINING` returns `DRAINING`.** When the reaper ends a `DRAINING` node's session, the `LOST` node keeps the drain as `drain_requested`; a Register that supersedes a `DRAINING` session before the reaper runs starts the new session `DRAINING` as well. Both get a fresh drain deadline. Only `LEFT` ends a drain. | The operator asked for the node to leave. Refusing makes them poll for its return; forgetting (today) reports a success that never happens. |
 | D28 | **Release of an attempt whose lease has expired is not a release.** `Release` abandons only an attempt with `lease_expires_at > now`; otherwise the attempt goes through the loss path and is charged as `LOST`, whether or not the reaper has swept it. | Section 2.3: the server's clock alone decides whether a grant is still live. The reaper's tick must not decide between charged and uncharged for the same history. |
 | D29 | **Lock order is job, then attempt, everywhere**, including Heartbeat. | One order; the retried deadlock goes away. |
 | D30 | **A late failure report for an attempt already `LOST` leaves it `LOST`.** `FinishAttempt` records the reported reason and exit code as detail only; state and charge do not change (section 2.2 has no `LOST → FAILED` edge and gains none). | Charged once either way; the lifecycle stays as drawn. |
@@ -1215,7 +1227,10 @@ Also ruled, each a line:
 - The disk gate subtracts drives already staged (section 4, step 3, as written). The
   session file is written before Register, and Register ignores a `supersedes` that names
   no live session. `/v1/nodes` paginates; the node rows of `/v1/status` and the listing of
-  `GET /v1/gc` are bounded at 500 with a `truncated` flag. `cobra` moves to its current
+  `GET /v1/gc` are bounded at 500, each with a flag that says so: `/v1/status` carries two
+  bounded lists (live attempts and node rows), so its flag for the node rows is
+  `nodes_truncated`; `GET /v1/gc` has one listing and its flag is `truncated` (amended
+  2026-12-25 after Astra's review, finding 5). `cobra` moves to its current
   release.
 - Left out on purpose (test depth, survey section 3): more I10 fates, an HTTP body fuzz
   target, a model-store contract suite, streaming extract in the CLI.

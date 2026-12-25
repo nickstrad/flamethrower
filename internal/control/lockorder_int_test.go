@@ -15,6 +15,12 @@
 // nothing). The mutation `heartbeat-locks-attempt-first` in
 // agent_work/scripts/model-mutations.sh removes the job lock from Heartbeat and this test
 // catches it with a 40P01 from one of the two calls.
+// The store's transactions name their isolation level, READ COMMITTED, the level every
+// query here was written for: the same interleavings are run against a store whose
+// connections default to REPEATABLE READ (as a database or a role may be set to), where
+// a transaction left on the default would fail the call queued second with a
+// serialization failure (40001) instead of letting it see the first one's work. Nothing
+// retries either error.
 // How they probe: real Service and real Postgres; a pgx connection of the test's own
 // holds `SELECT ... FOR UPDATE` on the job row, and pg_locks is polled until the expected
 // number of transactions wait on that row, so the interleaving is forced, not raced.
@@ -28,6 +34,8 @@ package control_test
 import (
 	"context"
 	"fmt"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,9 +98,49 @@ func (b *jobBarrier) waitFor(ctx context.Context, admin *pgx.Conn, want int) {
 	}
 }
 
+// withIsolationDefault is the test database's URL with default_transaction_isolation set
+// for every connection made from it, as ALTER DATABASE or ALTER ROLE would set it.
+func withIsolationDefault(t *testing.T, pgURL, level string) string {
+	t.Helper()
+	u, err := url.Parse(pgURL)
+	if err != nil {
+		t.Fatalf("parse the test database URL: %v", err)
+	}
+	q := u.Query()
+	q.Set("default_transaction_isolation", level)
+	// Postgres takes the value as written: a space must travel as %20, not as "+".
+	u.RawQuery = strings.ReplaceAll(q.Encode(), "+", "%20")
+	return u.String()
+}
+
 // Pins: D29, I8.
 func TestHeartbeatQueuesBehindTheJobLock_D29(t *testing.T) {
 	pgURL := pgstoretest.URL(t)
+	for _, iso := range []string{"read committed", "repeatable read"} {
+		t.Run("connections default to "+iso, func(t *testing.T) {
+			storeURL := withIsolationDefault(t, pgURL, iso)
+			// The leg means something only if a connection made from this URL has that
+			// default: ask one.
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			probe, err := pgx.Connect(ctx, storeURL)
+			if err != nil {
+				t.Fatalf("connect: %v", err)
+			}
+			var got string
+			err = probe.QueryRow(ctx, "SHOW default_transaction_isolation").Scan(&got)
+			_ = probe.Close(ctx)
+			if err != nil || got != iso {
+				t.Fatalf("a connection from the store's URL defaults to %q (%v); this leg needs %q", got, err, iso)
+			}
+			heartbeatQueuesBehindTheJobLock(t, pgURL, storeURL)
+		})
+	}
+}
+
+// heartbeatQueuesBehindTheJobLock runs the six interleavings with the store opened on
+// storeURL; the barrier and the pg_locks reader use pgURL.
+func heartbeatQueuesBehindTheJobLock(t *testing.T, pgURL, storeURL string) {
 	type counterpart struct {
 		name    string
 		outcome string // "", "failure", "success": what the fake agent wrote first
@@ -116,7 +164,7 @@ func TestHeartbeatQueuesBehindTheJobLock_D29(t *testing.T) {
 			t.Run(p.name+"/"+first+" first", func(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 				defer cancel()
-				e := newEnv(t, pgURL, memoryBackend)
+				e := newEnv(t, storeURL, memoryBackend)
 				job := domain.NewJobID()
 				if _, err := e.svc.Submit(ctx, job, request(0, 3)); err != nil {
 					t.Fatalf("Submit: %v", err)

@@ -27,7 +27,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the newest migration this binary knows.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 // Config configures the pool.
 type Config struct {
@@ -138,12 +138,17 @@ func (s *Store) DropSchema(ctx context.Context) error {
 	return err
 }
 
-// tx runs fn in one transaction. Nothing is retried: every transaction takes its locks
-// in one order (node, then job, then attempt; jobs in the queue's order; D29), so a
-// deadlock (40P01) is a bug and is returned as an infrastructure error, not hidden. The
-// transactions run at READ COMMITTED, where serialization failures (40001) do not occur.
+// tx runs fn in one transaction at READ COMMITTED, named explicitly: every query here is
+// written for that level (a statement that waited for a row lock sees what the holder
+// committed), and the level a connection would otherwise get is the database's or the
+// role's default, which an operator can set. Under REPEATABLE READ the call queued second
+// behind a row lock would fail with a serialization failure (40001) instead.
+// Nothing is retried: every transaction takes its locks in one order (node, then job,
+// then attempt; jobs in the queue's order; D29), so a deadlock (40P01) is a bug and is
+// returned as an infrastructure error, not hidden.
 func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
-	return wrap(pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return fn(db.New(t)) }))
+	return wrap(pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted},
+		func(t pgx.Tx) error { return fn(db.New(t)) }))
 }
 
 func wrap(err error) error {
@@ -249,9 +254,13 @@ func (s *Store) Epoch(ctx context.Context) (domain.EpochID, error) {
 // call started the epoch (the caller then writes epochs/<id>.json).
 func (s *Store) EnsureEpoch(ctx context.Context, now time.Time, reason string) (domain.EpochID, bool, error) {
 	id := domain.NewEpochID()
-	n, err := db.New(s.pool).InsertMeta(ctx, db.InsertMetaParams{EpochID: id.String(), StartedAt: ts(now), Reason: reason})
+	var n int64
+	err := s.tx(ctx, func(q *db.Queries) (err error) {
+		n, err = q.InsertMeta(ctx, db.InsertMetaParams{EpochID: id.String(), StartedAt: ts(now), Reason: reason})
+		return err
+	})
 	if err != nil {
-		return domain.EpochID{}, false, wrap(err)
+		return domain.EpochID{}, false, err
 	}
 	if n == 1 {
 		return id, true, nil

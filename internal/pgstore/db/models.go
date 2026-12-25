@@ -9,25 +9,26 @@ import (
 )
 
 type Attempt struct {
-	AttemptID      string
-	JobID          string
-	Ordinal        int32
-	NodeID         string
-	SessionID      string
-	ClaimID        string
-	State          string
-	Vcpus          int32
-	MemMib         int32
-	DiskMib        int32
-	GrantedAt      pgtype.Timestamptz
-	LeaseExpiresAt pgtype.Timestamptz
-	DeadlineAt     pgtype.Timestamptz
-	StopRequested  bool
-	CommandStarted bool
-	Settled        bool
-	ExitCode       *int32
-	Reason         *string
-	EndedAt        pgtype.Timestamptz
+	AttemptID        string
+	JobID            string
+	Ordinal          int32
+	NodeID           string
+	SessionID        string
+	ClaimID          string
+	State            string
+	Vcpus            int32
+	MemMib           int32
+	DiskMib          int32
+	GrantedAt        pgtype.Timestamptz
+	LeaseExpiresAt   pgtype.Timestamptz
+	DeadlineAt       pgtype.Timestamptz
+	StopRequested    bool
+	CommandStarted   bool
+	Settled          bool
+	ExitCode         *int32
+	Reason           *string
+	EndedAt          pgtype.Timestamptz
+	LateFailureNoted bool
 }
 
 type Claim struct {

@@ -97,10 +97,11 @@ gate; like the gate on vm-1 it boots no microVM (`make test-vm`, the demos and
 ## Watching a cluster
 
 `bin/flame top` (with `FLAME_URL` and `FLAME_API_TOKEN`) shows nodes, queue depth, queue age and running attempts,
-refreshing every 2 s; `--once` prints one frame and `--json` the status (`GET /v1/status`) once. It shows at
+refreshing every 2 s (it stops at once, exit 1, if the token is refused); `--once` prints one frame and `--json` the status (`GET /v1/status`) once. It shows at
 most 500 nodes and 500 attempts and says when there are more; `flame node ls` follows the pages of `/v1/nodes`
 and lists them all. `flame node drain` says what it found: an `ACTIVE` node starts draining, a `LOST` node's
-drain is recorded and happens when the node registers again. A wrong `FLAME_API_TOKEN` is reported as an
+drain is recorded and happens when the node registers again, and a node that goes away in the middle of a drain
+is still draining when it comes back. A wrong `FLAME_API_TOKEN` is reported as an
 authentication failure (`401`, error kind `auth`). `flamed` serves
 Prometheus metrics at `http://127.0.0.1:27790/metrics` (`--metrics-listen`, env `FLAME_METRICS_LISTEN`; empty
 disables). The endpoint has no token, so keep it on a private address. `job_events` are kept for 7 days after a

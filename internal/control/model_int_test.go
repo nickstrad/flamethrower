@@ -39,7 +39,8 @@
 // result write failing or its reply lost), Complete of an unknown attempt, release
 // (of a live lease: ABANDONED; of an expired one the reaper has not swept: LOST, through
 // the loss path in the same call, D28), drain (of an ACTIVE node; of a LOST one, which is
-// remembered and starts the node DRAINING at its next register, D27), drain with every
+// remembered and starts the node DRAINING at its next register, D27; then a DRAINING node
+// vanishing or having its session taken over, which keeps the drain), drain with every
 // running attempt released, deregister, evict, cancel (with the
 // same faults), advancing the clock (fixed steps and exactly onto a lease or session
 // boundary, or 1 ms before it), a tick (1-3 s, then the reaper), a reaper tick alone and
@@ -470,6 +471,11 @@ func (m *model) reaper() {
 		m.stats["reaper: session expired"]++
 		m.endSession(*n.session, "expired")
 		lost = append(lost, m.loseLive(*n.session)...)
+		if n.state == control.NodeDraining {
+			// D27: the drain outlives the session. LOST carries it as the mark.
+			n.drainRequested = true
+			m.stats["reaper: a DRAINING node vanished, its drain is kept"]++
+		}
 		n.state, n.session = control.NodeLost, nil
 	}
 	for _, id := range m.attIDs {
@@ -1256,7 +1262,7 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 	// The model.
 	n := m.nodes[spec.id]
 	want, unchanged := "ok", false
-	started := false // this register spent a pending drain
+	started := false // this register starts the session DRAINING, with a fresh deadline
 	var lost []*mAttempt
 	switch {
 	case n == nil:
@@ -1271,6 +1277,9 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 	case n.session != nil && (sup == nil || *sup != *n.session):
 		want, unchanged = "fenced:"+control.FenceNodeBusy, true
 	default:
+		// D27: a takeover of a DRAINING session (the agent restarted in the middle of
+		// its drain) does not end the drain; the new session starts DRAINING too.
+		takeover := n.session != nil && n.state == control.NodeDraining
 		if n.session != nil {
 			m.endSession(*n.session, "superseded")
 			lost = m.loseLive(*n.session)
@@ -1278,11 +1287,16 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 		m.sessions[sid] = &mSession{node: spec.id}
 		m.sessIDs = append(m.sessIDs, sid)
 		n.state, n.session, n.lastSeq, n.lastHB = control.NodeActive, &sid, 0, m.now
-		if n.drainRequested {
-			// D27: the drain asked of the LOST node is spent; it starts DRAINING.
+		switch {
+		case n.drainRequested:
+			// D27: the drain asked of the LOST node, or kept when it vanished while
+			// DRAINING, is spent; it starts DRAINING.
 			n.state, n.drainRequested = control.NodeDraining, false
 			started = true
 			m.stats["register: a pending drain starts the node DRAINING"]++
+		case takeover:
+			n.state, started = control.NodeDraining, true
+			m.stats["register: a takeover of a DRAINING session stays DRAINING"]++
 		}
 	}
 	if got != want {
@@ -1973,6 +1987,63 @@ func (r *mrun) evictBusy(t *rapid.T) {
 	r.doEvict(s)
 }
 
+// drainVanish drives the other order of D27: the operator drains a node that is there,
+// and the node goes away before it has left. Either the reaper ends its session (LOST,
+// with the drain kept as the mark, which an evict still drops) and the node registers
+// again, or its restarted agent supersedes the DRAINING session before the reaper runs.
+// Both ways the node must start DRAINING with a fresh deadline and be granted nothing.
+func (r *mrun) drainVanish(t *rapid.T) {
+	m := r.m
+	var draining, active []nodeSpec
+	for _, s := range r.pool {
+		switch n := m.nodes[s.id]; {
+		case n == nil || n.session == nil:
+		case n.state == control.NodeDraining:
+			draining = append(draining, s)
+		case n.state == control.NodeActive:
+			active = append(active, s)
+		}
+	}
+	var s nodeSpec
+	switch {
+	case len(draining) > 0 && (len(active) == 0 || rapid.Bool().Draw(t, "already-draining")):
+		s = rapid.SampledFrom(draining).Draw(t, "draining-node")
+	case len(active) > 0:
+		s = rapid.SampledFrom(active).Draw(t, "node-to-drain")
+		r.doDrain(s)
+	default:
+		r.drain(t)
+		return
+	}
+	n := m.nodes[s.id]
+	sid := domain.NewSessionID()
+	if rapid.Bool().Draw(t, "takeover") {
+		old := *n.session
+		r.begin("register(scenario: the draining node's agent restarted)")
+		r.doRegister(s, sid, &old)
+	} else {
+		if d := n.lastHB.Add(mTTL).Sub(m.now); d > 0 {
+			r.begin(fmt.Sprintf("advance(%v, scenario: to the session TTL of the draining node)", d))
+			r.e.clock.Advance(d)
+			m.now = m.now.Add(d)
+			r.done(true)
+		}
+		r.reaper(t)
+		if n.state != control.NodeLost {
+			return // a disrupted reaper may not have got there; the random actions go on
+		}
+		if rapid.IntRange(0, 4).Draw(t, "evict-instead") == 0 {
+			r.doEvict(s)
+		}
+		r.begin("register(scenario: the node that vanished while DRAINING returns)")
+		r.doRegister(s, sid, nil)
+	}
+	if n.session != nil && *n.session == sid {
+		r.begin("claim(scenario: by the returned node)")
+		r.doClaim(sid, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+	}
+}
+
 // makeBusy submits req and claims it on an ACTIVE node with the capability; it returns
 // the new attempt, or nil if the claim granted it nothing (older jobs come first, D23).
 // With hold, a pending disruption waits for the caller's own call.
@@ -1989,18 +2060,22 @@ func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
 		}
 		n := r.m.nodes[sp.id]
 		if n == nil || n.session == nil || n.state != control.NodeActive {
-			// Bring the node (back) in: a rejoin, or a takeover of a draining session.
+			// Bring the node (back) in. A drain is not ended by a new session (D27): a
+			// DRAINING node finishes leaving first, as its agent would, and a node that
+			// comes back to a drain kept for it leaves and then starts again.
 			pend := r.pending
 			r.pending = nil
-			var sup *domain.SessionID
-			if n != nil && n.session != nil {
-				cur := *n.session
-				sup = &cur
+			for range 2 {
+				if n != nil && n.session != nil {
+					r.doDeregister(*n.session, "deregister(scenario: the drain ends)")
+				}
+				r.begin("register(scenario)")
+				r.doRegister(sp, domain.NewSessionID(), nil)
+				if n = r.m.nodes[sp.id]; n.state == control.NodeActive {
+					break
+				}
 			}
-			r.begin("register(scenario)")
-			r.doRegister(sp, domain.NewSessionID(), sup)
 			r.pending = pend
-			n = r.m.nodes[sp.id]
 		}
 		id := domain.NewJobID()
 		pend := r.pending
@@ -2160,9 +2235,11 @@ func (r *mrun) doEvict(s nodeSpec) {
 	r.done(n == nil)
 }
 
-func (r *mrun) deregister(t *rapid.T) {
-	sid := r.drawSession(t, "session")
-	r.begin("deregister")
+func (r *mrun) deregister(t *rapid.T) { r.doDeregister(r.drawSession(t, "session"), "deregister") }
+
+// doDeregister is Deregister of session sid, checked against the model.
+func (r *mrun) doDeregister(sid domain.SessionID, step string) {
+	r.begin(step)
 	r.disrupt(func() error { return r.e.svc.Deregister(r.ctx, sid) })
 	err := r.e.svc.Deregister(r.ctx, sid)
 	r.checkFirst(errKind(err))
@@ -2357,6 +2434,7 @@ func runModel(t *testing.T, cases int, weights map[string]int, required func(*te
 			"advance": {2, r.advance}, "tick": {3, r.tick}, "reaper": {1, r.reaper}, "restart": {1, r.restart},
 			"disrupt": {0, r.disrupted}, "late-success": {2, r.lateSuccess}, "dispatch-limit": {1, r.dispatchLimit}, "cancel-running": {1, r.cancelRunning},
 			"release-expired": {6, r.releaseExpired}, "drain-lost": {2, r.drainLost},
+			"drain-vanish": {2, r.drainVanish},
 		} {
 			if n, ok := weights[name]; ok {
 				w.n = n

@@ -217,6 +217,21 @@ type DecideProposal struct {
 	Reason  string          // failure: attempts_exhausted / dispatch_limit
 }
 
+// Settlement is what one SettleFailure call did, as its transaction found things under
+// the job and attempt locks.
+type Settlement struct {
+	// Spent names the budget this charge used up ("" if the job goes on).
+	Spent string
+	Job   JobRow
+	// EndedAs is the reason the attempt was settled under by this call: "lost" for an
+	// attempt that was LOST when the call locked it (whatever the caller had read
+	// before, and whatever a late failure reports: D30), otherwise the reported reason.
+	// It is "" when this call settled nothing, because another call had. Exactly one
+	// call gets a non-empty EndedAs for an attempt, so it is what the completion
+	// counters count.
+	EndedAs string
+}
+
 // Store is the Postgres side of the control plane. Every method is one short transaction
 // with no bucket call inside; locks are taken in the order node, job, attempt (D29: a
 // transaction that takes a job lock takes it before any attempt lock, Heartbeat included).
@@ -264,9 +279,9 @@ type Store interface {
 	// SettleFailure charges a LOST/FAILED attempt and returns the job to PENDING, or
 	// reports that the budget is spent (the caller then proposes a failure decision).
 	// commandStarted (from the outcome) counts the execution if no heartbeat reported it.
+	SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (Settlement, error)
 	// RebuildJob writes one job of the rebuilt projection (slice 7); see pgstore.
 	RebuildJob(ctx context.Context, row JobRow, res *domain.Result, resBytes []byte) (inserted, decided bool, err error)
-	SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (spent string, job JobRow, err error)
 	OrphanRunning(ctx context.Context, now time.Time, limit int) ([]domain.JobID, error)
 
 	// Decide (PLAN.md section 2.3, "Deciding a terminal state").

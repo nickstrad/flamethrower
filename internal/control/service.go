@@ -563,14 +563,12 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 	}
 	s.crash("loss.before_charge")
 	started := o != nil && o.CommandStarted
-	spent, _, err := s.store.SettleFailure(ctx, a.AttemptID, domain.AttemptLost, "lost", nil, started, s.clock.Now())
+	st, err := s.store.SettleFailure(ctx, a.AttemptID, domain.AttemptLost, completionLost, nil, started, s.clock.Now())
 	if err != nil {
 		return err
 	}
-	if !a.Settled {
-		s.stats.attemptEnded(a.AttemptID, completionLost)
-	}
-	if spent != "" {
+	s.countEnd(a.AttemptID, st)
+	if spent := st.Spent; spent != "" {
 		if _, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent}); err != nil && !isNotEligible(err) {
 			return err
 		}
@@ -581,6 +579,15 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 func isNotEligible(err error) bool {
 	var ce *CodedError
 	return errors.As(err, &ce) && ce.Code == "not_eligible"
+}
+
+// countEnd counts an attempt that ended without winning, under the reason the settling
+// transaction gave it. A call that settled nothing (another call had) counts nothing,
+// so a Complete and the loss path meeting on one attempt count it once, as one thing.
+func (s *Service) countEnd(aid domain.AttemptID, st Settlement) {
+	if st.EndedAs != "" {
+		s.stats.attemptEnded(aid, st.EndedAs)
+	}
 }
 
 // countWin counts a success that took effect: the published result names this attempt.
@@ -633,20 +640,15 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 		}
 		ans.Recorded = false
 	} else {
-		st := o.State
-		spent, _, err := s.store.SettleFailure(ctx, aid, st, o.Reason, o.ExitCode, o.CommandStarted, s.clock.Now())
+		// The attempt read above may be stale by now (its lease can run out while the
+		// outcome is fetched): what it ended as is what the settling transaction found.
+		st, err := s.store.SettleFailure(ctx, aid, o.State, o.Reason, o.ExitCode, o.CommandStarted, s.clock.Now())
 		if err != nil {
 			return CompleteAnswer{}, err
 		}
-		if !a.Settled {
-			reason := o.Reason
-			if a.State == domain.AttemptLost {
-				reason = completionLost // D30: it ended as a loss, whatever it reports now
-			}
-			s.stats.attemptEnded(aid, reason)
-		}
+		s.countEnd(aid, st)
 		s.crash("complete.after_charge")
-		if spent != "" {
+		if spent := st.Spent; spent != "" {
 			res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent})
 			if err != nil && !isNotEligible(err) {
 				return CompleteAnswer{}, err

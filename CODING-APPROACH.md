@@ -204,8 +204,9 @@ Only `internal/pgstore` imports pgx. Only `flamed` connects.
   Lock rows in one fixed order (node, then job, then attempt) so that no deadlock can
   form, and lock node and job rows `FOR NO KEY UPDATE` so that an attempt's foreign-key
   check never waits on them out of that order (PLAN.md section 2.4, D29). Nothing retries
-  a deadlock: one that appears is a defect. Transactions run at READ COMMITTED, where
-  serialization failures do not occur.
+  a deadlock: one that appears is a defect. Every transaction names its isolation level,
+  READ COMMITTED (`pgstore.Store.tx`), so a database or role default of REPEATABLE READ
+  cannot turn a queued call into a serialization failure.
 - **State guards in SQL.** Every transition is an `UPDATE … WHERE state = <expected>` (and
   session ID, attempt ID or lease expiry where relevant), and the code checks rows
   affected. A transition that matched no row is a conflict, not a success. Renewal and

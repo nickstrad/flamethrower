@@ -15,7 +15,7 @@ const abandonAttempt = `-- name: AbandonAttempt :one
 UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = $3::timestamptz
 WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
   AND lease_expires_at > $3::timestamptz
-RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
+RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted
 `
 
 type AbandonAttemptParams struct {
@@ -49,6 +49,7 @@ func (q *Queries) AbandonAttempt(ctx context.Context, arg AbandonAttemptParams) 
 		&i.ExitCode,
 		&i.Reason,
 		&i.EndedAt,
+		&i.LateFailureNoted,
 	)
 	return i, err
 }
@@ -130,7 +131,7 @@ func (q *Queries) ChargeJob(ctx context.Context, jobID string) error {
 }
 
 const claimAttempts = `-- name: ClaimAttempts :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE claim_id = $1 ORDER BY ordinal, attempt_id
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE claim_id = $1 ORDER BY ordinal, attempt_id
 `
 
 func (q *Queries) ClaimAttempts(ctx context.Context, claimID string) ([]Attempt, error) {
@@ -162,6 +163,7 @@ func (q *Queries) ClaimAttempts(ctx context.Context, claimID string) ([]Attempt,
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -295,7 +297,7 @@ WHERE attempt_id IN (SELECT a.attempt_id FROM attempts a
                      WHERE a.state IN ('LEASED', 'RUNNING') AND a.lease_expires_at <= $1::timestamptz
                      ORDER BY a.lease_expires_at LIMIT $2 FOR UPDATE SKIP LOCKED)
   AND state IN ('LEASED', 'RUNNING') AND lease_expires_at <= $1::timestamptz
-RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
+RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted
 `
 
 type ExpireLeasesParams struct {
@@ -333,6 +335,7 @@ func (q *Queries) ExpireLeases(ctx context.Context, arg ExpireLeasesParams) ([]A
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -348,7 +351,7 @@ const expireReleasedAttempt = `-- name: ExpireReleasedAttempt :one
 UPDATE attempts SET state = 'LOST', reason = 'lease_expired', ended_at = $3::timestamptz
 WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
   AND lease_expires_at <= $3::timestamptz
-RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
+RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted
 `
 
 type ExpireReleasedAttemptParams struct {
@@ -383,6 +386,7 @@ func (q *Queries) ExpireReleasedAttempt(ctx context.Context, arg ExpireReleasedA
 		&i.ExitCode,
 		&i.Reason,
 		&i.EndedAt,
+		&i.LateFailureNoted,
 	)
 	return i, err
 }
@@ -558,7 +562,7 @@ func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (i
 }
 
 const getAttempt = `-- name: GetAttempt :one
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE attempt_id = $1
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE attempt_id = $1
 `
 
 func (q *Queries) GetAttempt(ctx context.Context, attemptID string) (Attempt, error) {
@@ -584,12 +588,13 @@ func (q *Queries) GetAttempt(ctx context.Context, attemptID string) (Attempt, er
 		&i.ExitCode,
 		&i.Reason,
 		&i.EndedAt,
+		&i.LateFailureNoted,
 	)
 	return i, err
 }
 
 const getAttemptForUpdate = `-- name: GetAttemptForUpdate :one
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE attempt_id = $1 FOR UPDATE
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE attempt_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetAttemptForUpdate(ctx context.Context, attemptID string) (Attempt, error) {
@@ -615,6 +620,7 @@ func (q *Queries) GetAttemptForUpdate(ctx context.Context, attemptID string) (At
 		&i.ExitCode,
 		&i.Reason,
 		&i.EndedAt,
+		&i.LateFailureNoted,
 	)
 	return i, err
 }
@@ -1008,7 +1014,7 @@ func (q *Queries) InsertSession(ctx context.Context, arg InsertSessionParams) er
 }
 
 const jobAttempts = `-- name: JobAttempts :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE job_id = $1 ORDER BY ordinal
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE job_id = $1 ORDER BY ordinal
 `
 
 func (q *Queries) JobAttempts(ctx context.Context, jobID string) ([]Attempt, error) {
@@ -1040,6 +1046,7 @@ func (q *Queries) JobAttempts(ctx context.Context, jobID string) ([]Attempt, err
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -1052,7 +1059,7 @@ func (q *Queries) JobAttempts(ctx context.Context, jobID string) ([]Attempt, err
 }
 
 const jobAttemptsForUpdate = `-- name: JobAttemptsForUpdate :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE job_id = $1 ORDER BY ordinal FOR UPDATE
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE job_id = $1 ORDER BY ordinal FOR UPDATE
 `
 
 func (q *Queries) JobAttemptsForUpdate(ctx context.Context, jobID string) ([]Attempt, error) {
@@ -1084,6 +1091,7 @@ func (q *Queries) JobAttemptsForUpdate(ctx context.Context, jobID string) ([]Att
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -1285,7 +1293,7 @@ func (q *Queries) LiveAttemptCount(ctx context.Context, jobID string) (int32, er
 }
 
 const liveAttempts = `-- name: LiveAttempts :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE state IN ('LEASED', 'RUNNING') ORDER BY granted_at, attempt_id LIMIT $1
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE state IN ('LEASED', 'RUNNING') ORDER BY granted_at, attempt_id LIMIT $1
 `
 
 func (q *Queries) LiveAttempts(ctx context.Context, limit int32) ([]Attempt, error) {
@@ -1317,6 +1325,7 @@ func (q *Queries) LiveAttempts(ctx context.Context, limit int32) ([]Attempt, err
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -1368,7 +1377,7 @@ const loseAttempt = `-- name: LoseAttempt :one
 UPDATE attempts SET state = CASE WHEN stop_requested THEN 'CANCELLED' ELSE 'LOST' END,
                     settled = stop_requested, reason = $2, ended_at = $3
 WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING')
-RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
+RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted
 `
 
 type LoseAttemptParams struct {
@@ -1402,6 +1411,7 @@ func (q *Queries) LoseAttempt(ctx context.Context, arg LoseAttemptParams) (Attem
 		&i.ExitCode,
 		&i.Reason,
 		&i.EndedAt,
+		&i.LateFailureNoted,
 	)
 	return i, err
 }
@@ -1497,9 +1507,10 @@ func (q *Queries) NodeUsage(ctx context.Context) ([]NodeUsageRow, error) {
 }
 
 const noteLateFailure = `-- name: NoteLateFailure :exec
-UPDATE attempts SET exit_code = coalesce(exit_code, $2),
-                    reason = coalesce(reason, 'lost') || '; reported ' || $3::text
-WHERE attempt_id = $1 AND state = 'LOST' AND position('; reported ' in coalesce(reason, '')) = 0
+UPDATE attempts SET exit_code = $2,
+                    reason = coalesce(reason, 'lost') || '; reported ' || $3::text,
+                    late_failure_noted = true
+WHERE attempt_id = $1 AND state = 'LOST' AND NOT late_failure_noted
 `
 
 type NoteLateFailureParams struct {
@@ -1510,7 +1521,9 @@ type NoteLateFailureParams struct {
 
 // D30: a failure reported for an attempt that is already LOST is detail only. The
 // reported exit code is kept and the reported reason is appended to the reason the
-// attempt was lost for; state, ended_at and the charge are untouched.
+// attempt was lost for; state, ended_at and the charge are untouched. It is noted once:
+// late_failure_noted is the replay marker, a column of its own, because the loss reason
+// may hold an agent's free text (a `stopped:` reason) and cannot be searched for one.
 func (q *Queries) NoteLateFailure(ctx context.Context, arg NoteLateFailureParams) error {
 	_, err := q.db.Exec(ctx, noteLateFailure, arg.AttemptID, arg.ExitCode, arg.Reported)
 	return err
@@ -1730,7 +1743,7 @@ func (q *Queries) RequestDrain(ctx context.Context, nodeID string) error {
 }
 
 const sessionAttemptsByIDs = `-- name: SessionAttemptsByIDs :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE attempt_id = ANY ($1::text[])
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE attempt_id = ANY ($1::text[])
 `
 
 func (q *Queries) SessionAttemptsByIDs(ctx context.Context, ids []string) ([]Attempt, error) {
@@ -1762,6 +1775,7 @@ func (q *Queries) SessionAttemptsByIDs(ctx context.Context, ids []string) ([]Att
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -1774,7 +1788,7 @@ func (q *Queries) SessionAttemptsByIDs(ctx context.Context, ids []string) ([]Att
 }
 
 const sessionLiveAttempts = `-- name: SessionLiveAttempts :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE session_id = $1 AND state IN ('LEASED', 'RUNNING') ORDER BY attempt_id FOR UPDATE
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE session_id = $1 AND state IN ('LEASED', 'RUNNING') ORDER BY attempt_id FOR UPDATE
 `
 
 func (q *Queries) SessionLiveAttempts(ctx context.Context, sessionID string) ([]Attempt, error) {
@@ -1806,6 +1820,7 @@ func (q *Queries) SessionLiveAttempts(ctx context.Context, sessionID string) ([]
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -1837,25 +1852,28 @@ func (q *Queries) SetJobState(ctx context.Context, arg SetJobStateParams) (int64
 
 const setNodeState = `-- name: SetNodeState :exec
 UPDATE nodes SET state = $2, session_id = $3, drain_deadline = $4,
-                 drain_requested = false
+                 drain_requested = $5
 WHERE node_id = $1
 `
 
 type SetNodeStateParams struct {
-	NodeID        string
-	State         string
-	SessionID     *string
-	DrainDeadline pgtype.Timestamptz
+	NodeID         string
+	State          string
+	SessionID      *string
+	DrainDeadline  pgtype.Timestamptz
+	DrainRequested bool
 }
 
-// Every state change other than a new session. It clears the drain mark: the mark lives
-// only on a LOST node (D27), and a node reaches LOST from a state that cannot hold it.
+// Every state change other than a new session. It writes the drain mark too: true only
+// when a DRAINING node's session expires (the node is LOST and its drain is kept for its
+// next Register, D27), false for every other change. The mark lives only on a LOST node.
 func (q *Queries) SetNodeState(ctx context.Context, arg SetNodeStateParams) error {
 	_, err := q.db.Exec(ctx, setNodeState,
 		arg.NodeID,
 		arg.State,
 		arg.SessionID,
 		arg.DrainDeadline,
+		arg.DrainRequested,
 	)
 	return err
 }
@@ -1994,7 +2012,7 @@ func (q *Queries) StoreDecision(ctx context.Context, arg StoreDecisionParams) (i
 }
 
 const unsettledLost = `-- name: UnsettledLost :many
-SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE state = 'LOST' AND NOT settled ORDER BY ended_at LIMIT $1
+SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at, late_failure_noted FROM attempts WHERE state = 'LOST' AND NOT settled ORDER BY ended_at LIMIT $1
 `
 
 func (q *Queries) UnsettledLost(ctx context.Context, limit int32) ([]Attempt, error) {
@@ -2026,6 +2044,7 @@ func (q *Queries) UnsettledLost(ctx context.Context, limit int32) ([]Attempt, er
 			&i.ExitCode,
 			&i.Reason,
 			&i.EndedAt,
+			&i.LateFailureNoted,
 		); err != nil {
 			return nil, err
 		}
@@ -2060,7 +2079,9 @@ type UpdateNodeSessionParams struct {
 }
 
 // A node row takes a new session. It starts ACTIVE, or DRAINING with a deadline when a
-// drain was requested while it was LOST (D27); either way the mark is spent.
+// drain waits for it: asked of it while it was LOST, kept when it vanished while
+// DRAINING, or still running on the session this one supersedes (D27). Either way the
+// mark is spent.
 func (q *Queries) UpdateNodeSession(ctx context.Context, arg UpdateNodeSessionParams) error {
 	_, err := q.db.Exec(ctx, updateNodeSession,
 		arg.NodeID,
@@ -2089,6 +2110,7 @@ type WinAttemptParams struct {
 	EndedAt   pgtype.Timestamptz
 }
 
+// A late success of a LOST attempt replaces any detail a late failure report left on it.
 func (q *Queries) WinAttempt(ctx context.Context, arg WinAttemptParams) (int64, error) {
 	result, err := q.db.Exec(ctx, winAttempt, arg.AttemptID, arg.EndedAt)
 	if err != nil {
