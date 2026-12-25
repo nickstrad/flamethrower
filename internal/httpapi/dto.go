@@ -151,11 +151,25 @@ type NodeDTO struct {
 	SessionID       string      `json:"session_id,omitempty"`
 	LastSeq         int64       `json:"last_seq"`
 	LastHeartbeatAt time.Time   `json:"last_heartbeat_at"`
+	// DrainPending: a drain is recorded for this LOST node (D27).
+	DrainPending bool `json:"drain_pending,omitempty"`
 }
 
-// NodesResponse lists nodes.
+// NodesResponse is a page of nodes, by node ID.
 type NodesResponse struct {
 	Nodes []NodeDTO `json:"nodes"`
+	Next  string    `json:"next,omitempty"`
+}
+
+// DrainResponse is the reply to POST /v1/nodes/{node_id}/drain (D27).
+type DrainResponse struct {
+	NodeID string `json:"node_id"`
+	// State is the state the node was found in: ACTIVE (it is DRAINING now), DRAINING or
+	// LEFT (nothing to do), or LOST.
+	State string `json:"state"`
+	// DrainPending: the node is LOST; the drain is recorded and takes effect when the
+	// node registers again.
+	DrainPending bool `json:"drain_pending"`
 }
 
 // BlobUploadsRequest asks for signed PUT URLs.

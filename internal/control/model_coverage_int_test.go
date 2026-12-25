@@ -12,8 +12,12 @@
 // review named (a lease expired by the reaper, a late success that wins, a late success
 // that loses, a dispatch-limit failure, a call fenced after a takeover, an expired
 // session fenced, a result write that fails and one whose reply is lost) for the base
-// profile; and every drawn operation, both fault modes, a read fault in the loss path
-// and every control crash point for the disruption profile.
+// profile, with the regions the rulings of 2026-12-25 added (a drain of a LOST node
+// remembered, spent at the next register, or dropped by an evict: D27; a release of a
+// live lease, one refused because the lease had expired, with and without a success
+// outcome, and one that came after the reaper: D28); and every drawn operation, both
+// fault modes, a read fault in the loss path and every control crash point for the
+// disruption profile.
 // How they probe: the modelStats counters the actions and the safety check keep.
 // TestCoverageVerdictFailsWhenMissing is the negative leg: an empty run fails it.
 // What they do not prove: that reaching an event exercised it well (the model's
@@ -58,6 +62,14 @@ func baseCoverage(t *testing.T) []string {
 		"action complete(known true, fault lose-reply, duplicate false)",
 		"edge job RUNNING -> PENDING",
 		"edge attempt LOST -> SUCCEEDED",
+		// The rulings of 2026-12-25 (PLAN.md section 13.1).
+		"drain: of a LOST node, remembered",                        // D27
+		"register: a pending drain starts the node DRAINING",       // D27
+		"evict: of a LOST node with a drain pending",               // D27: the override drops it
+		"release: lease live, ABANDONED",                           // D28: the other side of the comparison
+		"release: refused, the lease had expired (LOST)",           // D28
+		"release: refused, the lease had expired, success outcome", // D28: the loss path's outcome check
+		"release: after the reaper had expired the lease",          // D28: the other order
 	)
 }
 

@@ -7,6 +7,7 @@
 // <reached>/<required>" and the missing events. Required (Fable's review of the
 // strengthening build, finding 1): a running VM carried past SelfFence by a stall (the
 // a2 oracle's region); a drain, an evict, a supersede and a restart each with running VMs;
+// a drain of a LOST node whose agent then came back (ruling D27);
 // every agent crash point, read from internal/agent's source so a new one is required
 // before the property reaches it; a transfer fault that fired; and both protocol
 // budgets run out on the clock: a held fetch and a held upload ended by their budget,
@@ -79,6 +80,8 @@ func agentCoverage(t *testing.T) []string {
 	req := []string{
 		"self-fence: a running VM crossed SelfFence",
 		"drain:with-running-vms",
+		// Ruling D27: a LOST node was drained and its agent came back to a DRAINING session.
+		"drain: of a LOST node, agent came back",
 		"evict:with-running-vms",
 		"supersede:with-running-vms",
 		"restart:with-running-vms",

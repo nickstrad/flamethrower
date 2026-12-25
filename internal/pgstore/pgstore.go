@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -28,7 +27,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the newest migration this binary knows.
-const SchemaVersion = 1
+const SchemaVersion = 2
 
 // Config configures the pool.
 type Config struct {
@@ -73,6 +72,10 @@ func Open(ctx context.Context, cfg Config) (*Store, error) {
 	}
 	return &Store{pool: pool, cfg: cfg}, nil
 }
+
+// Schema is the schema this store's connections use ("" for the default search_path). A
+// test that holds a row lock from a connection of its own needs it to name the table.
+func (s *Store) Schema() string { return s.cfg.Schema }
 
 // Close closes the pool.
 func (s *Store) Close() { s.pool.Close() }
@@ -135,25 +138,12 @@ func (s *Store) DropSchema(ctx context.Context) error {
 	return err
 }
 
-// tx runs fn in one transaction, retrying serialization failures and deadlocks.
+// tx runs fn in one transaction. Nothing is retried: every transaction takes its locks
+// in one order (node, then job, then attempt; jobs in the queue's order; D29), so a
+// deadlock (40P01) is a bug and is returned as an infrastructure error, not hidden. The
+// transactions run at READ COMMITTED, where serialization failures (40001) do not occur.
 func (s *Store) tx(ctx context.Context, fn func(q *db.Queries) error) error {
-	var err error
-	for try := 0; try < 5; try++ {
-		err = pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return fn(db.New(t)) })
-		var pe *pgconn.PgError
-		if errors.As(err, &pe) && (pe.Code == "40001" || pe.Code == "40P01") {
-			t := time.NewTimer(time.Duration(try+1) * 5 * time.Millisecond)
-			select {
-			case <-ctx.Done():
-				t.Stop()
-				return wrap(err)
-			case <-t.C:
-			}
-			continue
-		}
-		break
-	}
-	return wrap(err)
+	return wrap(pgx.BeginFunc(ctx, s.pool, func(t pgx.Tx) error { return fn(db.New(t)) }))
 }
 
 func wrap(err error) error {
@@ -229,7 +219,7 @@ func nodeRow(n db.Node) control.NodeRow {
 		NodeID: mustNode(n.NodeID), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities, FCVersion: n.FcVersion,
 		Capacity: control.Capacity{VCPUs: int(n.CapVcpus), MemMiB: int(n.CapMemMib), DiskMiB: int(n.CapDiskMib)},
 		State:    control.NodeState(n.State), LastSeq: n.LastSeq, LastHeartbeatAt: n.LastHeartbeatAt.Time,
-		DrainDeadline: tsp(n.DrainDeadline), RegisteredAt: n.RegisteredAt.Time,
+		DrainDeadline: tsp(n.DrainDeadline), DrainRequested: n.DrainRequested, RegisteredAt: n.RegisteredAt.Time,
 	}
 	if n.SessionID != nil {
 		sid := mustSession(*n.SessionID)
@@ -411,9 +401,32 @@ func (s *Store) ListNodes(ctx context.Context) ([]control.NodeRow, error) {
 	if err != nil {
 		return nil, wrap(err)
 	}
+	return nodeRows(ns), nil
+}
+
+// ListNodesPage returns up to limit nodes with an ID above after, by ID.
+func (s *Store) ListNodesPage(ctx context.Context, after string, limit int) ([]control.NodeRow, error) {
+	ns, err := db.New(s.pool).ListNodesPage(ctx, db.ListNodesPageParams{NodeID: after, Limit: int32(limit)})
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return nodeRows(ns), nil
+}
+
+// StatusNodes returns up to limit nodes for a status view: nodes with a session first,
+// then by name.
+func (s *Store) StatusNodes(ctx context.Context, limit int) ([]control.NodeRow, error) {
+	ns, err := db.New(s.pool).StatusNodes(ctx, int32(limit))
+	if err != nil {
+		return nil, wrap(err)
+	}
+	return nodeRows(ns), nil
+}
+
+func nodeRows(ns []db.Node) []control.NodeRow {
 	out := make([]control.NodeRow, 0, len(ns))
 	for _, n := range ns {
 		out = append(out, nodeRow(n))
 	}
-	return out, nil
+	return out
 }

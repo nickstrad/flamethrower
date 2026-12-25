@@ -1,6 +1,7 @@
 // Package cli is the flame command line: it parses input, calls the typed client and
 // renders output. It contains no control-plane behaviour. Exit codes: 0 success or help;
 // 2 flag or syntax error; 1 validation or runtime failure (CODING-APPROACH.md section 3).
+// A refused token (PLAN.md D31) is a runtime failure, exit 1, said in its own words.
 package cli
 
 import (
@@ -14,6 +15,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nickstrad/flamethrower/internal/domain"
 	"github.com/nickstrad/flamethrower/internal/httpapi"
 )
 
@@ -59,6 +61,12 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	err := root.Execute()
 	if err == nil {
 		return 0
+	}
+	if errors.Is(err, domain.ErrAuth) {
+		// D31: say what is wrong and where the token comes from, not the wire error.
+		fmt.Fprintf(stderr, "flame: authentication failed: flamed at %s refused the API token (%v). "+
+			"Set FLAME_API_TOKEN to the token flamed was started with.\n", env.URL, err)
+		return 1
 	}
 	fmt.Fprintf(stderr, "flame: %v\n", err)
 	var ue UsageError

@@ -12,19 +12,22 @@ import (
 )
 
 const abandonAttempt = `-- name: AbandonAttempt :one
-UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = $3
+UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = $3::timestamptz
 WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+  AND lease_expires_at > $3::timestamptz
 RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
 `
 
 type AbandonAttemptParams struct {
 	AttemptID string
 	SessionID string
-	EndedAt   pgtype.Timestamptz
+	Now       pgtype.Timestamptz
 }
 
+// Release (D28): only an attempt whose lease is still live is handed back. The comparison
+// is RenewLease's, so an attempt is abandoned only while it could still be renewed.
 func (q *Queries) AbandonAttempt(ctx context.Context, arg AbandonAttemptParams) (Attempt, error) {
-	row := q.db.QueryRow(ctx, abandonAttempt, arg.AttemptID, arg.SessionID, arg.EndedAt)
+	row := q.db.QueryRow(ctx, abandonAttempt, arg.AttemptID, arg.SessionID, arg.Now)
 	var i Attempt
 	err := row.Scan(
 		&i.AttemptID,
@@ -341,6 +344,49 @@ func (q *Queries) ExpireLeases(ctx context.Context, arg ExpireLeasesParams) ([]A
 	return items, nil
 }
 
+const expireReleasedAttempt = `-- name: ExpireReleasedAttempt :one
+UPDATE attempts SET state = 'LOST', reason = 'lease_expired', ended_at = $3::timestamptz
+WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+  AND lease_expires_at <= $3::timestamptz
+RETURNING attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at
+`
+
+type ExpireReleasedAttemptParams struct {
+	AttemptID string
+	SessionID string
+	Now       pgtype.Timestamptz
+}
+
+// Release of an attempt whose lease has expired (D28): the transition the reaper's
+// ExpireLeases would make, for this one attempt, so the reaper's tick does not decide
+// between charged and uncharged. The opposite side of AbandonAttempt's comparison.
+func (q *Queries) ExpireReleasedAttempt(ctx context.Context, arg ExpireReleasedAttemptParams) (Attempt, error) {
+	row := q.db.QueryRow(ctx, expireReleasedAttempt, arg.AttemptID, arg.SessionID, arg.Now)
+	var i Attempt
+	err := row.Scan(
+		&i.AttemptID,
+		&i.JobID,
+		&i.Ordinal,
+		&i.NodeID,
+		&i.SessionID,
+		&i.ClaimID,
+		&i.State,
+		&i.Vcpus,
+		&i.MemMib,
+		&i.DiskMib,
+		&i.GrantedAt,
+		&i.LeaseExpiresAt,
+		&i.DeadlineAt,
+		&i.StopRequested,
+		&i.CommandStarted,
+		&i.Settled,
+		&i.ExitCode,
+		&i.Reason,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
 const expiredAdmitting = `-- name: ExpiredAdmitting :many
 SELECT job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires, vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches, charged, dispatched, executions, decision, reason, winner, exit_code, decided_at, wait_reason FROM jobs WHERE state = 'ADMITTING' AND admit_deadline <= $1 ORDER BY admit_deadline LIMIT $2
 `
@@ -395,7 +441,7 @@ func (q *Queries) ExpiredAdmitting(ctx context.Context, arg ExpiredAdmittingPara
 }
 
 const expiredNodes = `-- name: ExpiredNodes :many
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR UPDATE SKIP LOCKED
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR NO KEY UPDATE SKIP LOCKED
 `
 
 func (q *Queries) ExpiredNodes(ctx context.Context, lastHeartbeatAt pgtype.Timestamptz) ([]Node, error) {
@@ -422,6 +468,7 @@ func (q *Queries) ExpiredNodes(ctx context.Context, lastHeartbeatAt pgtype.Times
 			&i.LastHeartbeatAt,
 			&i.DrainDeadline,
 			&i.RegisteredAt,
+			&i.DrainRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -483,7 +530,7 @@ func (q *Queries) Finalizing(ctx context.Context, limit int32) ([]Job, error) {
 
 const finishAttempt = `-- name: FinishAttempt :execrows
 UPDATE attempts SET state = $5, reason = $2, exit_code = $3, ended_at = $4, settled = true
-WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST') AND NOT settled
+WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING') AND NOT settled
 `
 
 type FinishAttemptParams struct {
@@ -494,6 +541,8 @@ type FinishAttemptParams struct {
 	ToState   string
 }
 
+// A failure outcome ends a live attempt. An attempt that is already LOST stays LOST
+// (D30; section 2.2 has no LOST -> FAILED edge): see NoteLateFailure.
 func (q *Queries) FinishAttempt(ctx context.Context, arg FinishAttemptParams) (int64, error) {
 	result, err := q.db.Exec(ctx, finishAttempt,
 		arg.AttemptID,
@@ -617,9 +666,17 @@ func (q *Queries) GetJob(ctx context.Context, jobID string) (Job, error) {
 }
 
 const getJobForUpdate = `-- name: GetJobForUpdate :one
-SELECT job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires, vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches, charged, dispatched, executions, decision, reason, winner, exit_code, decided_at, wait_reason FROM jobs WHERE job_id = $1 FOR UPDATE
+SELECT job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires, vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches, charged, dispatched, executions, decision, reason, winner, exit_code, decided_at, wait_reason FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE
 `
 
+// The job's row lock. FOR NO KEY UPDATE, like every explicit node and job lock here: it
+// excludes every other writer and locker of the row exactly as FOR UPDATE does, but not
+// the FOR KEY SHARE a foreign-key check takes. Postgres runs that check when an attempt
+// is inserted, and again whenever one transaction updates the same attempt row twice
+// (MarkCommandStarted then FinishAttempt, MarkStarted then RenewLease); against FOR
+// UPDATE it would wait on the attempt's node and job rows, out of the node, job, attempt
+// order, and deadlock (D29; internal/control/lockorder_int_test.go). No node or job key
+// is ever updated, and a job row is deleted only while ADMITTING, before any attempt.
 func (q *Queries) GetJobForUpdate(ctx context.Context, jobID string) (Job, error) {
 	row := q.db.QueryRow(ctx, getJobForUpdate, jobID)
 	var i Job
@@ -669,7 +726,7 @@ func (q *Queries) GetMeta(ctx context.Context) (GetMetaRow, error) {
 }
 
 const getNode = `-- name: GetNode :one
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE node_id = $1
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes WHERE node_id = $1
 `
 
 func (q *Queries) GetNode(ctx context.Context, nodeID string) (Node, error) {
@@ -690,14 +747,17 @@ func (q *Queries) GetNode(ctx context.Context, nodeID string) (Node, error) {
 		&i.LastHeartbeatAt,
 		&i.DrainDeadline,
 		&i.RegisteredAt,
+		&i.DrainRequested,
 	)
 	return i, err
 }
 
 const getNodeForUpdate = `-- name: GetNodeForUpdate :one
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE node_id = $1 FOR UPDATE
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes WHERE node_id = $1 FOR NO KEY UPDATE
 `
 
+// The node's row lock, the first lock of every membership transaction. FOR NO KEY UPDATE:
+// see GetJobForUpdate.
 func (q *Queries) GetNodeForUpdate(ctx context.Context, nodeID string) (Node, error) {
 	row := q.db.QueryRow(ctx, getNodeForUpdate, nodeID)
 	var i Node
@@ -716,6 +776,7 @@ func (q *Queries) GetNodeForUpdate(ctx context.Context, nodeID string) (Node, er
 		&i.LastHeartbeatAt,
 		&i.DrainDeadline,
 		&i.RegisteredAt,
+		&i.DrainRequested,
 	)
 	return i, err
 }
@@ -1127,7 +1188,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 }
 
 const listNodes = `-- name: ListNodes :many
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes ORDER BY name, node_id
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes ORDER BY name, node_id
 `
 
 func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
@@ -1154,6 +1215,53 @@ func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
 			&i.LastHeartbeatAt,
 			&i.DrainDeadline,
 			&i.RegisteredAt,
+			&i.DrainRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listNodesPage = `-- name: ListNodesPage :many
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes WHERE node_id > $1 ORDER BY node_id LIMIT $2
+`
+
+type ListNodesPageParams struct {
+	NodeID string
+	Limit  int32
+}
+
+// /v1/nodes pages by node ID, as the job list pages by job ID.
+func (q *Queries) ListNodesPage(ctx context.Context, arg ListNodesPageParams) ([]Node, error) {
+	rows, err := q.db.Query(ctx, listNodesPage, arg.NodeID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Node
+	for rows.Next() {
+		var i Node
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Name,
+			&i.Arch,
+			&i.Capabilities,
+			&i.FcVersion,
+			&i.CapVcpus,
+			&i.CapMemMib,
+			&i.CapDiskMib,
+			&i.State,
+			&i.SessionID,
+			&i.LastSeq,
+			&i.LastHeartbeatAt,
+			&i.DrainDeadline,
+			&i.RegisteredAt,
+			&i.DrainRequested,
 		); err != nil {
 			return nil, err
 		}
@@ -1213,6 +1321,42 @@ func (q *Queries) LiveAttempts(ctx context.Context, limit int32) ([]Attempt, err
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockJobsOfAttempts = `-- name: LockJobsOfAttempts :many
+SELECT j.job_id FROM jobs j
+WHERE j.job_id IN (SELECT a.job_id FROM attempts a
+                   WHERE a.attempt_id = ANY ($1::text[]) AND a.session_id = $2)
+ORDER BY j.accepted_at, j.job_id
+FOR NO KEY UPDATE
+`
+
+type LockJobsOfAttemptsParams struct {
+	Ids       []string
+	SessionID string
+}
+
+// D29: lock order is job, then attempt. A heartbeat names attempts, so it first locks
+// the jobs of every attempt it may write, in the queue's order (the order
+// PendingCandidates locks jobs in), and only then touches attempt rows.
+func (q *Queries) LockJobsOfAttempts(ctx context.Context, arg LockJobsOfAttemptsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, lockJobsOfAttempts, arg.Ids, arg.SessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var job_id string
+		if err := rows.Scan(&job_id); err != nil {
+			return nil, err
+		}
+		items = append(items, job_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1352,6 +1496,26 @@ func (q *Queries) NodeUsage(ctx context.Context) ([]NodeUsageRow, error) {
 	return items, nil
 }
 
+const noteLateFailure = `-- name: NoteLateFailure :exec
+UPDATE attempts SET exit_code = coalesce(exit_code, $2),
+                    reason = coalesce(reason, 'lost') || '; reported ' || $3::text
+WHERE attempt_id = $1 AND state = 'LOST' AND position('; reported ' in coalesce(reason, '')) = 0
+`
+
+type NoteLateFailureParams struct {
+	AttemptID string
+	ExitCode  *int32
+	Reported  string
+}
+
+// D30: a failure reported for an attempt that is already LOST is detail only. The
+// reported exit code is kept and the reported reason is appended to the reason the
+// attempt was lost for; state, ended_at and the charge are untouched.
+func (q *Queries) NoteLateFailure(ctx context.Context, arg NoteLateFailureParams) error {
+	_, err := q.db.Exec(ctx, noteLateFailure, arg.AttemptID, arg.ExitCode, arg.Reported)
+	return err
+}
+
 const orphanRunning = `-- name: OrphanRunning :many
 SELECT j.job_id FROM jobs j
 WHERE j.state = 'RUNNING'
@@ -1389,7 +1553,7 @@ WHERE state = 'PENDING'
   AND vcpus <= $3 AND mem_mib <= $4 AND disk_mib <= $5
 ORDER BY accepted_at, job_id
 LIMIT $6
-FOR UPDATE
+FOR NO KEY UPDATE
 `
 
 type PendingCandidatesParams struct {
@@ -1555,6 +1719,16 @@ func (q *Queries) ReplaceDecision(ctx context.Context, arg ReplaceDecisionParams
 	return result.RowsAffected(), nil
 }
 
+const requestDrain = `-- name: RequestDrain :exec
+UPDATE nodes SET drain_requested = true WHERE node_id = $1 AND state = 'LOST'
+`
+
+// D27: remember a drain asked of a LOST node until it registers again.
+func (q *Queries) RequestDrain(ctx context.Context, nodeID string) error {
+	_, err := q.db.Exec(ctx, requestDrain, nodeID)
+	return err
+}
+
 const sessionAttemptsByIDs = `-- name: SessionAttemptsByIDs :many
 SELECT attempt_id, job_id, ordinal, node_id, session_id, claim_id, state, vcpus, mem_mib, disk_mib, granted_at, lease_expires_at, deadline_at, stop_requested, command_started, settled, exit_code, reason, ended_at FROM attempts WHERE attempt_id = ANY ($1::text[])
 `
@@ -1662,7 +1836,9 @@ func (q *Queries) SetJobState(ctx context.Context, arg SetJobStateParams) (int64
 }
 
 const setNodeState = `-- name: SetNodeState :exec
-UPDATE nodes SET state = $2, session_id = $3, drain_deadline = $4 WHERE node_id = $1
+UPDATE nodes SET state = $2, session_id = $3, drain_deadline = $4,
+                 drain_requested = false
+WHERE node_id = $1
 `
 
 type SetNodeStateParams struct {
@@ -1672,6 +1848,8 @@ type SetNodeStateParams struct {
 	DrainDeadline pgtype.Timestamptz
 }
 
+// Every state change other than a new session. It clears the drain mark: the mark lives
+// only on a LOST node (D27), and a node reaches LOST from a state that cannot hold it.
 func (q *Queries) SetNodeState(ctx context.Context, arg SetNodeStateParams) error {
 	_, err := q.db.Exec(ctx, setNodeState,
 		arg.NodeID,
@@ -1756,6 +1934,48 @@ func (q *Queries) StateCounts(ctx context.Context) ([]StateCountsRow, error) {
 	return items, nil
 }
 
+const statusNodes = `-- name: StatusNodes :many
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, drain_requested FROM nodes ORDER BY (session_id IS NULL), name, node_id LIMIT $1
+`
+
+// The node rows of a status snapshot, bounded: nodes with a session first (the ones an
+// operator is watching), then by name.
+func (q *Queries) StatusNodes(ctx context.Context, limit int32) ([]Node, error) {
+	rows, err := q.db.Query(ctx, statusNodes, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Node
+	for rows.Next() {
+		var i Node
+		if err := rows.Scan(
+			&i.NodeID,
+			&i.Name,
+			&i.Arch,
+			&i.Capabilities,
+			&i.FcVersion,
+			&i.CapVcpus,
+			&i.CapMemMib,
+			&i.CapDiskMib,
+			&i.State,
+			&i.SessionID,
+			&i.LastSeq,
+			&i.LastHeartbeatAt,
+			&i.DrainDeadline,
+			&i.RegisteredAt,
+			&i.DrainRequested,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const storeDecision = `-- name: StoreDecision :execrows
 UPDATE jobs SET state = 'FINALIZING', decision = $2 WHERE job_id = $1 AND state IN ('PENDING', 'RUNNING')
 `
@@ -1819,8 +2039,8 @@ func (q *Queries) UnsettledLost(ctx context.Context, limit int32) ([]Attempt, er
 
 const updateNodeSession = `-- name: UpdateNodeSession :exec
 UPDATE nodes SET name = $2, arch = $3, capabilities = $4, fc_version = $5, cap_vcpus = $6, cap_mem_mib = $7,
-                 cap_disk_mib = $8, state = 'ACTIVE', session_id = $9, last_seq = 0, last_heartbeat_at = $10,
-                 drain_deadline = NULL
+                 cap_disk_mib = $8, state = $11, session_id = $9, last_seq = 0, last_heartbeat_at = $10,
+                 drain_deadline = $12, drain_requested = false
 WHERE node_id = $1
 `
 
@@ -1835,8 +2055,12 @@ type UpdateNodeSessionParams struct {
 	CapDiskMib      int32
 	SessionID       *string
 	LastHeartbeatAt pgtype.Timestamptz
+	State           string
+	DrainDeadline   pgtype.Timestamptz
 }
 
+// A node row takes a new session. It starts ACTIVE, or DRAINING with a deadline when a
+// drain was requested while it was LOST (D27); either way the mark is spent.
 func (q *Queries) UpdateNodeSession(ctx context.Context, arg UpdateNodeSessionParams) error {
 	_, err := q.db.Exec(ctx, updateNodeSession,
 		arg.NodeID,
@@ -1849,6 +2073,8 @@ func (q *Queries) UpdateNodeSession(ctx context.Context, arg UpdateNodeSessionPa
 		arg.CapDiskMib,
 		arg.SessionID,
 		arg.LastHeartbeatAt,
+		arg.State,
+		arg.DrainDeadline,
 	)
 	return err
 }

@@ -29,16 +29,25 @@ handoff.
    deletes; `TestGCStopsWhenItsLockIsLostMidRun_I14`. Was: `cmd/flamed/main.go` checks the exclusive lock
    just before `RunGC` and not again. If the session ends during a long deletion, a
    `flamed` can start serving beside it. Check between batches, or watch as `serve` does.
-4. Heartbeat locks attempt then job; every other path locks job then attempt
+4. ~~Heartbeat locks attempt then job.~~ Done 2026-12-25 (`completeness/n5-control`,
+   ruling D29): Heartbeat locks the jobs of the attempts it names first, the deadlock
+   retry is gone, and `TestHeartbeatQueuesBehindTheJobLock_D29` holds it. Was: Heartbeat
+   locks attempt then job; every other path locks job then attempt
    (`pgstore/membership.go`). The deadlock is retried today.
-5. `FinishAttempt` accepts an unsettled `LOST`, an edge section 2.2 does not have. Charged
+5. ~~`FinishAttempt` accepts an unsettled `LOST`.~~ Done 2026-12-25
+   (`completeness/n5-control`, ruling D30): a late failure leaves the attempt `LOST` and
+   adds its detail to the reason; `TestLateFailureLeavesALostAttemptLost_D30`. Was:
+   `FinishAttempt` accepts an unsettled `LOST`, an edge section 2.2 does not have. Charged
    once either way; the planner should say which state a late failure leaves.
 6. A 412 on an agent PUT is taken as done with no `HEAD`; `artifact_conflict` exists
    nowhere. Harmless while `flamed` re-verifies `output.tar`.
 7. The disk gate does not subtract drives already staged.
 8. The session file is written only after Register succeeds (worst case `node_busy` until
    the session TTL).
-9. `/v1/nodes`, the node rows of `/v1/status` and `GET /v1/gc` are unbounded.
+9. ~~`/v1/nodes`, the node rows of `/v1/status` and `GET /v1/gc` are unbounded.~~ Done
+   2026-12-25 (`completeness/n5-control`, PLAN.md section 13.1): `/v1/nodes` pages like
+   jobs; the other two stop at 500 and say `truncated`; `TestNodeListsAreBounded`,
+   `TestGCReportIsBounded`.
 10. `cobra` is pinned at v1.0.0.
 11. Empty join and API tokens only warn.
 12. The I10 property draws six fixed fates; the plan names partial uploads, abandoned
@@ -57,7 +66,10 @@ handoff.
   no other stage reason.
 - A symlink or special file in `/work/out` classifies as `guest_crashed`; the drive format
   has no commit meaning "output invalid".
-- A bad token gets 401 with `kind: "validation"`; section 2.5 has no auth kind.
+- ~~A bad token gets 401 with `kind: "validation"`; section 2.5 has no auth kind.~~ Done
+  2026-12-25 (`completeness/n5-control`, ruling D31): 401 with `kind: "auth"`,
+  `code: "unauthorized"` on every route, for both tokens;
+  `TestEveryRouteRefusesABadToken_D31`.
 - `POST /v1/blobs/uploads` now also returns a signed GET for a stored digest, so that
   `flame preflight --remote` can read its probe back. The repair changed the route's row in
   PLAN.md section 2.5. The re-review accepted it: the route already needs the API token,

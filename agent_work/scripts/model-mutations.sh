@@ -109,6 +109,18 @@ for name in "$@"; do
     test_re='^TestDriveLogicalEndProperty$'; pkg=./internal/guestio/
     plant internal/guestio/drive.go 'if rec.PayloadLen > uint64(deviceSize-BlockSize) || rec.PayloadLen > math.MaxInt {' \
       'if uint64(DriveSizeFor(int64(rec.PayloadLen))) > uint64(deviceSize) || rec.PayloadLen > math.MaxInt {' ;;
+  heartbeat-locks-attempt-first)  # Heartbeat takes no job lock before its attempt writes (D29 reverted)
+    test_re='^TestHeartbeatQueuesBehindTheJobLock_D29$'
+    plant internal/pgstore/membership.go $'\t\t\tif len(named) > 0 {' $'\t\t\tif false && len(named) > 0 {' ;;
+  node-lock-for-update)  # the node row lock is FOR UPDATE, so an attempt's foreign-key check waits on it (job, then node)
+    test_re='^TestHeartbeatQueuesBehindTheJobLock_D29$'
+    plant internal/pgstore/db/queries.sql.go 'WHERE node_id = $1 FOR NO KEY UPDATE' 'WHERE node_id = $1 FOR UPDATE' ;;
+  release-ignores-lease)  # Release abandons an attempt whatever its lease says (D28 reverted)
+    test_re='^TestModelControlPlane$'
+    plant internal/pgstore/db/queries.sql.go $'  AND lease_expires_at > $3::timestamptz\nRETURNING' $'  AND ($3::timestamptz IS NOT NULL)\nRETURNING' ;;
+  drain-of-lost-forgotten)  # a drain of a LOST node is answered and forgotten (D27 reverted)
+    test_re='^TestModelControlPlane$'
+    plant internal/pgstore/membership.go $'\t\t\tpending = true\n\t\t\treturn q.RequestDrain(ctx, n.NodeID)' $'\t\t\tpending = true\n\t\t\treturn nil' ;;
   *) echo "unknown mutation $name (see --list)"; rc=2; continue;;
   esac || { echo "SURVIVED $name: could not plant (anchor missing in $TREE)"; rc=1; restore; continue; }
   [ -n "$RUN" ] && test_re=$RUN
@@ -119,7 +131,7 @@ for name in "$@"; do
     # replays that saved case ("failed after 0 tests") instead of drawing its own, and K
     # runs are one draw counted K times (Fable's confirm review, 2026-12-23).
     go test -count=1 -v "$pkg" -run "$test_re" -rapid.nofailfile "${flags[@]}" > "$SCR/log" 2>&1; trc=$?
-    [ -n "${MUTATION_LOGS:-}" ] && cp "$SCR/log" "$MUTATION_LOGS/$name.$k.log"
+    [ -n "${MUTATION_LOGS:-}" ] && mkdir -p "$MUTATION_LOGS" && cp "$SCR/log" "$MUTATION_LOGS/$name.$k.log"
     if [ $trc -ne 0 ]; then
       caught=$((caught + 1))
       line=$(grep -E '_test\.go:[0-9]+: |panic:' "$SCR/log" | grep -v -e '\[rapid\]' -e 'what the cases reached' | head -1 | sed 's/^ *//' | cut -c1-300)

@@ -33,6 +33,9 @@ type Server struct {
 	cfg ServerConfig
 	log *slog.Logger
 	mux *http.ServeMux
+	// routes lists every pattern registered with a token and which one, so a test can
+	// hold each route to the 401 contract (D31).
+	routes []Route
 
 	clientAdm, submitAdm *Admission // nil: unbounded
 }
@@ -55,7 +58,7 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	if cfg.Admit.MaxClient > 0 {
 		s.clientAdm = NewAdmission(cfg.Admit.MaxClient, 0, 0, cfg.Now)
 	}
-	api, agent := s.cfg.APIToken, s.cfg.JoinToken
+	const api, agent = "api", "agent" // which token a route asks for
 	s.handle("PUT /v1/jobs/{job_id}", api, s.submit, s.clientAdm, s.submitAdm)
 	s.handle("POST /v1/jobs/{job_id}/cancel", api, s.cancel, s.clientAdm)
 	s.handle("GET /v1/jobs", api, s.listJobs, s.clientAdm)
@@ -101,7 +104,26 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 type handlerFunc func(ctx context.Context, r *http.Request) (any, error)
 
-func (s *Server) handle(pattern, token string, h handlerFunc, adms ...*Admission) {
+// Route is one registered pattern ("METHOD /path") and the token it asks for.
+type Route struct {
+	Pattern string
+	Token   string // "api" (the CLI's token) or "agent" (the join token)
+}
+
+// Routes lists the routes that check a token. GET /v1/healthz checks none.
+func (s *Server) Routes() []Route { return append([]Route(nil), s.routes...) }
+
+// unauthorized is the one answer to a missing or wrong token, on every route (D31).
+var unauthorized = ErrorBody{ErrorDTO{Kind: "auth", Code: "unauthorized", Message: "missing or wrong token"}}
+
+// handle registers a route that asks for the API token (who "api") or the join token
+// (who "agent").
+func (s *Server) handle(pattern, who string, h handlerFunc, adms ...*Admission) {
+	s.routes = append(s.routes, Route{Pattern: pattern, Token: who})
+	token := s.cfg.APIToken
+	if who == "agent" {
+		token = s.cfg.JoinToken
+	}
 	inner := func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxBody)
 		ctx, cancel := context.WithTimeout(r.Context(), s.cfg.RequestTimeout)
@@ -118,7 +140,7 @@ func (s *Server) handle(pattern, token string, h handlerFunc, adms ...*Admission
 		if token != "" {
 			got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 			if subtle.ConstantTimeCompare([]byte(got), []byte(token)) != 1 {
-				writeJSON(w, http.StatusUnauthorized, ErrorBody{ErrorDTO{Kind: "validation", Code: "unauthorized", Message: "missing or wrong token"}})
+				writeJSON(w, http.StatusUnauthorized, unauthorized)
 				return
 			}
 		}
@@ -149,6 +171,8 @@ func (s *Server) writeErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	status := http.StatusBadGateway
 	switch e.Kind {
+	case "auth":
+		status = http.StatusUnauthorized
 	case "validation":
 		status = http.StatusBadRequest
 	case "conflict":
@@ -355,14 +379,23 @@ func (s *Server) result(ctx context.Context, r *http.Request) (any, error) {
 	return out, nil
 }
 
+// nodes pages through nodes by ID, exactly as listJobs pages through jobs: ?after= the
+// last ID seen, ?limit= up to 500 (default 100), and "next" when another page may follow.
 func (s *Server) nodes(ctx context.Context, r *http.Request) (any, error) {
-	ns, err := s.svc.ListNodes(ctx)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	ns, err := s.svc.ListNodes(ctx, r.URL.Query().Get("after"), limit)
 	if err != nil {
 		return nil, err
 	}
 	out := NodesResponse{Nodes: []NodeDTO{}}
 	for _, n := range ns {
 		out.Nodes = append(out.Nodes, nodeDTO(n))
+	}
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	if len(ns) == limit {
+		out.Next = ns[len(ns)-1].NodeID.String()
 	}
 	return out, nil
 }
@@ -372,7 +405,11 @@ func (s *Server) drain(ctx context.Context, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]string{"node_id": id.String()}, s.svc.Drain(ctx, id)
+	ans, err := s.svc.Drain(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return DrainResponse{NodeID: id.String(), State: string(ans.Found), DrainPending: ans.Pending}, nil
 }
 
 func (s *Server) evict(ctx context.Context, r *http.Request) (any, error) {

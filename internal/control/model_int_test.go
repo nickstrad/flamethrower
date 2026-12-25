@@ -36,8 +36,11 @@
 // from another session), heartbeat (next, duplicate, old and jumping seq, with holding,
 // started and stopped lists naming own, foreign and unknown attempts), the agent
 // writing a success, failure or timeout outcome, Complete (and a duplicate; with the
-// result write failing or its reply lost), Complete of an unknown attempt, release,
-// drain, drain with every running attempt released, deregister, evict, cancel (with the
+// result write failing or its reply lost), Complete of an unknown attempt, release
+// (of a live lease: ABANDONED; of an expired one the reaper has not swept: LOST, through
+// the loss path in the same call, D28), drain (of an ACTIVE node; of a LOST one, which is
+// remembered and starts the node DRAINING at its next register, D27), drain with every
+// running attempt released, deregister, evict, cancel (with the
 // same faults), advancing the clock (fixed steps and exactly onto a lease or session
 // boundary, or 1 ms before it), a tick (1-3 s, then the reaper), a reaper tick alone and
 // a control-plane restart. Run with -v to see how often each event was reached.
@@ -205,6 +208,9 @@ type mNode struct {
 	session *domain.SessionID
 	lastSeq int64
 	lastHB  time.Time
+	// drainRequested: a drain arrived while the node was LOST (D27); the next register
+	// of the node spends it, an evict drops it.
+	drainRequested bool
 }
 
 type mSession struct {
@@ -376,10 +382,17 @@ func (m *model) settleFailure(a *mAttempt, state domain.AttemptState, started bo
 		return "" // a late failure changes nothing (D11)
 	}
 	if state != domain.AttemptLost {
-		if !a.live() && a.state != domain.AttemptLost {
+		switch {
+		case a.live():
+			a.state = state
+		case a.state == domain.AttemptLost:
+			// D30: a late failure for a LOST attempt leaves it LOST (section 2.2 has no
+			// LOST -> FAILED edge); it is charged once, as the loss.
+			m.stats["late failure for an unsettled LOST attempt: stays LOST"]++
+			state = domain.AttemptLost
+		default:
 			return ""
 		}
-		a.state = state
 	}
 	a.settled = true
 	if j.state == domain.JobFinalizing || j.state.Terminal() {
@@ -988,9 +1001,14 @@ func (r *mrun) compare(cur realState) {
 			return s.String()
 		}
 		if !ok || g.State != n.state || sess(g.SessionID) != sess(n.session) || g.LastSeq != n.lastSeq ||
-			!g.LastHeartbeatAt.Equal(n.lastHB) || g.Arch != n.spec.arch || g.Capacity != n.spec.capy {
-			r.fatalf("node %s real {%s session %s seq %d hb %v}, model {%s session %s seq %d hb %v}", id, g.State,
-				sess(g.SessionID), g.LastSeq, g.LastHeartbeatAt.UTC(), n.state, sess(n.session), n.lastSeq, n.lastHB.UTC())
+			!g.LastHeartbeatAt.Equal(n.lastHB) || g.Arch != n.spec.arch || g.Capacity != n.spec.capy ||
+			g.DrainRequested != n.drainRequested {
+			r.fatalf("node %s real {%s session %s seq %d hb %v drain requested %v}, model {%s session %s seq %d hb %v drain requested %v}",
+				id, g.State, sess(g.SessionID), g.LastSeq, g.LastHeartbeatAt.UTC(), g.DrainRequested, n.state, sess(n.session),
+				n.lastSeq, n.lastHB.UTC(), n.drainRequested)
+		}
+		if g.DrainRequested && g.State != control.NodeLost {
+			r.fatalf("node %s is %s with a drain remembered; the mark lives only on a LOST node (D27)", id, g.State)
 		}
 	}
 }
@@ -1238,6 +1256,7 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 	// The model.
 	n := m.nodes[spec.id]
 	want, unchanged := "ok", false
+	started := false // this register spent a pending drain
 	var lost []*mAttempt
 	switch {
 	case n == nil:
@@ -1259,6 +1278,12 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 		m.sessions[sid] = &mSession{node: spec.id}
 		m.sessIDs = append(m.sessIDs, sid)
 		n.state, n.session, n.lastSeq, n.lastHB = control.NodeActive, &sid, 0, m.now
+		if n.drainRequested {
+			// D27: the drain asked of the LOST node is spent; it starts DRAINING.
+			n.state, n.drainRequested = control.NodeDraining, false
+			started = true
+			m.stats["register: a pending drain starts the node DRAINING"]++
+		}
 	}
 	if got != want {
 		r.fatalf("Register: %s (%v), model %s", got, err, want)
@@ -1267,6 +1292,9 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 		mn := m.nodes[spec.id]
 		if ans.Node.State != mn.state || ans.Node.SessionID == nil || *ans.Node.SessionID != *mn.session {
 			r.fatalf("Register answered %+v; model state %s session %s", ans.Node, mn.state, mn.session)
+		}
+		if want := m.now.Add(r.e.cfg.DrainGrace); started && !r.lenient && (ans.Node.DrainDeadline == nil || !ans.Node.DrainDeadline.Equal(want)) {
+			r.fatalf("Register started the node DRAINING with deadline %v; want %v, the drain grace from now (D27)", ans.Node.DrainDeadline, want)
 		}
 	}
 	for _, a := range lost {
@@ -1711,24 +1739,134 @@ func (r *mrun) doRelease(sid domain.SessionID, id domain.AttemptID, known bool) 
 	case !known:
 		want = "not_found"
 	default:
-		a := m.atts[id]
-		j := m.jobs[a.job]
-		if a.session == sid && a.live() {
-			a.state, a.settled = domain.AttemptAbandoned, true
-			if j.dispatched < j.maxDispatches { // at the limit it waits for Decide
-				m.backToPending(j)
-			}
-			unchanged = false
-		}
-		if a.state == domain.AttemptAbandoned && j.dec == nil && j.dispatched >= j.maxDispatches {
-			m.decide(j, "failure", nil, domain.ReasonDispatchLimit, fNone)
-			unchanged = false
-		}
+		unchanged = !m.release(m.atts[id], sid)
 	}
 	if got != want {
 		r.fatalf("Release: %s (%v); model %s", got, err, want)
 	}
 	r.done(unchanged)
+}
+
+// release is Release of attempt a by session sid, which is current (PLAN.md section 2.4,
+// D10, D28); it reports whether anything changed. Only this session's attempt is
+// touched. Live with an unexpired lease: ABANDONED, uncharged, and at the dispatch limit
+// the job is decided FAILED. Live with an expired lease: not a release; LOST, and the
+// loss path runs in the same call. A LOST attempt of this session still unsettled (the
+// loss path failed earlier) is settled.
+func (m *model) release(a *mAttempt, sid domain.SessionID) bool {
+	j := m.jobs[a.job]
+	changed := false
+	switch {
+	case a.session != sid:
+	case a.live() && a.lease.After(m.now):
+		a.state, a.settled = domain.AttemptAbandoned, true
+		if j.dispatched < j.maxDispatches { // at the limit it waits for Decide
+			m.backToPending(j)
+		}
+		m.stats["release: lease live, ABANDONED"]++
+		changed = true
+	case a.live():
+		a.state = domain.AttemptLost
+		m.stats["release: refused, the lease had expired (LOST)"]++
+		if a.outcome == "success" {
+			m.stats["release: refused, the lease had expired, success outcome"]++
+		}
+		m.lossPath(a)
+		return true
+	case a.state == domain.AttemptLost && !a.settled:
+		m.lossPath(a)
+		return true
+	}
+	if a.session == sid && a.state == domain.AttemptAbandoned && j.dec == nil && j.dispatched >= j.maxDispatches {
+		m.decide(j, "failure", nil, domain.ReasonDispatchLimit, fNone)
+		changed = true
+	}
+	return changed
+}
+
+// releaseExpired drives D28: a grant's lease runs out and, before any reaper tick, the
+// agent's Release arrives (a drain whose hand-back came too late). The attempt is LOST
+// and charged exactly as if the reaper had found it first; a success it had uploaded
+// still wins. Sometimes the reaper is first, and the Release then changes nothing.
+func (r *mrun) releaseExpired(t *rapid.T) {
+	req := jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: rapid.IntRange(1, 2).Draw(t, "expired-max-attempts"), timeoutS: 30}
+	a := r.makeBusy(req, true)
+	if a == nil {
+		return
+	}
+	outcome := rapid.SampledFrom([]string{"", "success", "success", "success", "failure"}).Draw(t, "expired-outcome")
+	// Exactly onto the lease (the first instant it is not live), or past it.
+	d := a.lease.Sub(r.m.now) + rapid.SampledFrom([]time.Duration{0, time.Millisecond, time.Second}).Draw(t, "past-lease")
+	r.begin(fmt.Sprintf("advance(%v, scenario: past the lease)", d))
+	r.e.clock.Advance(d)
+	r.m.now = r.m.now.Add(d)
+	r.done(true)
+	if outcome != "" {
+		// The agent finished (or failed) but its Complete never arrived; the files are
+		// there for the loss path to read.
+		r.writeOutcome(a, outcome)
+	}
+	if rapid.IntRange(0, 2).Draw(t, "reaper-first") == 0 {
+		pend := r.pending
+		r.pending = nil
+		r.reaper(t)
+		r.pending = pend
+		r.stats["release: after the reaper had expired the lease"]++
+	}
+	r.begin("release(scenario: lease expired)")
+	r.doRelease(a.session, a.id, true)
+}
+
+// drainLost drives D27: a node misses its heartbeats past the session TTL and is LOST;
+// the operator drains it (remembered, since nothing can be told to a node that is not
+// there); the node comes back and registers, and must start DRAINING, be granted nothing
+// and leave.
+func (r *mrun) drainLost(t *rapid.T) {
+	m := r.m
+	var withSession, lost []nodeSpec
+	for _, s := range r.pool {
+		switch n := m.nodes[s.id]; {
+		case n == nil:
+		case n.state == control.NodeLost:
+			lost = append(lost, s)
+		case n.session != nil:
+			withSession = append(withSession, s)
+		}
+	}
+	var s nodeSpec
+	switch {
+	case len(lost) > 0:
+		s = rapid.SampledFrom(lost).Draw(t, "lost-node")
+	case len(withSession) > 0:
+		s = rapid.SampledFrom(withSession).Draw(t, "node-to-lose")
+		d := m.nodes[s.id].lastHB.Add(mTTL).Sub(m.now)
+		if d > 0 {
+			r.begin(fmt.Sprintf("advance(%v, scenario: to the session TTL)", d))
+			r.e.clock.Advance(d)
+			m.now = m.now.Add(d)
+			r.done(true)
+		}
+		r.reaper(t)
+	default:
+		r.drain(t)
+		return
+	}
+	if m.nodes[s.id].state != control.NodeLost {
+		return // a disrupted reaper may not have got there; the random actions go on
+	}
+	r.doDrain(s)
+	if rapid.IntRange(0, 4).Draw(t, "evict-instead") == 0 {
+		// The operator's override: the node is LEFT and the drain is dropped with it.
+		r.doEvict(s)
+		r.stats["evict: of a LOST node with a drain pending"]++
+	}
+	sid := domain.NewSessionID()
+	r.begin("register(scenario: the drained LOST node returns)")
+	r.doRegister(s, sid, nil)
+	if n := m.nodes[s.id]; n.session != nil && *n.session == sid {
+		r.begin("claim(scenario: by the returned node)")
+		r.doClaim(sid, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+	}
 }
 
 // drainRelease is what an agent does on SIGTERM past its drain deadline: the node is
@@ -1746,49 +1884,58 @@ func (r *mrun) drainRelease(t *rapid.T) {
 	}
 	sid := rapid.SampledFrom(current).Draw(t, "session")
 	n := r.m.nodes[r.m.sessions[sid].node]
-	r.begin("drain")
-	if err := r.e.svc.Drain(r.ctx, n.spec.id); err != nil {
-		r.fatalf("Drain: %v", err)
-	}
-	if n.state == control.NodeActive {
-		n.state = control.NodeDraining
-	}
-	r.done(false)
+	r.doDrain(n.spec)
 	for _, id := range slices.Clone(r.m.attIDs) {
 		a := r.m.atts[id]
 		if a.session != sid || !a.live() {
 			continue
 		}
+		// A lease that ran out before the hand-back is a loss, not a release (D28).
 		r.begin("release(drained)")
 		if err := r.e.svc.Release(r.ctx, sid, id); err != nil {
 			r.fatalf("Release: %v", err)
 		}
-		j := r.m.jobs[a.job]
-		a.state, a.settled = domain.AttemptAbandoned, true
-		r.m.backToPending(j)
-		if j.dec == nil && j.dispatched >= j.maxDispatches {
-			r.m.decide(j, "failure", nil, domain.ReasonDispatchLimit, fNone)
-		}
+		r.m.release(a, sid)
 		r.done(false)
 	}
 }
 
 func (r *mrun) drawNode(t *rapid.T) nodeSpec { return rapid.SampledFrom(r.pool).Draw(t, "node") }
 
-func (r *mrun) drain(t *rapid.T) {
-	s := r.drawNode(t)
+func (r *mrun) drain(t *rapid.T) { r.doDrain(r.drawNode(t)) }
+
+// doDrain is Drain of node s, checked against the model (PLAN.md section 2.4, D27): by
+// the state the node is found in. ACTIVE becomes DRAINING; LOST keeps the request for
+// the node's next register; DRAINING and LEFT are left alone; unknown is not_found. The
+// answer names the state found and whether the drain is pending.
+func (r *mrun) doDrain(s nodeSpec) {
+	r.rt.Helper()
 	r.begin("drain")
-	err := r.e.svc.Drain(r.ctx, s.id)
+	ans, err := r.e.svc.Drain(r.ctx, s.id)
 	n := r.m.nodes[s.id]
 	want := "ok"
 	unchanged := true
+	var wantAns control.DrainAnswer
 	if n == nil {
-		want = "not_found"
-	} else if n.state == control.NodeActive {
-		n.state, unchanged = control.NodeDraining, false
+		want = "unknown_node" // 404, kind not_found
+	} else {
+		wantAns.Found = n.state
+		switch n.state {
+		case control.NodeActive:
+			n.state, unchanged = control.NodeDraining, false
+		case control.NodeLost:
+			wantAns.Pending = true
+			unchanged = n.drainRequested // a repeat changes nothing
+			n.drainRequested = true
+			r.stats["drain: of a LOST node, remembered"]++
+		}
+		r.stats["drain: found "+string(wantAns.Found)]++
 	}
 	if got := errKind(err); got != want {
 		r.fatalf("Drain: %s (%v); model %s", got, err, want)
+	}
+	if ans != wantAns {
+		r.fatalf("Drain answered %+v; model %+v (D27)", ans, wantAns)
 	}
 	r.done(unchanged)
 }
@@ -2002,7 +2149,7 @@ func (r *mrun) doEvict(s nodeSpec) {
 			m.endSession(*n.session, "evicted")
 			lost = m.loseLive(*n.session)
 		}
-		n.state, n.session = control.NodeLeft, nil
+		n.state, n.session, n.drainRequested = control.NodeLeft, nil, false // LEFT drops a remembered drain (D27)
 		for _, a := range lost {
 			m.lossPath(a)
 		}
@@ -2209,6 +2356,7 @@ func runModel(t *testing.T, cases int, weights map[string]int, required func(*te
 			"drain": {1, r.drain}, "evict": {1, r.evict}, "deregister": {1, r.deregister}, "cancel": {1, r.cancel},
 			"advance": {2, r.advance}, "tick": {3, r.tick}, "reaper": {1, r.reaper}, "restart": {1, r.restart},
 			"disrupt": {0, r.disrupted}, "late-success": {2, r.lateSuccess}, "dispatch-limit": {1, r.dispatchLimit}, "cancel-running": {1, r.cancelRunning},
+			"release-expired": {6, r.releaseExpired}, "drain-lost": {2, r.drainLost},
 		} {
 			if n, ok := weights[name]; ok {
 				w.n = n

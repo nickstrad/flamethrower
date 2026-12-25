@@ -116,9 +116,10 @@ correctness: the state machines, the commit protocol, the lease rules, the guest
 - **Errors.** Wrap with operation context using `%w`. Expose sentinel or typed errors for
   callers to test with `errors.Is` / `errors.As`. Handle an error once: return it with
   context, or log it and stop at the boundary, never both. Never discard an error silently,
-  including `Close` on writers and cleanup calls. Keep five kinds distinct: validation,
-  conflict (lost a race, fenced, already exists), not found, overload, and infrastructure
-  (retriable). The HTTP layer maps them to 400, 409, 404, 429/503 and 502/504.
+  including `Close` on writers and cleanup calls. Keep six kinds distinct: validation,
+  auth (a missing or wrong token; PLAN.md D31), conflict (lost a race, fenced, already
+  exists), not found, overload, and infrastructure (retriable). The HTTP layer maps them
+  to 400, 401, 409, 404, 429/503 and 502/504.
 - **Logging.** `log/slog` to stderr, injected as `*slog.Logger`; no global logger. Attach
   bounded, structured fields: `component`, `op`, `job_id`, `attempt_id`, `node_id`,
   `session_id`. Never log secrets, signed URLs, payloads or unbounded strings.
@@ -200,8 +201,11 @@ Only `internal/pgstore` imports pgx. Only `flamed` connects.
   always intent transaction, then the conditional bucket write, then the confirming
   transaction (PLAN.md section 2.3). Every intent a transaction leaves behind
   (`ADMITTING`, `FINALIZING`, a live attempt) has a sweep that finishes or removes it.
-  Lock rows in one fixed order (node, then job, then attempt) to avoid deadlocks. Retry
-  serialization and deadlock errors with a small bound.
+  Lock rows in one fixed order (node, then job, then attempt) so that no deadlock can
+  form, and lock node and job rows `FOR NO KEY UPDATE` so that an attempt's foreign-key
+  check never waits on them out of that order (PLAN.md section 2.4, D29). Nothing retries
+  a deadlock: one that appears is a defect. Transactions run at READ COMMITTED, where
+  serialization failures do not occur.
 - **State guards in SQL.** Every transition is an `UPDATE … WHERE state = <expected>` (and
   session ID, attempt ID or lease expiry where relevant), and the code checks rows
   affected. A transition that matched no row is a conflict, not a success. Renewal and

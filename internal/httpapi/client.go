@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -40,6 +41,8 @@ func (e *APIError) Error() string {
 
 func (e *APIError) Unwrap() error {
 	switch e.Body.Kind {
+	case "auth":
+		return domain.ErrAuth
 	case "validation":
 		return domain.ErrValidation
 	case "conflict":
@@ -266,16 +269,36 @@ func (c *Client) Result(ctx context.Context, id domain.JobID) (ResultResponse, e
 	return out, err
 }
 
-// Nodes lists nodes.
-func (c *Client) Nodes(ctx context.Context) ([]NodeDTO, error) {
+// NodesPage reads one page of nodes (by node ID) after the given ID.
+func (c *Client) NodesPage(ctx context.Context, after string, limit int) (NodesResponse, error) {
 	var out NodesResponse
-	err := c.do(ctx, "GET", "/v1/nodes", nil, &out)
-	return out.Nodes, err
+	err := c.do(ctx, "GET", fmt.Sprintf("/v1/nodes?after=%s&limit=%d", url.QueryEscape(after), limit), nil, &out)
+	return out, err
 }
 
-// Drain drains a node.
-func (c *Client) Drain(ctx context.Context, id domain.NodeID) error {
-	return c.do(ctx, "POST", "/v1/nodes/"+id.String()+"/drain", nil, nil)
+// Nodes lists every node, following pages.
+func (c *Client) Nodes(ctx context.Context) ([]NodeDTO, error) {
+	all := []NodeDTO{}
+	after := ""
+	for {
+		page, err := c.NodesPage(ctx, after, 500)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page.Nodes...)
+		// A server that names the same cursor twice would loop forever: stop instead.
+		if page.Next == "" || page.Next == after {
+			return all, nil
+		}
+		after = page.Next
+	}
+}
+
+// Drain asks a node to leave and returns what flamed found (D27).
+func (c *Client) Drain(ctx context.Context, id domain.NodeID) (DrainResponse, error) {
+	var out DrainResponse
+	err := c.do(ctx, "POST", "/v1/nodes/"+id.String()+"/drain", nil, &out)
+	return out, err
 }
 
 // Evict evicts a node's session.

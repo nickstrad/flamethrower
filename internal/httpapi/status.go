@@ -43,13 +43,16 @@ type StatusResponse struct {
 	Completions  map[string]uint64  `json:"completions"` // since flamed started, by outcome reason
 	ReaperTicks  uint64             `json:"reaper_ticks"`
 	ReaperErrors uint64             `json:"reaper_errors"`
-	Nodes        []StatusNodeDTO    `json:"nodes"`
+	// Nodes lists at most control.MaxListed (500) node rows, nodes with a session first,
+	// then by name; NodesTruncated says more exist. NodeStates counts all of them.
+	Nodes          []StatusNodeDTO `json:"nodes"`
+	NodesTruncated bool            `json:"nodes_truncated"`
 }
 
 func nodeDTO(n control.NodeRow) NodeDTO {
 	d := NodeDTO{NodeID: n.NodeID.String(), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities,
 		FCVersion: n.FCVersion, Capacity: CapacityDTO(n.Capacity), State: string(n.State), LastSeq: n.LastSeq,
-		LastHeartbeatAt: n.LastHeartbeatAt}
+		LastHeartbeatAt: n.LastHeartbeatAt, DrainPending: n.DrainRequested}
 	if n.SessionID != nil {
 		d.SessionID = n.SessionID.String()
 	}
@@ -61,14 +64,14 @@ func (s *Server) status(ctx context.Context, _ *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	nodes, err := s.svc.ListNodes(ctx)
+	nodes, truncated, err := s.svc.StatusNodes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := StatusResponse{TakenAt: snap.TakenAt, Jobs: map[string]int{}, QueueDepth: snap.QueueDepth,
 		QueueAgeMS: snap.QueueAge.Milliseconds(), NodeStates: map[string]int{}, Running: snap.Running,
 		Attempts: []StatusAttemptDTO{}, Completions: snap.Completions, ReaperTicks: snap.ReaperTicks,
-		ReaperErrors: snap.ReaperErrors, Nodes: []StatusNodeDTO{}}
+		ReaperErrors: snap.ReaperErrors, Nodes: []StatusNodeDTO{}, NodesTruncated: truncated}
 	for k, v := range snap.Jobs {
 		out.Jobs[string(k)] = v
 	}

@@ -54,10 +54,12 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (RegisterAnswe
 	if in.Name == "" || len(in.Name) > 128 || in.Capacity.VCPUs < 0 || in.Capacity.MemMiB < 0 || in.Capacity.DiskMiB < 0 {
 		return RegisterAnswer{}, errf(domain.ErrValidation, "bad name or capacity")
 	}
+	now := s.clock.Now()
 	node, lost, err := s.store.Register(ctx, RegisterReq{
 		NodeID: in.NodeID, SessionID: in.SessionID, Name: in.Name, Arch: in.Arch, Capabilities: in.Capabilities,
 		FCVersion: in.FCVersion, Capacity: in.Capacity, Supersedes: in.Supersedes, Hash: registerHash(in),
-	}, s.clock.Now())
+		DrainDeadline: now.Add(s.cfg.DrainGrace),
+	}, now)
 	if err != nil {
 		return RegisterAnswer{}, err
 	}
@@ -220,11 +222,24 @@ func (s *Service) Uploads(ctx context.Context, sid domain.SessionID, aid domain.
 	return out, nil
 }
 
-// Release hands an attempt back (drain): ABANDONED, not charged (D10).
+// Release hands an attempt back (drain): ABANDONED, not charged (D10), while its lease
+// is live. A Release that arrives after the lease expired is not a release (D28): the
+// attempt is LOST and goes through the loss path (outcome check, charge) in this call,
+// so the reaper's tick never decides between charged and uncharged for one history. The
+// answer is the same either way, and a repeat changes nothing.
 func (s *Service) Release(ctx context.Context, sid domain.SessionID, aid domain.AttemptID) error {
 	job, att, err := s.store.Release(ctx, sid, aid, s.clock.Now())
 	if err != nil {
 		return err
+	}
+	if att.State == domain.AttemptLost && !att.Settled && att.SessionID == sid {
+		// As on every other path into the loss path, a failure here is the reaper's to
+		// finish (UnsettledLost): the attempt is already LOST, which is what Release
+		// had to establish.
+		if err := s.settleLost(ctx, att); err != nil {
+			s.log.Warn("loss path after a release past the lease", "attempt_id", att.AttemptID.String(), "err", err)
+		}
+		return nil
 	}
 	if att.State == domain.AttemptAbandoned && !job.State.Terminal() && job.State != domain.JobFinalizing &&
 		job.Dispatched >= job.MaxDispatches {
@@ -253,13 +268,31 @@ func (s *Service) Deregister(ctx context.Context, sid domain.SessionID) error {
 	return nil
 }
 
-// Drain moves a node to DRAINING: no new grants.
-func (s *Service) Drain(ctx context.Context, nid domain.NodeID) error {
-	now := s.clock.Now()
-	return s.store.Drain(ctx, nid, now.Add(s.cfg.DrainGrace), now)
+// DrainAnswer says what a drain found and did (D27).
+type DrainAnswer struct {
+	// Found is the state the node was in when the drain arrived.
+	Found NodeState
+	// Pending: the node is LOST, and the drain is remembered until it registers again.
+	Pending bool
 }
 
-// Evict ends a node's session (the operator's override for a copied identity).
+// Drain asks a node to leave (D27). ACTIVE: DRAINING now, no new grants. DRAINING or
+// LEFT: nothing to do. LOST: the request is recorded and the node starts DRAINING at its
+// next Register. An unknown node is not_found (unknown_node).
+func (s *Service) Drain(ctx context.Context, nid domain.NodeID) (DrainAnswer, error) {
+	now := s.clock.Now()
+	found, pending, err := s.store.Drain(ctx, nid, now.Add(s.cfg.DrainGrace), now)
+	if errors.Is(err, domain.ErrNotFound) {
+		return DrainAnswer{}, coded(domain.ErrNotFound, "unknown_node", "node %s is not known", nid)
+	}
+	if err != nil {
+		return DrainAnswer{}, err
+	}
+	return DrainAnswer{Found: found, Pending: pending}, nil
+}
+
+// Evict ends a node's session (the operator's override for a copied identity). The node
+// is LEFT at once; a drain remembered for it (D27) is dropped, since it has left.
 func (s *Service) Evict(ctx context.Context, nid domain.NodeID) error {
 	lost, err := s.store.Evict(ctx, nid, s.clock.Now())
 	if err != nil {
@@ -355,8 +388,30 @@ func (s *Service) Events(ctx context.Context, id domain.JobID) ([]Event, error) 
 	return s.store.Events(ctx, id, 1000)
 }
 
-// ListNodes returns every node.
-func (s *Service) ListNodes(ctx context.Context) ([]NodeRow, error) { return s.store.ListNodes(ctx) }
+// MaxListed bounds every list a reply carries that is not paginated: the node rows of a
+// status snapshot and the keys of a GC report. Counts stay exact past it.
+const MaxListed = 500
+
+// ListNodes pages through nodes by ID, like ListJobs.
+func (s *Service) ListNodes(ctx context.Context, after string, limit int) ([]NodeRow, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	return s.store.ListNodesPage(ctx, after, limit)
+}
+
+// StatusNodes returns the node rows of a status view: at most MaxListed, nodes with a
+// session first, then by name; truncated reports that more exist.
+func (s *Service) StatusNodes(ctx context.Context) (rows []NodeRow, truncated bool, err error) {
+	rows, err = s.store.StatusNodes(ctx, MaxListed+1)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(rows) > MaxListed {
+		return rows[:MaxListed], true, nil
+	}
+	return rows, false, nil
+}
 
 // ResultURLs are signed GETs for a terminal job's winning files.
 type ResultURLs struct {

@@ -14,7 +14,15 @@ ON CONFLICT (job_id) DO NOTHING;
 SELECT * FROM jobs WHERE job_id = $1;
 
 -- name: GetJobForUpdate :one
-SELECT * FROM jobs WHERE job_id = $1 FOR UPDATE;
+-- The job's row lock. FOR NO KEY UPDATE, like every explicit node and job lock here: it
+-- excludes every other writer and locker of the row exactly as FOR UPDATE does, but not
+-- the FOR KEY SHARE a foreign-key check takes. Postgres runs that check when an attempt
+-- is inserted, and again whenever one transaction updates the same attempt row twice
+-- (MarkCommandStarted then FinishAttempt, MarkStarted then RenewLease); against FOR
+-- UPDATE it would wait on the attempt's node and job rows, out of the node, job, attempt
+-- order, and deadlock (D29; internal/control/lockorder_int_test.go). No node or job key
+-- is ever updated, and a job row is deleted only while ADMITTING, before any attempt.
+SELECT * FROM jobs WHERE job_id = $1 FOR NO KEY UPDATE;
 
 -- name: ConfirmJobPending :execrows
 UPDATE jobs SET state = 'PENDING', spec = $2, accepted_at = $3, request_sha256 = $4, admit_deadline = NULL
@@ -70,7 +78,7 @@ WHERE state = 'PENDING'
   AND vcpus <= sqlc.arg(cap_vcpus) AND mem_mib <= sqlc.arg(cap_mem) AND disk_mib <= sqlc.arg(cap_disk)
 ORDER BY accepted_at, job_id
 LIMIT sqlc.arg(lim)
-FOR UPDATE;
+FOR NO KEY UPDATE;
 
 -- name: OrphanRunning :many
 -- Jobs RUNNING with no live attempt and no LOST attempt still to settle.
@@ -137,13 +145,35 @@ WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING')
 RETURNING *;
 
 -- name: AbandonAttempt :one
-UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = $3
+-- Release (D28): only an attempt whose lease is still live is handed back. The comparison
+-- is RenewLease's, so an attempt is abandoned only while it could still be renewed.
+UPDATE attempts SET state = 'ABANDONED', settled = true, reason = 'released', ended_at = sqlc.arg(now)::timestamptz
 WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+  AND lease_expires_at > sqlc.arg(now)::timestamptz
+RETURNING *;
+
+-- name: ExpireReleasedAttempt :one
+-- Release of an attempt whose lease has expired (D28): the transition the reaper's
+-- ExpireLeases would make, for this one attempt, so the reaper's tick does not decide
+-- between charged and uncharged. The opposite side of AbandonAttempt's comparison.
+UPDATE attempts SET state = 'LOST', reason = 'lease_expired', ended_at = sqlc.arg(now)::timestamptz
+WHERE attempt_id = $1 AND session_id = $2 AND state IN ('LEASED', 'RUNNING')
+  AND lease_expires_at <= sqlc.arg(now)::timestamptz
 RETURNING *;
 
 -- name: FinishAttempt :execrows
+-- A failure outcome ends a live attempt. An attempt that is already LOST stays LOST
+-- (D30; section 2.2 has no LOST -> FAILED edge): see NoteLateFailure.
 UPDATE attempts SET state = sqlc.arg(to_state), reason = $2, exit_code = $3, ended_at = $4, settled = true
-WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING', 'LOST') AND NOT settled;
+WHERE attempt_id = $1 AND state IN ('LEASED', 'RUNNING') AND NOT settled;
+
+-- name: NoteLateFailure :exec
+-- D30: a failure reported for an attempt that is already LOST is detail only. The
+-- reported exit code is kept and the reported reason is appended to the reason the
+-- attempt was lost for; state, ended_at and the charge are untouched.
+UPDATE attempts SET exit_code = coalesce(exit_code, sqlc.narg(exit_code)),
+                    reason = coalesce(reason, 'lost') || '; reported ' || sqlc.arg(reported)::text
+WHERE attempt_id = $1 AND state = 'LOST' AND position('; reported ' in coalesce(reason, '')) = 0;
 
 -- name: SettleAttempt :exec
 UPDATE attempts SET settled = true WHERE attempt_id = $1;
@@ -166,11 +196,23 @@ SELECT * FROM attempts WHERE state = 'LOST' AND NOT settled ORDER BY ended_at LI
 -- name: SessionLiveAttempts :many
 SELECT * FROM attempts WHERE session_id = $1 AND state IN ('LEASED', 'RUNNING') ORDER BY attempt_id FOR UPDATE;
 
+-- name: LockJobsOfAttempts :many
+-- D29: lock order is job, then attempt. A heartbeat names attempts, so it first locks
+-- the jobs of every attempt it may write, in the queue's order (the order
+-- PendingCandidates locks jobs in), and only then touches attempt rows.
+SELECT j.job_id FROM jobs j
+WHERE j.job_id IN (SELECT a.job_id FROM attempts a
+                   WHERE a.attempt_id = ANY (sqlc.arg(ids)::text[]) AND a.session_id = sqlc.arg(session_id))
+ORDER BY j.accepted_at, j.job_id
+FOR NO KEY UPDATE;
+
 -- name: SessionAttemptsByIDs :many
 SELECT * FROM attempts WHERE attempt_id = ANY (sqlc.arg(ids)::text[]);
 
 -- name: GetNodeForUpdate :one
-SELECT * FROM nodes WHERE node_id = $1 FOR UPDATE;
+-- The node's row lock, the first lock of every membership transaction. FOR NO KEY UPDATE:
+-- see GetJobForUpdate.
+SELECT * FROM nodes WHERE node_id = $1 FOR NO KEY UPDATE;
 
 -- name: GetNode :one
 SELECT * FROM nodes WHERE node_id = $1;
@@ -181,13 +223,23 @@ INSERT INTO nodes (node_id, name, arch, capabilities, fc_version, cap_vcpus, cap
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ACTIVE', $9, 0, $10, $10);
 
 -- name: UpdateNodeSession :exec
+-- A node row takes a new session. It starts ACTIVE, or DRAINING with a deadline when a
+-- drain was requested while it was LOST (D27); either way the mark is spent.
 UPDATE nodes SET name = $2, arch = $3, capabilities = $4, fc_version = $5, cap_vcpus = $6, cap_mem_mib = $7,
-                 cap_disk_mib = $8, state = 'ACTIVE', session_id = $9, last_seq = 0, last_heartbeat_at = $10,
-                 drain_deadline = NULL
+                 cap_disk_mib = $8, state = sqlc.arg(state), session_id = $9, last_seq = 0, last_heartbeat_at = $10,
+                 drain_deadline = sqlc.narg(drain_deadline), drain_requested = false
 WHERE node_id = $1;
 
 -- name: SetNodeState :exec
-UPDATE nodes SET state = $2, session_id = sqlc.narg(session_id), drain_deadline = sqlc.narg(drain_deadline) WHERE node_id = $1;
+-- Every state change other than a new session. It clears the drain mark: the mark lives
+-- only on a LOST node (D27), and a node reaches LOST from a state that cannot hold it.
+UPDATE nodes SET state = $2, session_id = sqlc.narg(session_id), drain_deadline = sqlc.narg(drain_deadline),
+                 drain_requested = false
+WHERE node_id = $1;
+
+-- name: RequestDrain :exec
+-- D27: remember a drain asked of a LOST node until it registers again.
+UPDATE nodes SET drain_requested = true WHERE node_id = $1 AND state = 'LOST';
 
 -- name: AcceptBeat :execrows
 UPDATE nodes SET last_seq = $3, last_heartbeat_at = $4
@@ -196,8 +248,17 @@ WHERE node_id = $1 AND session_id = $2 AND last_seq < $3;
 -- name: ListNodes :many
 SELECT * FROM nodes ORDER BY name, node_id;
 
+-- name: ListNodesPage :many
+-- /v1/nodes pages by node ID, as the job list pages by job ID.
+SELECT * FROM nodes WHERE node_id > $1 ORDER BY node_id LIMIT $2;
+
+-- name: StatusNodes :many
+-- The node rows of a status snapshot, bounded: nodes with a session first (the ones an
+-- operator is watching), then by name.
+SELECT * FROM nodes ORDER BY (session_id IS NULL), name, node_id LIMIT $1;
+
 -- name: ExpiredNodes :many
-SELECT * FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR UPDATE SKIP LOCKED;
+SELECT * FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR NO KEY UPDATE SKIP LOCKED;
 
 -- name: InsertSession :exec
 INSERT INTO sessions (session_id, node_id, started_at, register_hash) VALUES ($1, $2, $3, $4);

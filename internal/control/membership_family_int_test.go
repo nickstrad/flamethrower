@@ -517,7 +517,7 @@ func TestDrainVersusClaimFamily(t *testing.T) {
 		n := e.register(rt, ctx)
 		grants := make([]int, nClaims)
 		errs := make([]error, nClaims+1)
-		fns := []func(){func() { errs[nClaims] = e.svc.Drain(ctx, n.id) }}
+		fns := []func(){func() { _, errs[nClaims] = e.svc.Drain(ctx, n.id) }}
 		for i := range nClaims {
 			fns = append(fns, func() {
 				gs, err := e.svc.Claim(ctx, n.sid, domain.NewClaimID(), nodeFree)

@@ -593,7 +593,8 @@ type CompleteAnswer struct {
 }
 
 // Complete takes an attempt's outcome into account (PLAN.md sections 2.3 and 2.4).
-// Idempotent by attempt ID; a late Complete from a LOST attempt may still win (D11).
+// Idempotent by attempt ID; a late Complete from a LOST attempt may still win (D11). A
+// late failure for a LOST attempt leaves it LOST, charged once as the loss (D30).
 func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteAnswer, error) {
 	a, err := s.store.GetAttempt(ctx, aid)
 	if errors.Is(err, domain.ErrNotFound) {
@@ -634,7 +635,11 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 			return CompleteAnswer{}, err
 		}
 		if !a.Settled {
-			s.stats.attemptEnded(aid, o.Reason)
+			reason := o.Reason
+			if a.State == domain.AttemptLost {
+				reason = completionLost // D30: it ended as a loss, whatever it reports now
+			}
+			s.stats.attemptEnded(aid, reason)
 		}
 		s.crash("complete.after_charge")
 		if spent != "" {

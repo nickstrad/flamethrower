@@ -162,11 +162,17 @@ func (s *Store) register(ctx context.Context, req control.RegisterReq, now time.
 		if err := q.InsertSession(ctx, db.InsertSessionParams{SessionID: sid, NodeID: nid, StartedAt: ts(now), RegisterHash: req.Hash}); err != nil {
 			return err
 		}
-		if err := q.UpdateNodeSession(ctx, db.UpdateNodeSessionParams{
+		// D27: a drain asked of this node while it was LOST is spent here. The node starts
+		// DRAINING, so it is granted nothing, and its agent drains and deregisters.
+		up := db.UpdateNodeSessionParams{
 			NodeID: nid, Name: req.Name, Arch: req.Arch, Capabilities: req.Capabilities, FcVersion: req.FCVersion,
 			CapVcpus: int32(req.Capacity.VCPUs), CapMemMib: int32(req.Capacity.MemMiB), CapDiskMib: int32(req.Capacity.DiskMiB),
-			SessionID: &sid, LastHeartbeatAt: ts(now),
-		}); err != nil {
+			SessionID: &sid, LastHeartbeatAt: ts(now), State: string(control.NodeActive),
+		}
+		if n.DrainRequested {
+			up.State, up.DrainDeadline = string(control.NodeDraining), ts(req.DrainDeadline)
+		}
+		if err := q.UpdateNodeSession(ctx, up); err != nil {
 			return err
 		}
 		n, err = q.GetNode(ctx, nid)
@@ -191,6 +197,24 @@ func (s *Store) Heartbeat(ctx context.Context, req control.HeartbeatReq, lim con
 		}
 		res.Accepted = acc == 1
 		if res.Accepted {
+			// D29: job, then attempt. The beat may write any attempt of this session it
+			// names (and counts an execution on a started attempt's job), so it locks
+			// those jobs first, in the queue's order, and only then touches attempts.
+			named := make([]string, 0, len(req.Started)+len(req.Holding)+len(req.Stopped))
+			for _, a := range req.Started {
+				named = append(named, a.String())
+			}
+			for _, a := range req.Holding {
+				named = append(named, a.String())
+			}
+			for _, st := range req.Stopped {
+				named = append(named, st.AttemptID.String())
+			}
+			if len(named) > 0 {
+				if _, err := q.LockJobsOfAttempts(ctx, db.LockJobsOfAttemptsParams{Ids: named, SessionID: sid}); err != nil {
+					return err
+				}
+			}
 			for _, a := range req.Started {
 				k, err := q.MarkStarted(ctx, db.MarkStartedParams{AttemptID: a.String(), SessionID: sid})
 				if err != nil {
@@ -212,7 +236,9 @@ func (s *Store) Heartbeat(ctx context.Context, req control.HeartbeatReq, lim con
 				}
 			}
 			for _, st := range req.Stopped {
-				a, err := q.GetAttemptForUpdate(ctx, st.AttemptID.String())
+				// Read without a lock: another session's attempt is not this beat's to lock
+				// (its job is not locked above). LoseAttempt below is the guarded write.
+				a, err := q.GetAttempt(ctx, st.AttemptID.String())
 				if errors.Is(err, pgx.ErrNoRows) || (err == nil && a.SessionID != sid) {
 					continue
 				}
@@ -362,6 +388,11 @@ func (s *Store) Claim(ctx context.Context, sid domain.SessionID, cid domain.Clai
 	return grants, err
 }
 
+// Release hands an attempt back: ABANDONED, uncharged, if it is this session's, live and
+// its lease has not expired. An attempt whose lease has expired is not released (D28):
+// it becomes LOST here, exactly as the reaper's ExpireLeases would make it, and the
+// caller runs the loss path. Anything else (already ended, another session's) is returned
+// as it is, so a repeated Release changes nothing.
 func (s *Store) Release(ctx context.Context, sid domain.SessionID, aid domain.AttemptID, now time.Time) (control.JobRow, control.AttemptRow, error) {
 	var job control.JobRow
 	var att control.AttemptRow
@@ -377,9 +408,14 @@ func (s *Store) Release(ctx context.Context, sid domain.SessionID, aid domain.At
 		if err != nil {
 			return err
 		}
-		a, err := q.AbandonAttempt(ctx, db.AbandonAttemptParams{AttemptID: aid.String(), SessionID: sid.String(), EndedAt: ts(now)})
+		a, err := q.AbandonAttempt(ctx, db.AbandonAttemptParams{AttemptID: aid.String(), SessionID: sid.String(), Now: ts(now)})
 		if errors.Is(err, pgx.ErrNoRows) {
-			a, err = q.GetAttempt(ctx, aid.String())
+			a, err = q.ExpireReleasedAttempt(ctx, db.ExpireReleasedAttemptParams{AttemptID: aid.String(), SessionID: sid.String(), Now: ts(now)})
+			if err == nil {
+				err = event(ctx, q, a.JobID, a.AttemptID, a.NodeID, now, "flamed", a0.State, string(domain.AttemptLost), "lease_expired_at_release")
+			} else if errors.Is(err, pgx.ErrNoRows) {
+				a, err = q.GetAttempt(ctx, aid.String())
+			}
 			att, job = attemptRow(a), jobRow(j)
 			return err
 		}
@@ -439,18 +475,30 @@ func (s *Store) Deregister(ctx context.Context, sid domain.SessionID, now time.T
 	return lost, err
 }
 
-func (s *Store) Drain(ctx context.Context, nid domain.NodeID, deadline, now time.Time) error {
-	return s.tx(ctx, func(q *db.Queries) error {
+// Drain acts by the state it finds (D27): an ACTIVE node becomes DRAINING with the
+// deadline; a LOST node keeps the request (drain_requested) for its next Register; a
+// DRAINING or LEFT node is left as it is. It returns the state the node was found in and
+// whether the drain now waits for the node to register again.
+func (s *Store) Drain(ctx context.Context, nid domain.NodeID, deadline, now time.Time) (control.NodeState, bool, error) {
+	var found control.NodeState
+	var pending bool
+	err := s.tx(ctx, func(q *db.Queries) error {
 		n, err := q.GetNodeForUpdate(ctx, nid.String())
 		if err != nil {
 			return err
 		}
-		if n.State != string(control.NodeActive) {
-			return nil
+		found, pending = control.NodeState(n.State), false
+		switch found {
+		case control.NodeActive:
+			return q.SetNodeState(ctx, db.SetNodeStateParams{NodeID: n.NodeID, State: string(control.NodeDraining),
+				SessionID: n.SessionID, DrainDeadline: ts(deadline)})
+		case control.NodeLost:
+			pending = true
+			return q.RequestDrain(ctx, n.NodeID)
 		}
-		return q.SetNodeState(ctx, db.SetNodeStateParams{NodeID: n.NodeID, State: string(control.NodeDraining),
-			SessionID: n.SessionID, DrainDeadline: ts(deadline)})
+		return nil
 	})
+	return found, pending, err
 }
 
 func (s *Store) Evict(ctx context.Context, nid domain.NodeID, now time.Time) ([]control.AttemptRow, error) {
@@ -469,6 +517,8 @@ func (s *Store) Evict(ctx context.Context, nid domain.NodeID, now time.Time) ([]
 				return err
 			}
 		}
+		// LEFT also drops a drain remembered for a LOST node (D27): the node has left,
+		// which is what the drain asked for. SetNodeState clears the mark.
 		return q.SetNodeState(ctx, db.SetNodeStateParams{NodeID: n.NodeID, State: string(control.NodeLeft)})
 	})
 	return lost, err
@@ -531,7 +581,9 @@ func (s *Store) UnsettledLost(ctx context.Context, limit int) ([]control.Attempt
 
 // SettleFailure charges an attempt (D10) and either returns its job to PENDING or reports
 // which budget is spent. state is LOST for the loss path (the attempt is already LOST) or
-// FAILED / TIMED_OUT for a failure outcome reported through Complete.
+// FAILED / TIMED_OUT for a failure outcome reported through Complete. A failure reported
+// for an attempt that is already LOST leaves it LOST (D30): the reported reason and exit
+// code are kept as detail, and the attempt is charged once, as the loss it is.
 func (s *Store) SettleFailure(ctx context.Context, aid domain.AttemptID, state domain.AttemptState, reason string, exit *int32, commandStarted bool, now time.Time) (string, control.JobRow, error) {
 	var spent string
 	var job control.JobRow
@@ -563,11 +615,25 @@ func (s *Store) SettleFailure(ctx context.Context, aid domain.AttemptID, state d
 				job.Executions++
 			}
 		}
+		late := state != domain.AttemptLost && a.State == string(domain.AttemptLost)
+		if late {
+			// D30: detail only, whether or not the loss was charged already.
+			if err := q.NoteLateFailure(ctx, db.NoteLateFailureParams{AttemptID: a.AttemptID, ExitCode: exit, Reported: reason}); err != nil {
+				return err
+			}
+		}
 		if a.Settled {
 			return nil // already charged: a late failure changes nothing (D11)
 		}
-		switch state {
-		case domain.AttemptLost:
+		switch {
+		case late:
+			// The outcome was read and is a failure: that is the loss path's outcome
+			// check, so the loss is charged now instead of at the next reaper tick.
+			if err := q.SettleAttempt(ctx, a.AttemptID); err != nil {
+				return err
+			}
+			reason = "lost"
+		case state == domain.AttemptLost:
 			if a.State != string(domain.AttemptLost) {
 				return fmt.Errorf("%w: attempt is %s, not LOST", domain.ErrConflict, a.State)
 			}

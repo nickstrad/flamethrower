@@ -171,7 +171,7 @@ Attempt:
 ```
 LEASED ──agent reports VM started──▶ RUNNING ──▶ SUCCEEDED | FAILED | TIMED_OUT
 LEASED | RUNNING ──lease or deadline expired, session ended, agent reported it stopped──▶ LOST
-LEASED | RUNNING ──node drained, gave it back──▶ ABANDONED
+LEASED | RUNNING ──node drained, gave it back while its lease was live──▶ ABANDONED
 LEASED | RUNNING ──job decided otherwise, agent confirmed the stop──▶ CANCELLED
 ```
 
@@ -180,6 +180,14 @@ Charging (D10): `FAILED`, `TIMED_OUT` and `LOST` are charged against `max_attemp
 against `max_dispatches` (4 × `max_attempts`, configurable), so repeated drains cannot loop
 forever. Reaching either limit with no success decides the job `FAILED`
 (`attempts_exhausted` or `dispatch_limit`).
+
+Two edges the drawing does not have, on purpose. A `Release` of an attempt whose lease has
+already expired is not a release: the attempt is `LOST` and charged, whether or not the
+reaper has swept it (D28, section 2.4). A failure reported for an attempt that is already
+`LOST` leaves it `LOST`: the reported reason and exit code are kept as detail (the reason
+reads `<loss reason>; reported <reason>`), and state and charge do not change (D30). A
+late *success* is the one report that still counts, through the outcome check of
+section 2.3.
 
 **Budgets are per recovery epoch** (B2). An epoch is the life of one Postgres database;
 `flamed rebuild` starts a new one (section 3.2). A job that was unfinished when the
@@ -322,6 +330,12 @@ object store, so it lives in Postgres.
   only after the previous one was answered. A grant nobody names in a heartbeat simply
   expires.
 - **Complete** `(attempt_id)` and **Release** `(attempt_id)`: idempotent by attempt ID.
+  `Release` abandons only an attempt whose lease is live on `flamed`'s clock
+  (`lease_expires_at > now`). One whose lease has expired goes through the loss path in
+  the same call and is charged as `LOST` (reason `lease_expired`), exactly as if the
+  reaper had found it first, so the reaper's tick never decides between charged and
+  uncharged for the same history (D28). The reply is the same either way and repeating
+  the call changes nothing.
 - **Deregister** `(session)`: `DRAINING` → `LEFT`.
 
 **Fencing.** A call from a session that is not the node's current one is answered `409
@@ -351,6 +365,22 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
 - **Drain.** SIGTERM or `flame node drain` moves the node to `DRAINING` under the node row
   lock (the same lock Claim takes): no new grants; running attempts get until the drain
   deadline; any still running are killed and handed back with `Release` (`ABANDONED`).
+  What `Drain` does depends on the state it finds (D27), and its reply names that state
+  and whether the drain is pending:
+  - `ACTIVE`: the node becomes `DRAINING`, as above.
+  - `DRAINING` or `LEFT`: nothing changes; the call is an idempotent no-op.
+  - `LOST`: the drain is remembered. The node row gets `drain_requested`, and the next
+    Register of that node starts its session `DRAINING` with a fresh drain deadline and
+    clears the mark; the agent hears it on its next heartbeat, drains and deregisters as
+    for any drain. Repeating the call changes nothing.
+  - unknown node: `404 unknown_node`.
+
+  The mark exists only on a `LOST` node (a table constraint), so Deregister, which needs
+  a live session, never meets one. `flame node evict` stays the immediate override and
+  drops the mark: the node is `LEFT`, which is what the drain asked for, and an evicted
+  node that registers again starts `ACTIVE`. A node that is already `DRAINING` when it
+  vanishes is not remembered: nobody asked again, and its return starts `ACTIVE`
+  (`agent_work/questions/2026-12-25-draining-node-that-vanishes.md`).
 - **Vanish.** No accepted heartbeat for the session TTL (10 s): the reaper ends the
   session, marks the node `LOST`, and its attempts go through the loss path.
 - **The loss path**, for every attempt that expires, is superseded or is reported
@@ -392,6 +422,15 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
   descriptor to the VMM, so the slot stays taken while an orphan lives. This is how the
   four-VM ceiling on vm-1 holds across worktrees.
 
+**Lock order** (D29). Every transaction takes row locks in one order: node, then job,
+then attempt. Heartbeat, which names attempts, first locks the jobs of the attempts it
+names (in `accepted_at`, `job_id` order, the order Claim walks them), then touches the
+attempts. Nothing retries a deadlock: one that appears is a defect and fails the call.
+Node and job rows are locked `FOR NO KEY UPDATE`, not `FOR UPDATE`: no transaction
+changes their keys, and the stronger lock would block the foreign-key check Postgres runs
+when an attempt row is inserted or updated a second time in one transaction, which takes
+a key-share lock on the job and node rows out of that order.
+
 Only `flamed`'s clock decides expiry. It is passed into every query as a parameter (no
 `now()` in SQL), so tests set the time and a second `flamed` could later share one source.
 
@@ -403,14 +442,17 @@ budget 120 s, signed-URL lifetime 15 min.
 
 HTTP/JSON on `net/http`, every route under `/v1/`. Request and response bodies are
 dedicated DTO types in `internal/httpapi`, never domain structs, with unknown fields
-rejected. Errors have one shape: `{"error": {"kind": "validation|conflict|not_found|
+rejected. Errors have one shape: `{"error": {"kind": "validation|auth|conflict|not_found|
 overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryable": false}}`.
+A missing or wrong token, API or join, on any route is `401` with `kind: "auth"`,
+`code: "unauthorized"`, not retryable (D31); `flame` prints it as an authentication
+failure that names `FLAME_API_TOKEN`.
 
 | Route | Replay rule |
 |---|---|
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
-| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
+| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate (`/v1/nodes` like `/v1/jobs`: `limit`, default 100 and at most 500, and `after`, the `next` of the page before, in node ID order). `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts and at most 500 nodes (those with a session first), with `nodes_truncated` when there are more. |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
@@ -418,7 +460,8 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `PUT /v1/sessions/{session_id}/claims/{claim_id}` | Same `claim_id` → same grants. |
 | `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only; repeatable. |
 | `POST /v1/attempts/{attempt_id}/complete`, `/release` | Idempotent by attempt ID. |
-| `DELETE /v1/sessions/{session_id}`, `POST /v1/nodes/{node_id}/drain`, `/evict` | Idempotent. |
+| `DELETE /v1/sessions/{session_id}`, `POST /v1/nodes/{node_id}/drain`, `/evict` | Idempotent. `drain` replies `{node_id, state, drain_pending}`: the state the node was found in, and whether the drain waits for a `LOST` node to return (D27, section 2.4). |
+| `GET /v1/gc` | Read-only: the offline collector's dry-run report. Counts are exact; the keys it names stop at 500 in all, with `truncated` when there are more. |
 
 ## 3. Storage split
 
@@ -473,7 +516,7 @@ Only `flamed` talks to Postgres. It is not reachable from nodes.
 | Table | What it is for | If lost |
 |---|---|---|
 | `meta` | The epoch ID of this database. | A new epoch begins. |
-| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`. | Nodes register again. |
+| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`, `drain_requested` (a drain of a `LOST` node waiting for its next Register, D27). | Nodes register again. |
 | `jobs` | The queue and index: state, request hash, effective archs, resources, charged and dispatched counts, limits, `accepted_at`, the stored `decision`, winning attempt. A cache of `spec.json` and `result.json` plus the live state between them. | Rebuilt from the bucket. |
 | `attempts` | One row per grant: attempt ID, job, ordinal, node, session, `claim_id`, state, reservation, `lease_expires_at`, `deadline_at`, `stop_requested`, whether the command started, exit code, reason. The lease lives here. | Forgotten. Their jobs rerun in the new epoch. |
 | `job_events` | Append-only record of every transition (who, when, from, to, why). Feeds `flame job history`, harness timelines and test oracles. Bounded retention: the reaper deletes a job's events 7 days after it is terminal (`FLAME_EVENTS_RETENTION`) and keeps only the first and last 200 of any job, in bounded batches. | Lost; it is a debugging aid. |

@@ -74,6 +74,27 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - `flame node drain` does the same from the control plane: the next heartbeat answer
   says `draining` with `drain_ms` (time left to the node's drain deadline, 60 s after the
   call), and the agent drains until then, releases the rest, deregisters and exits 0.
+  What it does depends on the state it finds, and it prints which (PLAN.md D27;
+  `--json` gives `{node_id, state, drain_pending}`):
+  - `ACTIVE`: `<id> was ACTIVE: draining now; …`.
+  - `DRAINING` or `LEFT`: nothing to do, and it says so. Safe to repeat.
+  - `LOST` (no heartbeat for the session TTL): `<id> is LOST: drain recorded and pending;
+    …`. Nothing can be told to an agent that is not calling, so the drain waits on the
+    node row (`drain_requested`; `flame node ls` shows `LOST (drain pending)`). When the
+    agent registers again its new session starts `DRAINING`, and it drains, deregisters
+    and exits 0 without being granted anything. If it never returns, the node stays
+    `LOST` with the mark; `flame node evict` ends it at once (`LEFT`) and drops the mark.
+  - unknown node ID: exit 1, `not_found (unknown_node)`.
+
+  A node that was already `DRAINING` when it went `LOST` is not remembered: if it comes
+  back it registers `ACTIVE`, and the drain must be asked for again.
+- A `Release` (the hand-back at the end of a drain) counts only while the attempt's lease
+  is live on `flamed`'s clock. One that arrives after the lease expired is a loss: the
+  attempt is `LOST` (`lease_expired`) and charged, whether or not the reaper got there
+  first (PLAN.md D28). In `flame job history` such an attempt shows `lease_expired_at_release`.
+- A failure report that arrives for an attempt already `LOST` does not change its state
+  or charge it again; `flame job get` shows the reason as `<loss reason>; reported
+  <reason>` and the reported exit code (PLAN.md D30).
 - Self-fence: a watchdog kills every VM once no heartbeat has been accepted for 8 s,
   whatever the heartbeat call is doing.
 - Every agent crash or supersession charges the attempts it held (PLAN D10) — harnesses
@@ -96,8 +117,20 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   (`flame preflight --remote` reads its fresh random probe back with it).
 - `GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs?after=N` → `{segments:[{seq,get}]}`
   (API token); `flame job logs -f` polls it.
-- `GET /v1/status` (API token) → snapshot for `flame top`.
-- `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`).
+- `GET /v1/status` (API token) → snapshot for `flame top`. At most 500 live attempts and
+  500 node rows (nodes with a session first, then by name); `nodes_truncated` says there
+  were more, and `flame top` prints a line saying so.
+- `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`). The three counts
+  (`losing_attempt_file_count`, `old_epoch_attempt_file_count`, `unreachable_blob_count`)
+  and `deletable_bytes` are exact; the keys named stop at 500 in all, with `truncated`.
+  `flame gc` prints the counts and says when the listing was cut.
+- `GET /v1/nodes` pages like `/v1/jobs`: `limit` (default 100, at most 500) and `after`
+  (the reply's `next`), in node ID order. `flame node ls` follows the pages and sorts by
+  name.
+- A missing or wrong token on any route, API or join, is `401` with `kind: "auth"`,
+  `code: "unauthorized"` (PLAN.md D31). `flame` prints `flame: authentication failed: …
+  check FLAME_API_TOKEN` and exits 1; `flame-agent` treats it as it treats a validation
+  error (it does not retry a call that cannot succeed).
 - `GET /metrics` on its own listener (no token; bind it to loopback).
 
 ## CLI behaviour worth knowing

@@ -480,7 +480,9 @@ tells a node to take no new work. Its running attempts get 60 seconds to finish.
 still running then is handed back (`ABANDONED`, not charged) and runs again elsewhere from
 the start, and the node leaves (`LEFT` in `flame node ls`). Stopping an agent with SIGTERM
 does the same. For you, a drain is at worst a restart of your job that does not use up its
-attempts. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 characters, and
+attempts. The command prints what it found: the node `was ACTIVE: draining now`, is
+`already DRAINING` or has `already LEFT` (nothing to do), or `is LOST: drain recorded and
+pending`, which means the node is not answering and will drain when it comes back. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 characters, and
 `flame node ls --json` shows it whole.
 
 ## 9. A complete worked example
@@ -600,8 +602,9 @@ behaves today, not a recommendation.
 20. `flame image get` prints only JSON, with or without `--json`.
 21. `flame job history` mixes job transitions (`PENDING → RUNNING`) and attempt
     transitions (`LEASED → RUNNING`) in the same FROM/TO columns.
-22. `flame node drain` prints `... drained` as soon as the drain starts; the node keeps
-    running work for up to 60 seconds afterwards.
+22. ~~`flame node drain` prints `... drained` as soon as the drain starts.~~ Fixed
+    2026-12-25 (PLAN.md D27): it says the state it found the node in and that draining
+    has started, or that the drain is pending for a `LOST` node.
 23. Looking up something that does not exist is answered with internals: `flame job get`
     on an unknown job ID prints `not_found (not_found): not found: no rows in result set`,
     and `flame image get` on an unknown tag prints an object-store key with `HTTP 404

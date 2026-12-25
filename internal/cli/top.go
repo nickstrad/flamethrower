@@ -30,7 +30,8 @@ func topCmd(env *Env) *cobra.Command {
 Output (--json, one frame): {taken_at, jobs{STATE: n}, queue_depth, queue_age_ms, node_states{STATE: n}, running,
 attempts[{job_id, attempt_id, ordinal, node_id, state, granted_at, age_ms}], completions{reason: n},
 reaper_ticks, reaper_errors, nodes[{node_id, name, arch, state, session_id, capacity, used, attempts,
-beat_age_ms, ...}]}.`,
+beat_age_ms, ...}], nodes_truncated}. nodes lists at most 500 rows, nodes with a session first;
+node_states counts every node.`,
 		Args: cobra.ExactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if every < 100*time.Millisecond {
@@ -112,11 +113,23 @@ func renderTop(w io.Writer, st httpapi.StatusResponse) error {
 	names := map[string]string{}
 	for _, n := range st.Nodes {
 		names[n.NodeID] = n.Name
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s ago\n", clean(n.Name), n.Arch, n.State, short(n.SessionID),
+		state := n.State
+		if n.DrainPending {
+			state += " (drain pending)"
+		}
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s ago\n", clean(n.Name), n.Arch, state, short(n.SessionID),
 			capText(n.Capacity), capText(n.Used), age(n.BeatAgeMS))
 	}
 	if len(st.Nodes) == 0 {
 		fmt.Fprintln(tw, "(no nodes)")
+	}
+	if st.NodesTruncated {
+		total := 0
+		for _, n := range st.NodeStates {
+			total += n
+		}
+		fmt.Fprintf(tw, "(node list truncated: %d of %d nodes shown, those with a session first; `flame node ls` lists all)\n",
+			len(st.Nodes), total)
 	}
 	if err := tw.Flush(); err != nil {
 		return err

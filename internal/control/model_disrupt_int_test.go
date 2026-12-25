@@ -19,7 +19,8 @@
 // that applied the call once, undisturbed: no charge, no terminal state and no lost
 // grant whose only cause was the injected fault or crash.
 // How they probe: the disrupt action draws a call (submit, resubmit, register, claim,
-// replayed claim, heartbeat, complete, cancel, release, evict (also of a node holding
+// replayed claim, heartbeat, complete, cancel, release (also of an attempt whose lease has
+// expired, which runs the loss path: D28), evict (also of a node holding
 // live attempts whose outcomes it wrote), deregister, reaper, restart), then a fault (operation, fail or lose-reply, which matching call) from the
 // operations that call reaches, or a crash point that call can reach. The call's own
 // action makes the disrupted call through objstore.Faulty or the crasher (env_int_test.go),
@@ -93,6 +94,7 @@ var disruptCalls = []disruptCall{
 	{"complete-busy", lossOps, []string{"complete.after_charge", "decide.after_intent", "decide.after_result"}},
 	{"cancel", decideOps, decidePts},
 	{"release", decideOps, decidePts},
+	{"release-expired", lossOps, lossPoints}, // D28: a release past the lease runs the loss path
 	{"evict", lossOps, lossPoints},
 	{"evict-busy", lossOps, lossPoints},
 	{"deregister", lossOps, lossPoints},
@@ -103,7 +105,7 @@ var disruptCalls = []disruptCall{
 // disruptWeight: how many times each call appears in the draw.
 var disruptWeight = map[string]int{
 	"submit": 1, "resubmit": 1, "register": 1, "claim": 1, "claim-replay": 1, "claim-busy": 2, "heartbeat": 1, "complete": 2, "complete-busy": 6,
-	"cancel": 2, "release": 1, "evict": 1, "evict-busy": 6, "deregister": 1, "reaper": 3, "restart": 2,
+	"cancel": 2, "release": 1, "release-expired": 3, "evict": 1, "evict-busy": 6, "deregister": 1, "reaper": 3, "restart": 2,
 }
 
 // duplicateDiffers are the calls whose plain duplicate is answered differently from one
@@ -112,7 +114,7 @@ var disruptWeight = map[string]int{
 var duplicateDiffers = []string{"heartbeat"}
 
 // lossPathCalls are the calls that run the loss path (settleLost) for LOST attempts.
-var lossPathCalls = []string{"register", "heartbeat", "evict", "evict-busy", "deregister", "reaper"}
+var lossPathCalls = []string{"register", "heartbeat", "evict", "evict-busy", "deregister", "reaper", "release-expired"}
 
 // disruption is one drawn fault or crash.
 type disruption struct {
@@ -155,7 +157,7 @@ func (r *mrun) disrupted(t *rapid.T) {
 		"claim-replay": r.replayClaim, "claim-busy": func(*rapid.T) {
 			r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
 		}, "heartbeat": r.heartbeat, "complete": r.complete, "complete-busy": r.completeBusy, "cancel": r.cancel,
-		"release": r.release, "evict": r.evict, "evict-busy": r.evictBusy, "deregister": r.deregister, "reaper": r.reaper, "restart": r.restart,
+		"release": r.release, "release-expired": r.releaseExpired, "evict": r.evict, "evict-busy": r.evictBusy, "deregister": r.deregister, "reaper": r.reaper, "restart": r.restart,
 	}
 	// Weighted toward the calls with the most steps that can be disturbed.
 	weighted := []disruptCall{}

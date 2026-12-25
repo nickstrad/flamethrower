@@ -89,7 +89,7 @@ func TestDelayedClaimAfterTakeover(t *testing.T) {
 			t.Fatalf("while held, want one live grant to S1: %+v, %v", held, err)
 		}
 
-		if err := e.svc.Drain(ctx, s1.id); err != nil {
+		if _, err := e.svc.Drain(ctx, s1.id); err != nil {
 			t.Fatal(err)
 		}
 		s2 := node{id: s1.id, sid: domain.NewSessionID()}

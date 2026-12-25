@@ -110,7 +110,10 @@ type NodeRow struct {
 	LastSeq         int64
 	LastHeartbeatAt time.Time
 	DrainDeadline   *time.Time
-	RegisteredAt    time.Time
+	// DrainRequested: a drain was asked of this node while it was LOST; its next Register
+	// starts it DRAINING (D27). Only ever true on a LOST node.
+	DrainRequested bool
+	RegisteredAt   time.Time
 }
 
 // SessionRow is one agent process life.
@@ -146,6 +149,9 @@ type RegisterReq struct {
 	Capacity     Capacity
 	Supersedes   *domain.SessionID
 	Hash         string // hash of the request, for replay
+	// DrainDeadline is the drain deadline the node gets if this register spends a drain
+	// requested while the node was LOST (D27). Not part of Hash.
+	DrainDeadline time.Time
 }
 
 // Fenced reasons (PLAN.md section 2.4).
@@ -212,7 +218,8 @@ type DecideProposal struct {
 }
 
 // Store is the Postgres side of the control plane. Every method is one short transaction
-// with no bucket call inside; locks are taken in the order node, job, attempt.
+// with no bucket call inside; locks are taken in the order node, job, attempt (D29: a
+// transaction that takes a job lock takes it before any attempt lock, Heartbeat included).
 type Store interface {
 	// Ping checks the database answers (health only).
 	Ping(ctx context.Context) error
@@ -235,11 +242,19 @@ type Store interface {
 	Register(ctx context.Context, req RegisterReq, now time.Time) (NodeRow, []AttemptRow, error)
 	Heartbeat(ctx context.Context, req HeartbeatReq, lim Limits, now time.Time) (HeartbeatResult, error)
 	Claim(ctx context.Context, sid domain.SessionID, cid domain.ClaimID, free Capacity, lim Limits, max int, now time.Time) ([]Grant, error)
+	// Release abandons an attempt whose lease is live. One whose lease has expired comes
+	// back LOST and unsettled, for the loss path (D28).
 	Release(ctx context.Context, sid domain.SessionID, aid domain.AttemptID, now time.Time) (JobRow, AttemptRow, error)
 	Deregister(ctx context.Context, sid domain.SessionID, now time.Time) ([]AttemptRow, error)
-	Drain(ctx context.Context, nid domain.NodeID, deadline time.Time, now time.Time) error
+	// Drain returns the state the node was found in and whether the drain is pending
+	// (remembered for a LOST node's next Register, D27).
+	Drain(ctx context.Context, nid domain.NodeID, deadline time.Time, now time.Time) (found NodeState, pending bool, err error)
 	Evict(ctx context.Context, nid domain.NodeID, now time.Time) ([]AttemptRow, error)
 	ListNodes(ctx context.Context) ([]NodeRow, error)
+	// ListNodesPage pages through nodes by ID; StatusNodes is a bounded view, nodes with
+	// a session first.
+	ListNodesPage(ctx context.Context, after string, limit int) ([]NodeRow, error)
+	StatusNodes(ctx context.Context, limit int) ([]NodeRow, error)
 	CheckSession(ctx context.Context, sid domain.SessionID) (NodeRow, error)
 
 	// Expiry and the loss path.

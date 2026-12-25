@@ -18,6 +18,8 @@
 // and for the actions that make a promise:
 //   - drain (`flame node drain` = Service.Drain): the agent stops by itself, Run returns
 //     nil, the node is LEFT and holds no live attempt (Fable review finding 3);
+//   - drain of a LOST node (ruling D27, drain_lost_int_test.go): the drain is pending,
+//     and the agent that comes back is told to drain and leaves the same way;
 //   - evict / session expiry: the agent kills its VMs, keeps running and registers a new
 //     session; superseded: Run returns ErrSuperseded and every VM is dead;
 //   - a restart (kill -9) or a crash at agent.after_session_file registers again at
@@ -872,7 +874,7 @@ func (w *world) quiet() {
 }
 
 func (w *world) nodeRow() control.NodeRow {
-	nodes, err := w.svc.ListNodes(w.ctx)
+	nodes, err := w.pg.ListNodes(w.ctx)
 	if err != nil {
 		w.rt.Fatalf("ListNodes: %v", err)
 	}
@@ -1026,7 +1028,7 @@ func (w *world) drain(rt *rapid.T) {
 	}
 	w.quiet()
 	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before drain")
-	if err := w.svc.Drain(w.ctx, w.nodeID); err != nil {
+	if _, err := w.svc.Drain(w.ctx, w.nodeID); err != nil {
 		rt.Fatalf("Drain: %v", err)
 	}
 	w.stats.add("drain")
@@ -1426,6 +1428,7 @@ func (w *world) scenarios(rt *rapid.T) map[string]func() {
 	return map[string]func(){
 		"fence":                       w.fenceScenario,
 		"drain":                       func() { w.prepVM("before drain"); w.drain(rt) },
+		"drain-lost":                  func() { w.prepVM("before the drain of a lost node"); w.drainLostScenario(rt) },
 		"evict":                       func() { w.prepVM("before evict"); w.evict(rt) },
 		"supersede":                   func() { w.prepVM("before supersede"); w.supersede(rt) },
 		"restart":                     func() { w.prepVM("before restart"); w.restart(rt) },
@@ -1453,7 +1456,7 @@ var groups = []struct {
 }{
 	{"drain", []string{"fence", "drain", "crash:agent.before_upload", "stage-timeout", "crash:agent.after_register"}},
 	{"evict", []string{"fence", "evict", "crash:agent.before_outcome", "collect-timeout", "crash:agent.after_session_file"}},
-	{"supersede", []string{"fence", "supersede", "restart", "crash:agent.before_complete", "transfer"}},
+	{"supersede", []string{"fence", "supersede", "restart", "drain-lost", "crash:agent.before_complete", "transfer"}},
 }
 
 // ---- the property ----
