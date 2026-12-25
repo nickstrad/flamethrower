@@ -52,17 +52,42 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
   timeout + collect budget). It is a deadline for a stuck harness, not an oracle. The
   oracle starts when the hold is taken: it must end within the budget, by the budget.
   The repair phase's bound is the larger of four minutes and `queueBound()`.
-- *`prepVM(why, need)` holds a VM that outlasts the scenario.* Each VM record has
-  `endsBy`, when its scripted guest would end by itself (`runWrap` gives every VM its own
+- *`prepVM(why, need)` holds a VM that outlasts what the scenario's oracle observes*
+  (repair round after Astra's review, Fable 5.2, 2026-12-25). Each VM record has `endsBy`,
+  when its scripted guest would end by itself (`runWrap` gives every VM its own
   `vmmtest.Runner` so the script can write it). A VM already running is accepted only if
-  it has `need` left (SelfFence plus two ticks for the fence scenario, the drain grace
-  plus two heartbeats for a drain); otherwise `prepVM` submits a hang job and waits for
-  such a VM. The fence scenario then fails the case if no running VM was carried across
-  SelfFence, so the region is reached in every case. This replaces the entry below that
-  said it was reached only in every run. (The brief asked for "always start its own hang
-  job". Accepting a long-lived VM that is already there reaches the same region without
-  queueing one more 75 s hang job per scenario behind the others; the per-case check is
-  what holds it.)
+  it has `need` left; otherwise `prepVM` submits a hang job and waits for such a VM. It
+  returns the VM. **`need` is the last moment the scenario's oracle looks at the VM, plus
+  a margin, never the moment its region is counted.** A guest that ends by itself between
+  the two lets the region count while the oracle has nothing to report. That happened:
+  the fence scenario asked for SelfFence + 2 ticks, the step past SelfFence counted the
+  region, `checkSelfFence` needs the VM late at two steps in a row (the second up to
+  SelfFence + 4 ticks after the last accepted heartbeat), and a reused guest with 8.5 s
+  left passed the scenario with the watch disabled (`a2-selffence`). The needs now, each
+  a named constant beside the timing constants:
+  - fence: `fenceLook + tick` (9.75 s): the guest outlasts the whole
+    stall, and the scenario fails the case unless that VM was killed after SelfFence and
+    before its guest's own end;
+  - drain: `drainBound + 2*tick`. Run may take `drainBound` (15.9 s) to return, so an
+    agent that hears of the drain and ignores flamed's deadline is on time whenever the
+    guest ends inside the bound (the old need, drain grace + two heartbeats = 9 s, left
+    9 s to 15.9 s open). The mutation `drain-deadline-ignored` is that agent;
+  - evict, supersede: `2*fencedLook` (4 s), unchanged. Their oracles see the VM once, at
+    the heartbeat that fences the agent, at most `hbEvery` after the session ended. A
+    longer guest would add nothing: an agent that does not kill but waits is rescued by
+    the self-fence watch 8 s after the last accepted heartbeat, inside the scenario's
+    bound, whatever the guest (a limit of those oracles, not of `need`).
+  The witness is `prepvm_edge_int_test.go` (`TestScenarioGuestOutlastsTheOracle`): one
+  guest with a chosen time left on each side of each boundary, then the scenario, then
+  what `prepVM` did. The gate runs it on healthy code; with a mutation planted every
+  fence (or drain) case must fail: `model-mutations.sh --run
+  '^TestScenarioGuestOutlastsTheOracle$/^fence$' a2-selffence`, and `/^drain$'
+  drain-deadline-ignored`. (The first brief asked for "always start its own hang job".
+  Reuse is kept because one more 75 s hang job per scenario deepens the queue the other
+  scenarios wait behind; with the longer needs a hang job's VM is reusable for the fence
+  scenario in its first 15 s and for a drain in its first 8.6 s.)
+  When you add a scenario that takes a `need`, or change a scenario's bound, derive the
+  need from the bound's constant and add its two boundary cases to the witness.
 - *One group can run alone.* `-run '^TestAgentAgainstControlPlane$/^drain$'` passes or
   fails on the property; the coverage verdict prints `not judged (1 of 3 groups ran)`,
   which the gate does not read as coverage. `make test-seeds` replays the pinned seed

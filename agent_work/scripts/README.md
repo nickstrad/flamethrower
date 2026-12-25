@@ -87,12 +87,15 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
   tests ran, pinned seeds, SeaweedFS restart, model coverage) and `gate_show_failures LOG
   [MAX]`, which prints each failing test's output from a `go test -v` log (also a panic's
-  trace and a build error; long output is cut in the middle); `gate.sh` sources it, it is
+  trace and a build error; output over MAX lines loses its passing subtests' lines first
+  and only then the middle of what the failing subtests said, so one assertion between
+  long passing siblings stays); `gate.sh` sources it, it is
   not run by itself. `GATE_SEED_TESTS` lists the tests `make test-seeds` must pass: add a
   seed to the Makefile target and its test there. Change a check here and add its negative
   case to `gate-selftest.sh`. Last run: 2026-12-25, through `gate-selftest.sh`. Added by
   Sonnet 5.6, strengthen step 5, 2026-12-23; seeds list and `gate_show_failures` by Fable
-  5.2, chunk n5-flake, 2026-12-25.
+  5.2, chunk n5-flake, 2026-12-25; failing subtests kept first by Fable 5.2, n5-flake
+  repair round after Astra's review, 2026-12-25.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
@@ -100,7 +103,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   added five for the `## Diagrams` work-log rule and eleven for `check-diagrams.py`,
   n5-flake the legs for the second pinned seed and for `gate_show_failures`: a failing
   test's assertion text, a failing parallel test, a panic, a build error and a long
-  failure are shown, passing tests' output is not). Before that, 2026-12-23: 22 cases.
+  failure are shown, passing tests' output is not). n5-flake repair round, Fable 5.2,
+  2026-12-25: `VERDICT: PASS` (70 cases) with the legs for Astra's findings 2 and 3: a
+  failing subtest's only assertion between long passing siblings is shown, and
+  `agentprop-repeat.sh --judge` rejects a run in which the property was skipped; on the
+  scripts before the repair those legs fail. Before that, 2026-12-23: 22 cases.
   Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
 - `check-diagrams.py [--update] [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
   file the arrow numbers `(N)` of the Mermaid block, the text block and the Arrows table
@@ -149,7 +156,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   property missed). Mutations: `finding1` (review finding 1 reverted), `orphan-sweep`,
   `spec-lost-reply`, `outcome-read-fault`, `publish-conflict`, `no-scenarios`,
   `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
-  `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`);
+  `drain-deadline-ignored` (the agent waits its own DrainTimeout, not flamed's deadline;
+  the edge witness's drain cases catch it: `--run
+  '^TestScenarioGuestOutlastsTheOracle$/^drain$'`), `stage-wallclock`,
+  `collect-wallclock` (agent property, `internal/agentprop`);
   `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
   Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
   `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`
@@ -179,8 +189,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   host-wide gate lock, taken for K runs at a time (default 1; with gates queued all day
   one run per hold means one run per gate, about nine minutes each), and writes `OUTDIR/run-K.log` and `summary.txt` (exit status, the `MODEL
   COVERAGE` lines, the first failure line and its seed per run), then `VERDICT: PASS
-  (N/N)` or `VERDICT: FAIL (k of N runs)`. A whole-test run passes only with full
-  coverage. `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
+  (N/N)` or `VERDICT: FAIL (k of N runs)`. A run counts only on evidence that the test ran and
+  passed, never on go test's exit status alone: the whole-property run needs the
+  property's PASS line and its numeric `N/N` coverage line, a run narrowed with `--run`
+  needs a top-level PASS line; the summary says why a run was BAD. `--judge RC LOG`
+  applies that verdict to a log without running anything (`gate-selftest.sh` uses it).
+  `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
   passes a `go test -overlay` file, which plants a forcing change or a new test file
   without editing that tree; `--run` picks another test or one group. Needs the compose
   Postgres. Run it detached with an exit file and do not edit it while it runs. Last run: vm-1, 2026-12-25, chunk n5-flake. On the base (14582dd, scratch

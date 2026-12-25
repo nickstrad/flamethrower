@@ -18,3 +18,12 @@ Fix wanted: nothing in the lock. Anything that repeats a short test under the ga
 should hold it for about a gate's length per turn, not per run; and a foreground command
 that queues on the lock can outlive the tool's ten-minute limit, so run such things
 detached with an exit file from the start.
+
+Seen again: Fable 5.2, n5-flake repair round, 2026-12-25 UTC. A chain of eleven short
+steps (witness tests of a few seconds each, and `model-mutations.sh` wrapped in `flock`),
+each taking the lock by itself, took 55 minutes for about four minutes of test time: one
+step per gate or demo that was queued. `--hold` does not help a chain of different
+commands. What would: one `flock` around the whole chain, which needs
+`agentprop-repeat.sh` to be told the caller already holds the lock (it opens the lock
+file itself, so under an outer `flock` it would wait for its own parent). Not built in
+the repair round (out of its scope); a `--no-lock` flag for that case is the fix wanted.
