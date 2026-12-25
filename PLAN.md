@@ -299,9 +299,15 @@ object store, so it lives in Postgres.
 - **Register** `(node_id, session_id, name, arch, capacity, capabilities, firecracker
   version, join token, supersedes?)`. Idempotent: repeating it for the node's current
   session returns the same answer. For a node with a *different* live session it is
-  refused (`409 node_busy`) unless `supersedes` names that live session's ID. The agent
-  keeps its last session ID in the state directory, so a restarted agent can take over at
-  once, and only it can. The superseded session's attempts go through the loss path below.
+  refused (`409 node_busy`) unless `supersedes` names that live session's ID; a
+  `supersedes` that names no live session is ignored when the node has none, and refused
+  `node_busy` when another is live. The agent keeps the session file in the state
+  directory, so a restarted agent can take over at once, and only it can. The file is
+  written **before** Register (section 13.1): it names the new session, then the sessions
+  that may still be live from before, newest first (at most four). A restart tries each
+  as `supersedes` in turn while the answer is `node_busy`, so a crash on either side of
+  Register costs no session-TTL wait; after Register succeeds the file names the new
+  session alone. The superseded session's attempts go through the loss path below.
 - **Heartbeat** `(session, seq, holding[], started[], stopped[], free)` every 2 s. `seq`
   rises by one per beat; a beat whose `seq` is not above the last one accepted changes
   nothing. `holding` names every attempt the agent holds, from the moment it has the grant

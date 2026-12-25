@@ -20,8 +20,9 @@
 //     nil, the node is LEFT and holds no live attempt (Fable review finding 3);
 //   - evict / session expiry: the agent kills its VMs, keeps running and registers a new
 //     session; superseded: Run returns ErrSuperseded and every VM is dead;
-//   - a restart (kill -9) or a crash at agent.after_session_file registers again at
-//     once; a crash at agent.after_register registers again within the session TTL;
+//   - a restart (kill -9) or a crash at agent.after_session_file or agent.after_register
+//     registers again at once (the session file is written before Register, PLAN.md
+//     section 13.1);
 //
 // and after the repair phase (faults stop, the agent is up): every job is terminal with
 // a result, no attempt is live and no VM runs, so every grant ended as Complete, a stop
@@ -1192,11 +1193,12 @@ func (w *world) restart(rt *rapid.T) {
 }
 
 // crashRegister crashes a starting agent at one of the register crash points, then
-// starts it again. After agent.after_session_file the file names the new session and the
-// next start supersedes it at once. After agent.after_register the file still names the
-// previous session, so flamed answers node_busy until the crashed session's TTL runs
-// out: review minor a6, deferred (agent_work/questions/2026-12-23-deferred-review-minors.md).
-// The oracle holds today's bound: registration recovers within the session TTL.
+// starts it again. The session file is written before Register and names the new
+// session and the one live before it (PLAN.md section 13.1). After
+// agent.after_session_file flamed still holds the previous session and the next start
+// supersedes it; after agent.after_register flamed holds the new one and the next start
+// supersedes that. Either way it registers at once: no node_busy until the session TTL
+// (review minor a6, fixed by chunk n5-agent).
 func (w *world) crashRegister(rt *rapid.T) {
 	if !w.budget() {
 		return
@@ -1217,11 +1219,7 @@ func (w *world) crashRegisterAt(rt *rapid.T, point string) {
 	if in.crashAt != point {
 		rt.Fatalf("crash at %s: the instance ended otherwise (returned=%v err=%v)", point, in.returned, in.err)
 	}
-	bound := tick
-	if point == "agent.after_register" {
-		bound = sessionTTL + reaperTick + hbEvery + 2*tick
-	}
-	w.ensureLive(bound, "registration after a crash at "+point)
+	w.ensureLive(tick, "registration after a crash at "+point)
 }
 
 // crashRun arms one of the attempt crash points; the next attempt to reach it kills the

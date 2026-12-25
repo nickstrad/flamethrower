@@ -162,8 +162,13 @@ func writeFileSync(path string, data []byte) error {
 	return os.Rename(tmp, path)
 }
 
-// identity loads or creates the node ID and reads the last session ID.
-func (n *Node) identity() (*domain.SessionID, error) {
+// maxSessionCandidates bounds the session file: the sessions of this node that may still
+// be live at flamed, newest first.
+const maxSessionCandidates = 4
+
+// identity loads or creates the node ID and reads the session file: the sessions this
+// node may still own at flamed, newest first.
+func (n *Node) identity() ([]domain.SessionID, error) {
 	p := filepath.Join(n.cfg.StateDir, "node_id")
 	if s, ok := readID(p); ok {
 		id, err := domain.ParseNodeID(s)
@@ -177,31 +182,81 @@ func (n *Node) identity() (*domain.SessionID, error) {
 			return nil, err
 		}
 	}
-	if s, ok := readID(filepath.Join(n.cfg.StateDir, "session_id")); ok {
-		if sid, err := domain.ParseSessionID(s); err == nil {
-			return &sid, nil
-		}
-	}
-	return nil, nil
+	return readSessions(filepath.Join(n.cfg.StateDir, "session_id")), nil
 }
 
-func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error {
-	sid := domain.NewSessionID()
-	req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
-		Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: supersedes}
-	var resp RegisterResp
-	var err error
-	for try := 0; ; try++ {
-		cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
-		resp, err = n.cp.Register(cctx, req)
-		cancel()
-		var fe *FencedError
-		if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+// readSessions reads the session file: one session ID per line, newest first. Lines that
+// do not parse are skipped (a torn file names fewer candidates, never a wrong one).
+func readSessions(path string) []domain.SessionID {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var out []domain.SessionID
+	for _, line := range strings.Fields(string(b)) {
+		if sid, err := domain.ParseSessionID(line); err == nil && len(out) < maxSessionCandidates {
+			out = append(out, sid)
+		}
+	}
+	return out
+}
+
+func writeSessions(path string, sids []domain.SessionID) error {
+	var b strings.Builder
+	for i, s := range sids {
+		if i == maxSessionCandidates {
 			break
 		}
-		n.log.Warn("register failed; retrying", "err", err)
-		if !n.sleepCtx(ctx, backoffDelay(try)) {
-			return ctx.Err()
+		b.WriteString(s.String() + "\n")
+	}
+	return writeFileSync(path, []byte(b.String()))
+}
+
+// register starts a new session. The session file is written before Register is sent
+// (PLAN.md section 13.1): it names the new session first, then candidates, the sessions
+// that may still be live from before. Whichever side of Register a crash falls on, the
+// next start names the live session in supersedes and takes over at once instead of
+// waiting out the session TTL: the new session if Register landed, otherwise the one that
+// was live before. Register is tried with each candidate as supersedes in turn while
+// flamed answers node_busy (a candidate that names no live session is answered so when
+// another session is live, and ignored when none is).
+func (n *Node) register(ctx context.Context, candidates []domain.SessionID) error {
+	sid := domain.NewSessionID()
+	file := filepath.Join(n.cfg.StateDir, "session_id")
+	if err := writeSessions(file, append([]domain.SessionID{sid}, candidates...)); err != nil {
+		return err
+	}
+	// Crash points around the session file (docs/knowledge/operating-flamethrower.md).
+	// Here the file names the new session and the candidates; flamed has not seen it.
+	n.crash("agent.after_session_file")
+	supers := []*domain.SessionID{nil}
+	if len(candidates) > 0 {
+		supers = supers[:0]
+		for i := range candidates {
+			supers = append(supers, &candidates[i])
+		}
+	}
+	var resp RegisterResp
+	var err error
+	for _, sup := range supers {
+		req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
+			Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: sup}
+		for try := 0; ; try++ {
+			cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
+			resp, err = n.cp.Register(cctx, req)
+			cancel()
+			var fe *FencedError
+			if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+				break
+			}
+			n.log.Warn("register failed; retrying", "err", err)
+			if !n.sleepCtx(ctx, backoffDelay(try)) {
+				return ctx.Err()
+			}
+		}
+		var fe *FencedError
+		if !errors.As(err, &fe) || fe.Reason != FenceNodeBusy {
+			break
 		}
 	}
 	var fe *FencedError
@@ -211,13 +266,11 @@ func (n *Node) register(ctx context.Context, supersedes *domain.SessionID) error
 	if err != nil {
 		return err
 	}
-	// Crash points around the session file (docs/knowledge/operating-flamethrower.md):
-	// flamed has the new session, the state directory still names the previous one.
+	// flamed has the new session; the file still lists the candidates too.
 	n.crash("agent.after_register")
-	if err := writeFileSync(filepath.Join(n.cfg.StateDir, "session_id"), []byte(sid.String()+"\n")); err != nil {
+	if err := writeSessions(file, []domain.SessionID{sid}); err != nil {
 		return err
 	}
-	n.crash("agent.after_session_file")
 	n.mu.Lock()
 	n.session, n.seq, n.heartbeat = sid, 0, resp.Heartbeat
 	n.lastAccepted = n.clk.Now()
