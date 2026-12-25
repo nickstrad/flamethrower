@@ -89,6 +89,57 @@ echo '// a required event dropped' >> "$R/internal/control/model_coverage_int_te
 worklog 'none, fine' 'none, no script' 'none, nothing learned' none
 rejects "a coverage-list change with no '## Model changes' section" "Model changes" check_base
 
+echo "== gate-selftest: check-agent-work.sh, a code change must say what it did to docs/diagram/"
+R2=$T/repo-diagrams
+mkdir -p "$R2/agent_work/scripts" "$R2/agent_work/worklog" "$R2/internal/x"
+cp agent_work/scripts/check-agent-work.sh "$R2/agent_work/scripts/"
+printf -- '- `check-agent-work.sh` — copy under test\n' > "$R2/agent_work/scripts/README.md"
+echo 'package x' > "$R2/internal/x/x.go"
+echo 'package x' > "$R2/internal/x/x_test.go"
+git -C "$R2" init -q && git -C "$R2" add -A >/dev/null && git -C "$R2" -c user.name=t -c user.email=t@t commit -qm base
+LOG2=$R2/agent_work/worklog/2026-01-01-selftest.md
+log2() { printf '# t\n\n## Pain points\n\nnone, fine\n\n## Scripts\n\nnone, no script\n\n## Knowledge\n\nnone, nothing learned\n\n## Questions\n\nnone\n%s' "$1" > "$LOG2"; }
+check2() { ( cd "$R2" && bash agent_work/scripts/check-agent-work.sh "$@" ); }
+echo '// changed' >> "$R2/internal/x/x.go"
+log2 ''
+rejects "a product-code change with no '## Diagrams' section" "## Diagrams" check2 HEAD
+log2 $'\n## Diagrams\n\nnone\n'
+rejects "a '## Diagrams' section that says none without a reason" "says none without a reason" check2 HEAD
+log2 $'\n## Diagrams\n\nnone: renames a local variable; no process, store or route moves\n'
+accepts "a '## Diagrams' section with a reason" check2 HEAD
+git -C "$R2" checkout -q -- internal/x/x.go
+echo '// changed' >> "$R2/internal/x/x_test.go"
+log2 ''
+accepts "a test-only change with no '## Diagrams' section" check2 HEAD
+accepts "--all over work logs written before the rule" check2 --all
+
+echo "== gate-selftest: check-diagrams.py, in a throwaway repository"
+R3=$T/repo-c4
+mkdir -p "$R3/docs/diagram" "$R3/internal/httpapi"
+printf 'package httpapi\n\nfunc (s *Server) Foo() { s.handle("GET /v1/x", nil) }\n' > "$R3/internal/httpapi/s.go"
+printf '# d\n\n- [d.md](d.md)\n' > "$R3/docs/diagram/README.md"
+diagram() { # TEXT-BLOCK-LINE ARROW-REF
+  printf '# d\n\n## Diagram\n\n```mermaid\nflowchart LR\n  a["<b>A</b>"] -->|"(1)"| a\n```\n\n```text\n%s\n```\n\n## Boxes\n\n| Box | What | Code |\n|---|---|---|\n| **A** | a | `internal/httpapi/s.go` |\n\n## Arrows\n\n| Arrow | From | What | Code |\n|---|---|---|---|\n| (1) | A | x | %s |\n' "$1" "$2" > "$R3/docs/diagram/d.md"
+}
+cd3() { python3 "$REPO/agent_work/scripts/check-diagrams.py" "$R3"; }
+diagram 'A ──(1)──▶ A' '`internal/httpapi/s.go:Server.Foo`, `GET /v1/x`'
+accepts "a diagram whose drawings, tables and references agree" cd3
+diagram 'A ─────▶ A' '`internal/httpapi/s.go:Server.Foo`'
+rejects "an arrow missing from the text drawing" 'not in the text block' cd3
+diagram 'B ──(1)──▶ B' '`internal/httpapi/s.go:Server.Foo`'
+rejects "a box missing from the text drawing" "box 'A' is not in the text block" cd3
+diagram 'A ──(1)──▶ A' '`internal/httpapi/s.go:Server.Bar`'
+rejects "a symbol that does not exist" 'Server.Bar is not defined' cd3
+diagram 'A ──(1)──▶ A' '`internal/httpapi/gone.go`'
+rejects "a path that does not exist" 'does not exist' cd3
+diagram 'A ──(1)──▶ A' '`POST /v1/x`'
+rejects "a route that is not registered" 'is not registered' cd3
+diagram "A ──(1)──▶ A$(printf '%*s' 100 x)" '`GET /v1/x`'
+rejects "a text block wider than 100 columns" 'columns wide' cd3
+diagram 'A ──(1)──▶ A' '`GET /v1/x`'
+printf '# d\n' > "$R3/docs/diagram/README.md"
+rejects "an index that does not link a diagram" 'does not link d.md' cd3
+
 cd "$REPO" || exit 2
 [ $FAIL = 0 ] && echo "VERDICT: PASS" || echo "VERDICT: FAIL"
 exit $FAIL

@@ -10,7 +10,10 @@
 # Reporter line; the change edits the control-plane model (MODEL_FILES below) and no new
 # work log has a "## Model changes" section citing the PLAN.md section 2.2, 2.3 or 2.4
 # rows the edit follows (the model is the specification: it is changed against the
-# plan's tables, not against the code; dst-tla-analysis item 6).
+# plan's tables, not against the code; dst-tla-analysis item 6); the change touches
+# product code or deployment (the paths in the Diagrams check below) and no new work
+# log has a filled "## Diagrams" section saying which docs/diagram/ file changed or why
+# none did (AGENTS.md section 5). Work logs that already exist are never held to the newer rules.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 2
 [ $# -eq 1 ] || { echo "usage: $0 <base-ref>|--all" >&2; exit 2; }
@@ -54,6 +57,27 @@ if [ "$1" != "--all" ]; then
       awk '$0=="## Model changes"{on=1;next} /^## /{on=0} on' "$f" | grep -qE 'PLAN\.md section 2\.[234]' && cited=1
     done
     [ $cited = 1 ] || err "the change edits the model ($MODEL_FILES) but no new work log has a '## Model changes' section citing PLAN.md section 2.2, 2.3 or 2.4"
+  fi
+fi
+
+# A change to product code or its deployment says what it did to the diagrams (AGENTS.md
+# section 5): which docs/diagram/ file it changed, or why none needed to. Tests and the
+# test-helper packages (directories named *test, internal/agentprop) do not count.
+if [ "$1" != "--all" ]; then
+  ARCH=$( { git diff --name-only "$1"; git ls-files --others --exclude-standard; } | sort -u \
+    | grep -E '^((cmd|internal)/|compose\.yaml$|deploy/|docs/diagram/)' \
+    | grep -vE '_test\.go$|^internal/agentprop/|/[a-z]*test/' || true)
+  if [ -n "$ARCH" ]; then
+    said=0
+    for f in $LOGS; do
+      [ -f "$f" ] || continue
+      body=$(awk '$0=="## Diagrams"{on=1;next} /^## /{on=0} on' "$f" | grep -v '^[[:space:]]*$' || true)
+      [ -n "$body" ] || continue
+      if printf '%s\n' "$body" | grep -q '^<'; then err "$f: section '## Diagrams' still holds the template placeholder"; continue; fi
+      if printf '%s\n' "$body" | grep -qiE '^none[[:space:]]*\.?$'; then err "$f: section '## Diagrams' says none without a reason"; continue; fi
+      said=1
+    done
+    [ $said = 1 ] || err "the change touches $(printf '%s\n' "$ARCH" | head -1)$( [ "$(printf '%s\n' "$ARCH" | wc -l)" -gt 1 ] && echo ' and more') but no new work log has a '## Diagrams' section naming the docs/diagram/ file it changed or saying why none changed"
   fi
 fi
 

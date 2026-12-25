@@ -71,6 +71,8 @@ else
 fi
 step "import boundaries"
 agent_work/scripts/check-imports.sh || bad "check-imports"
+step "C4 diagrams match their tables and the code (docs/diagram/, AGENTS.md section 5)"
+agent_work/scripts/check-diagrams.py || bad "check-diagrams"
 step "sqlc regenerate and diff"
 if [ -f internal/pgstore/sqlc.yaml ]; then
   make -s sqlc || bad "sqlc generate"
