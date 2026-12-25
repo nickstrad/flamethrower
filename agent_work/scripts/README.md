@@ -63,7 +63,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   review of `opus/arm-removal` at d000ed7, with `probe-s8` named as an extra target: ten
   of ten `VERDICT: PASS`, about 20 minutes. Since then: vm-1, 2026-12-25, chunk n5-agent at 1b6901c:
   nine of ten PASS, demo-s5 FAIL at `docker compose up` while another session had just
-  recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
+  recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Then vm-1, 2026-12-25, chunk n2-code at 23e429c, under the gate lock: nine of ten PASS (every agent jailed but probe-s8's), demo-s0 FAIL at its `--remote` flamed start while the shared SeaweedFS was being recreated; demo-s0 rerun alone: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio`, `internal/version` and `x/sys` (`internal/version`: stdlib only; chunk n2-code); rapid only in tests and `*test` helper packages; OpenTelemetry
