@@ -1,0 +1,25 @@
+# flamed.service (user) — Flamethrower's control plane as a `systemctl --user` unit, for
+# a host where the operator has Docker and a lingering user systemd but no root (PLAN.md
+# D39, D40). Installed by install-control.sh --user (docs/runbook.md). Same behaviour as
+# the system unit: wait for the stores' health checks, `flamed migrate`, `flamed serve`,
+# and a restart two seconds after any exit, for ever (flamed exits on losing its advisory
+# lock, by design).
+[Unit]
+Description=Flamethrower control plane (flamed, user)
+Requires=flamed-stack.service
+After=flamed-stack.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/flamethrower/control.env
+ExecStartPre=%h/.local/share/flamethrower/bin/flame-stack --env %h/.config/flamethrower/control.env wait
+ExecStartPre=%h/.local/share/flamethrower/bin/flamed migrate
+ExecStart=%h/.local/share/flamethrower/bin/flamed serve
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

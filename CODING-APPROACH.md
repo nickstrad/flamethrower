@@ -29,8 +29,11 @@ internal/telemetry/  snapshots → OpenTelemetry → Prometheus /metrics
 internal/crashpoint/ named exit points for kill-point tests; a no-op unless
                      FLAME_CRASH_AT is set at start
 internal/cli/        command parsing and output
-images/              kernel and rootfs recipes        deploy/   compose, systemd units
-docs/knowledge/      durable contracts and findings   agent_work/   see AGENTS.md
+images/              kernel and rootfs recipes, pins.env
+deploy/              production compose/, systemd/ units and env examples, install/ (the
+                     installers and flame-stack, shipped in the release by `make release`)
+docs/                knowledge/ (durable contracts and findings), runbook.md, diagram/
+agent_work/          see AGENTS.md
 ```
 
 Dependencies point inward:

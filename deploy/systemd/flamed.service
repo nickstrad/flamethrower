@@ -1,0 +1,35 @@
+# flamed.service — Flamethrower's control plane as a system unit (PLAN.md D39). Installed
+# by install-control.sh --system (docs/runbook.md, "Install a control plane"); the
+# user-mode twin is user/flamed.service.
+#
+# Each start waits for the stores' health checks, runs `flamed migrate`, then `flamed
+# serve`. flamed exits non-zero by design when it loses its Postgres advisory lock (a
+# `flamed gc --delete` could then take it); systemd starts it again, for ever
+# (StartLimitIntervalSec=0), two seconds apart. Configuration, tokens included, is the
+# environment file control.env (mode 0600), read by systemd as root; flamed itself runs as
+# a dynamic unprivileged user.
+[Unit]
+Description=Flamethrower control plane (flamed)
+Requires=flamed-stack.service
+After=flamed-stack.service network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/flamethrower/control.env
+# "+": the health wait asks Docker, which needs root; migrate and serve do not.
+ExecStartPre=+/opt/flamethrower/bin/flame-stack --env /etc/flamethrower/control.env wait
+ExecStartPre=/opt/flamethrower/bin/flamed migrate
+ExecStart=/opt/flamethrower/bin/flamed serve
+Restart=always
+RestartSec=2
+TimeoutStopSec=30
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

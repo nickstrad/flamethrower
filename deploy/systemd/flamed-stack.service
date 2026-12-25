@@ -1,0 +1,21 @@
+# flamed-stack.service — Flamethrower's stores (Postgres 17, SeaweedFS 4.48) under Docker
+# Compose, as a system unit (PLAN.md D39). Installed by install-control.sh --system with
+# flamed.service; the user-mode twin is user/flamed-stack.service. `flame-stack up` creates
+# or updates the containers of the project FLAME_STACK_PROJECT (never the development
+# project) and returns when both health checks pass. The containers restart with Docker
+# (restart: unless-stopped); stopping this unit stops them, data kept.
+[Unit]
+Description=Flamethrower stores (Postgres, SeaweedFS) under Docker Compose
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/flamethrower/bin/flame-stack --env /etc/flamethrower/control.env up
+ExecStop=/opt/flamethrower/bin/flame-stack --env /etc/flamethrower/control.env stop
+TimeoutStartSec=360
+
+[Install]
+WantedBy=multi-user.target

@@ -139,4 +139,23 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "a submit flood answered with fast rejections while running work is unaffected" | `demo-s8.sh:162`, `demo-s8.sh:182` | holds | holds |  |
 | "Firecracker under the jailer" | `demo-s8.sh:137`, `demo-s8.sh:140`, `demo-s8.sh:25` | weaker | holds | With `DEMO_JAILER=` the demo printed `PASS`; now `PENDING (jailer)`. |
 
+## Install (D35, D39; chunk n2-install, not a slice)
+
+`make demo-install` (`scripts/demo-install.sh`) holds PLAN.md section 13.2's D35 and D39
+and the brief's acceptance list. It is new, so there is no `before`.
+
+| PLAN.md / brief | Check | now | Note |
+|---|---|---|---|
+| D35 "a node bootstrap script installs the pinned Firecracker and jailer release and the guest kernel under `/opt/flamethrower`, each checked against `images/pins.env`" | `demo-install.sh:177`, `demo-install.sh:180` | holds | Into a scratch prefix, not `/opt/flamethrower` (absent on vm-1, checked unchanged at `:333`). The download leg runs on a cold cache; later runs read the same pinned files from the cache, each checked again. |
+| "refuses on mismatch ... before installing anything" | `demo-install.sh:294` | holds | Negative leg twice: the tarball pin and the kernel pin edited in a copy of the release; neither prefix, `/etc` dir nor unit exists afterwards. |
+| "runs `flame preflight` (and `--remote`) and refuses to enable the unit unless the verdict is `PASS`" | `demo-install.sh:179`, `demo-install.sh:307` | holds | Negative leg: a control URL nothing answers fails `remote: flamed reachable`; the unit is installed, disabled and inactive. |
+| "`pins.env` ... shipped with the release artifacts so `preflight` needs no checkout" | `demo-install.sh:180` | holds | The `layout` INFO row must say "installed release". |
+| "idempotent on rerun; `--uninstall` removes what it installed and nothing else" | `demo-install.sh:255`, `demo-install.sh:271`, `demo-install.sh:325`, `demo-install.sh:329` | holds | Rerun twice (rotation, upgrade). Negative leg: a planted file in the uninstalled prefix is found. `/opt/lab-firecracker`, `/usr/local/bin/firecracker` (`:332`), `/etc/systemd/system` (`:334`) unchanged. |
+| D39 "`flamed` runs under a systemd unit that restarts it ... and migrates before serving: ... a user unit" | `demo-install.sh:147`, `demo-install.sh:157`, `demo-install.sh:158`, `demo-install.sh:213`, `demo-install.sh:214` | holds | Restart forced by terminating the lock's Postgres session: one more `NRestarts`, a new PID, the log line, healthz answering. The system unit is shipped and rendered by the same script but not started by the harness (question filed). |
+| "credentials from an environment file, explicit bind addresses and persistent volumes" | `demo-install.sh:142`, `demo-install.sh:144`, `demo-install.sh:145`, `demo-install.sh:154` | holds | Persistence across restarts: the job survives the lock-loss restart (`:215`) and the upgrade (`:281`). |
+| Brief: "needs no root at any step" (user mode) | `demo-install.sh:131`, `demo-install.sh:133` | holds | The installer also refuses `--user` as root. Creating the user, linger and the docker group are root's, and stand for what nickstradlab already has (D40). |
+| Brief: "never recreate or stop the development services" | `demo-install.sh:159`, `demo-install.sh:331` | holds | Container IDs and start times compared. |
+| D39 "the runbook holds the procedures: install, upgrade, database lost, store full, lock lost" | `demo-install.sh:226`, `demo-install.sh:237`, `demo-install.sh:240`, `demo-install.sh:242`, `demo-install.sh:243`, `demo-install.sh:248`, `demo-install.sh:252`, `demo-install.sh:257`, `demo-install.sh:268`, `demo-install.sh:275` | holds | Store full: status and the `gc` report only (`gc --delete` waits 15 minutes; demo-s7 runs it). Negative leg: the old API token is refused after rotation. |
+| A job runs on the installed node, jailed | `demo-install.sh:194`, `demo-install.sh:199` | holds | VMM uid 64000 under the unit's cgroup. |
+
 Slice 9 is not built.

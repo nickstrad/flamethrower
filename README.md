@@ -13,6 +13,7 @@ where things stand.
 
 | Document | What it is |
 |---|---|
+| [docs/runbook.md](docs/runbook.md) | For operators: install a control plane and nodes from a release, upgrade, recover from a lost database, a full store or a lost lock, rotate tokens, remove a node |
 | [docs/ux-work-guide.md](docs/ux-work-guide.md) | For people submitting work: preparing, submitting, watching and collecting jobs, cancelling, and the current rough edges |
 | [docs/diagram/](docs/diagram/README.md) | C4 diagrams drawn from the code: system context, containers (every process, store and connection, who dials whom), the components of `flamed` and `flame-agent`, and the commit rule step by step |
 | [PLAN.md](PLAN.md) | Guarantee, architecture, commit rule, storage split, VM lifecycle, invariants, slices, risks, open questions |
@@ -30,6 +31,7 @@ where things stand.
 | Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
 | Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node; then a drain that hands a running job back | `make demo-s4` |
 | Slice 5: placement and packaging | The agent from the shipped unit `deploy/systemd/flame-agent.service` (host paths aside), jailed by default with its VMM checked to run as uid 64000 under the unit's cgroup; jobs run only on a node whose arch is in their set; a job too large for the node waits with `no_eligible_node` and is never dispatched; a pin to an unsupported arch is refused at submit and writes nothing; stopping the unit drains and deregisters the node | `make demo-s5` |
+| Install from a release (D35, D39) | `make release` builds a release directory and tarball; `install-control.sh --user` installs `flamed` and the production stores (own Compose project and ports) as an unprivileged user with lingering, `install-node.sh` downloads and pin-checks Firecracker, the jailer and the kernel, runs `preflight --jailed --remote` and enables the shipped agent unit; a job runs jailed; a terminated lock session restarts `flamed` through its unit; the database lost and rebuilt; both tokens rotated; an upgrade in place to a rebuilt release; uninstall leaves nothing and the development stack untouched. A pin edited in a release copy is refused before anything is installed; a failing preflight leaves the unit disabled | `make demo-install` (root; boots VMs; creates and removes the user `flamedemo`; about 5 minutes) |
 | Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s), byte for byte equal to the segments the harness concatenates itself; `flame top`; `/metrics` | `make demo-s6` |
 | Slice 8 (part): the jailer | On by default in `flame-agent` (PLAN.md D36; `--jailer=off` to run unjailed; refuses to start without a usable, pinned jailer), opt-in `--jailer` for `flame run-local`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; cache entries linked into the chroot, not copied; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
@@ -71,7 +73,24 @@ node's agent version, and `flamed` refuses an agent speaking another protocol nu
 `409 protocol_mismatch`. Upgrade `flamed` before its agents.
 
 Operating details (every variable, crash point and route): [docs/knowledge/operating-flamethrower.md](docs/knowledge/operating-flamethrower.md).
-Systemd packaging for nodes: `deploy/systemd/`.
+
+**Installing a cluster** (rather than running one from a checkout): `make release` writes
+`dist/flamethrower-<version>-linux-amd64/` and its tarball: the four static binaries,
+`pins.env`, the units (`deploy/systemd/`), the environment-file examples, the production
+Compose file (`deploy/compose/compose.yaml`), `install-control.sh`, `install-node.sh` and
+the runbook. On the control host, `./install-control.sh --user` (no root; Docker and a
+lingering user systemd) or `--system`; on each node, as root,
+`FLAME_JOIN_TOKEN=... FLAME_API_TOKEN=... ./install-node.sh --control-url URL`. Every
+procedure is in [docs/runbook.md](docs/runbook.md). Nodes installed this way run their own
+pinned Firecracker under `/opt/flamethrower`; on vm-1 the tests and demos keep using the
+read-only `/opt/lab-firecracker` (PLAN.md 6.1). `flame preflight` and `flame run-local`
+find pins and images in a checkout when run from one (the working directory holds
+`images/pins.env`) and in the installed release otherwise; the `layout` row says which.
+
+The development stack (`compose.yaml`, project `flamethrower`) is shared by every worktree
+on vm-1. Bring it up with `make deps-up` (`scripts/deps-up.sh`): it runs `docker compose up`
+only when a service is missing or unhealthy, and `compose.yaml` depends on no path in the
+checkout, so another worktree's `up` does not recreate the containers under running tests.
 
 Run a command in a microVM yourself (as root, after `make build images`):
 

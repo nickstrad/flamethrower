@@ -1,10 +1,12 @@
-# flame-agent as a systemd service (PLAN.md slice 5: agent packaging; any x86_64 Linux node).
-# Install: copy the static flame-agent-linux-amd64 to /usr/local/bin/flame-agent, this
-# unit to /etc/systemd/system/, and agent.env.example to /etc/flamethrower/agent.env
-# (mode 0600: it holds the join token). Then: systemctl daemon-reload; systemctl enable
-# --now flame-agent. The agent runs as root, which the jailer needs: every VMM runs jailed
-# (chroot under the state directory, uid 64000, seccomp) unless FLAME_JAILER=off
-# (PLAN.md D36). `scripts/demo-s5.sh` runs this file as shipped, paths aside.
+# flame-agent as a systemd service (PLAN.md slice 5 and D35; any x86_64 Linux node).
+# Install with install-node.sh from a release directory (docs/runbook.md, "Add a node"): it
+# installs the pinned Firecracker, jailer and kernel and the binaries under
+# /opt/flamethrower, this unit in /etc/systemd/system and agent.env in /etc/flamethrower
+# (mode 0600: it holds the join token), runs `flame preflight`, and enables the unit only
+# when the verdict is PASS. The agent runs as root, which the jailer needs: every VMM runs
+# jailed (chroot under the state directory, uid 64000, seccomp) unless FLAME_JAILER=off
+# (PLAN.md D36). `scripts/demo-s5.sh` runs this file as shipped, paths aside; install-node.sh
+# changes the same three host paths when given another prefix or unit name.
 [Unit]
 Description=Flamethrower node agent
 After=network-online.target
@@ -13,7 +15,7 @@ Wants=network-online.target
 [Service]
 Type=exec
 EnvironmentFile=/etc/flamethrower/agent.env
-ExecStart=/usr/local/bin/flame-agent --cgroup-root self
+ExecStart=/opt/flamethrower/bin/flame-agent --cgroup-root self
 # The agent creates one child cgroup per attempt under its own cgroup and kills VMMs with
 # cgroup.kill; Delegate=yes hands it that subtree.
 Delegate=yes

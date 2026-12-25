@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# flame-stack — run Flamethrower's production stores (Postgres, SeaweedFS) under Docker
+# Compose (PLAN.md D39). Installed by install-control.sh as <prefix>/bin/flame-stack, beside
+# <prefix>/compose/compose.yaml; the systemd units call it.
+#
+# Usage: flame-stack --env FILE COMMAND [ARGS]
+#   up       docker compose up -d --wait (creates or updates the project's containers)
+#   wait     wait until both services report healthy (FLAME_STACK_WAIT seconds, default 300)
+#   stop     stop the containers (data kept)
+#   down     remove the containers and network (volumes, so data, kept)
+#   purge    remove the containers AND their volumes: every job, result and blob (needs --yes)
+#   status   docker compose ps
+#   psql     psql inside the Postgres container (ARGS passed on)
+#   store-status   SeaweedFS volume use and the bucket's size (weed shell)
+#   vacuum   compact SeaweedFS volumes holding deleted data (after flamed gc --delete)
+#   compose  any other docker compose subcommand (ARGS passed on)
+# FILE is the control plane's environment file (control.env). Its FLAME_STACK_PROJECT
+# (default flamethrower-prod) names the Compose project; "flamethrower", the development
+# project, is refused, so this never recreates or stops the development services.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+COMPOSE=${FLAME_STACK_COMPOSE:-$here/../compose/compose.yaml}
+ENVF=""; YES=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --env) ENVF=$2; shift 2 ;;
+    --env=*) ENVF=${1#--env=}; shift ;;
+    --yes) YES=1; shift ;;
+    -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+    *) break ;;
+  esac
+done
+[ $# -ge 1 ] || { echo "usage: flame-stack --env FILE up|wait|stop|down|purge|status|psql|store-status|vacuum|compose" >&2; exit 2; }
+if [ -z "$ENVF" ] || [ ! -r "$ENVF" ]; then echo "flame-stack: --env FILE (the control plane's control.env) is required and must be readable" >&2; exit 2; fi
+[ -r "$COMPOSE" ] || { echo "flame-stack: no compose file at $COMPOSE" >&2; exit 2; }
+project=$(sed -n 's/^FLAME_STACK_PROJECT=//p' "$ENVF" | tail -1)
+project=${project:-flamethrower-prod}
+if [ "$project" = flamethrower ]; then
+  echo "flame-stack: FLAME_STACK_PROJECT=flamethrower is the development project (compose.yaml); choose another name" >&2
+  exit 2
+fi
+dc() { docker compose -p "$project" -f "$COMPOSE" --env-file "$ENVF" "$@"; }
+health() { # SERVICE -> health status of its container, or "missing"
+  local id
+  id=$(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$1" | head -1)
+  [ -n "$id" ] || { echo missing; return; }
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo missing
+}
+cmd=$1; shift
+case "$cmd" in
+  up) dc up -d --wait --wait-timeout "${FLAME_STACK_WAIT:-300}" ;;
+  wait)
+    deadline=$(( $(date +%s) + ${FLAME_STACK_WAIT:-300} ))
+    while :; do
+      pg=$(health postgres); s3=$(health seaweedfs)
+      [ "$pg" = healthy ] && [ "$s3" = healthy ] && { echo "flame-stack: $project healthy (postgres, seaweedfs)"; exit 0; }
+      [ "$(date +%s)" -lt "$deadline" ] || { echo "flame-stack: $project not healthy after ${FLAME_STACK_WAIT:-300}s: postgres $pg, seaweedfs $s3" >&2; exit 1; }
+      sleep 2
+    done ;;
+  stop) dc stop ;;
+  down) dc down ;;
+  purge)
+    [ -n "$YES" ] || { echo "flame-stack: purge deletes the project's volumes (every job, result and blob); add --yes" >&2; exit 2; }
+    dc down -v ;;
+  status) dc ps ;;
+  psql) dc exec -T postgres psql -U flame -d flame "$@" ;;
+  store-status)
+    bucket=$(sed -n 's/^FLAME_S3_BUCKET=//p' "$ENVF" | tail -1)
+    printf 'volume.list\nfs.du /buckets/%s\n' "${bucket:-flamethrower}" | dc exec -T seaweedfs weed shell 2>&1 \
+      | grep -E '^Topology|logical size' | sed -e 's/^Topology /volumes: /' -e 's/^block/bucket: block/' ;;
+  vacuum) printf 'lock\nvolume.vacuum -garbageThreshold 0.3\nunlock\n' | dc exec -T seaweedfs weed shell ;;
+  compose) dc "$@" ;;
+  *) echo "flame-stack: unknown command $cmd" >&2; exit 2 ;;
+esac

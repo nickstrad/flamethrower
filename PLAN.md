@@ -596,7 +596,11 @@ so. What a jailed VMM gets: `docs/knowledge/jailer.md`.
    signed URLs only. A Compose service name or a loopback address is not an advertised
    endpoint; `flame preflight --remote`, run on the node as the service user, checks both
    addresses, DNS and a signed round trip before an agent is started there.
-3. Only `flamed` reaches Postgres. Postgres listens on loopback or the Compose network.
+   `install-node.sh` runs it and enables the agent's unit only on `PASS` (D35). The
+   production Compose file publishes only the S3 port, on the address given as
+   `--s3-bind` to `install-control.sh` (D39).
+3. Only `flamed` reaches Postgres. Postgres listens on loopback or the Compose network;
+   the production Compose file publishes it on `127.0.0.1` only.
 4. Nodes accept no inbound connections.
 5. Guests have no network. Data goes in and out on block devices; logs go out on the
    console.
@@ -633,6 +637,16 @@ allows and get no interface and no fake.
 
 Local services, by Docker Compose: `postgres:17` and `chrislusf/seaweedfs:4.48`, the images
 already in use on vm-1, on Flamethrower's own ports, SeaweedFS on a persistent volume.
+Two Compose files (D39, chunk n2-install): `compose.yaml` at the root is the development
+stack every worktree shares (project `flamethrower`, ports 25432 and 28333, development
+credentials, the S3 identity inline so nothing depends on the checkout's path; scripts
+start it with `scripts/deps-up.sh`, which runs `up` only when a service is not healthy);
+`deploy/compose/compose.yaml` is production (project `flamethrower-prod` by default and
+never `flamethrower`, Postgres on loopback 35432, the S3 endpoint on the address nodes dial,
+port 38333, credentials and volume sizing from the control plane's `control.env`, named
+volumes, health checks the `flamed` unit waits on). Deployment is a release directory
+(`make release`) installed by `install-control.sh` (`--system` or `--user`) and
+`install-node.sh`; procedures in `docs/runbook.md`.
 
 Platform rules: every binary builds for linux/amd64 only (D26); `preflight` and
 `run-local` are Linux-only and live in `_linux.go` files with a stub elsewhere.
@@ -655,8 +669,20 @@ every file's digest. That install comes from a lab-tools branch. Fable's review
 (2026-12-23) did not pass the branch: a failed smoke-rootfs build is recorded as done, and
 its README has factual errors. Neither finding touches what Flamethrower uses, which
 is the two release binaries, taken from a tarball checked against the published SHA-256 and
-checked again by digest at every preflight. So the install stays in use as it is and slice 0
-does not install its own copy. `flame-agent` carries `images/pins.env` in its binary and,
+checked again by digest at every preflight. So on vm-1 that install stays what the tests
+and demos use, read-only. **Install ownership (D35, chunk n2-install):** every other node
+gets its own copy from `install-node.sh`, run as root from a release directory: it downloads
+the same pinned release tarball and guest kernel (or takes them by path, offline), checks the
+tarball, both binaries and the kernel against `pins.env` before installing anything, and
+installs them under `/opt/flamethrower` (`bin/firecracker`, `bin/jailer`,
+`images/x86_64/vmlinux`, beside `flame`, `flame-agent`, `pins.env` and the release's guest
+rootfs), recording every path it creates so `--uninstall` removes exactly those. It never
+writes `/opt/lab-firecracker` or `/usr/local/bin/firecracker`. `flame preflight` and
+`flame run-local` find pins, images and the Firecracker pair by layout: `FLAME_HOME` when
+set; else the release the binary was installed from (`pins.env` beside its `bin/`); else a
+checkout when the working directory holds `images/pins.env` (Firecracker at the pins'
+`FC_PREFIX`, `/opt/lab-firecracker`); else `/opt/flamethrower`. A preflight `INFO` row
+names the layout used. `flame-agent` carries `images/pins.env` in its binary and,
 with the jailer on (D36), refuses a jailer whose SHA-256 is not `JAILER_BIN_SHA256_X86_64`
 unless told another digest (`--jailer-sha256`). Every binary reports its version, commit
 and protocol number with `--version` (D38).

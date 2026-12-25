@@ -1,0 +1,83 @@
+# Flamethrower's production stores (PLAN.md D39): Postgres 17 and SeaweedFS 4.48.
+#
+# Not the development compose.yaml at the repository root. Everything that differs from
+# one host to the next comes from the control plane's environment file (control.env,
+# mode 0600, written by install-control.sh), passed with --env-file; there are no
+# development passwords here and no file paths, so it is the same file wherever it is
+# installed. Run it through `flame-stack` (deploy/install/flame-stack), which names the
+# project (FLAME_STACK_PROJECT, default flamethrower-prod) so it can never be the
+# development project "flamethrower" and never recreates or stops those containers.
+#
+#   FLAME_PG_PASSWORD           Postgres password (required)
+#   FLAME_PG_PORT               loopback port for Postgres (default 35432; only flamed dials it)
+#   FLAME_S3_ACCESS_KEY, FLAME_S3_SECRET_KEY   the S3 identity flamed uses (required)
+#   FLAME_S3_BIND               address the S3 endpoint listens on: the one nodes dial (required)
+#   FLAME_S3_PORT               S3 port (default 38333)
+#   FLAME_S3_VOLUME_SIZE_MB     SeaweedFS volume size (default 1024)
+#   FLAME_S3_VOLUME_MAX         number of volumes; 0 = free disk / volume size (default 0)
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flame
+      POSTGRES_PASSWORD: ${FLAME_PG_PASSWORD:?set FLAME_PG_PASSWORD in the environment file}
+      POSTGRES_DB: flame
+    ports:
+      # Loopback only: nothing but flamed, on this host, reaches Postgres (PLAN.md 4.2 item 3).
+      - "127.0.0.1:${FLAME_PG_PORT:-35432}:5432"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "flame", "-d", "flame"]
+      interval: 2s
+      timeout: 5s
+      retries: 60
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.48
+    restart: unless-stopped
+    command:
+      - server
+      - -dir=/data
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=${FLAME_S3_VOLUME_SIZE_MB:-1024}
+      - -volume.max=${FLAME_S3_VOLUME_MAX:-0}
+      - -s3
+      - -s3.config=/etc/seaweedfs/s3.json
+    ports:
+      # The advertised S3 endpoint: the address nodes and the CLI dial with signed URLs
+      # (PLAN.md 4.2 item 2). Only the S3 port is published; the master, volume and filer
+      # ports stay on the Compose network.
+      - "${FLAME_S3_BIND:?set FLAME_S3_BIND (the address nodes dial)}:${FLAME_S3_PORT:-38333}:8333"
+    volumes:
+      - s3-data:/data
+    configs:
+      - source: s3
+        target: /etc/seaweedfs/s3.json
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 2s
+      start_period: 5s
+      timeout: 5s
+      retries: 90
+
+configs:
+  # The one S3 identity, from the environment file; inline so no path is involved.
+  s3:
+    content: |
+      {
+        "identities": [
+          {
+            "name": "flamed",
+            "credentials": [
+              { "accessKey": "${FLAME_S3_ACCESS_KEY:?set FLAME_S3_ACCESS_KEY}", "secretKey": "${FLAME_S3_SECRET_KEY:?set FLAME_S3_SECRET_KEY}" }
+            ],
+            "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+          }
+        ]
+      }
+
+volumes:
+  pg-data:
+  s3-data:

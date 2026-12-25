@@ -23,6 +23,43 @@ Register whose version is not its own, old agents included. The version is on th
 Register strictly and answers a new agent's two extra fields with `400` `validation`,
 which the agent retries.
 
+## Installed layout (D35, D39, chunk n2-install, 2026-12-25)
+Procedures: [docs/runbook.md](../runbook.md). Verified on vm-1 by `make demo-install`.
+
+- **Release** (`make release`, `scripts/build-release.sh`): `bin/` (`flame`, `flamed`,
+  `flame-agent`, `flame-init`, `flame-stack`), `pins.env`, `compose/compose.yaml`,
+  `deploy/systemd/`, `images/x86_64/{rootfs.ext4,image.json}` (no kernel), the two
+  installers and `install-lib.sh`, `docs/runbook.md`, `VERSION`, `SHA256SUMS` (every file;
+  both installers check it before installing).
+- **Node** (`install-node.sh`, root): `/opt/flamethrower/{bin/{flame,flame-agent,firecracker,jailer},pins.env,VERSION,images/x86_64/{vmlinux,rootfs.ext4,image.json},preflight.txt}`,
+  `/etc/flamethrower/agent.env` (0600), `/etc/systemd/system/flame-agent.service`, state
+  `/var/lib/flamethrower/agent` (0700), slot locks `/run/lock/flamethrower-vm-slots`,
+  download cache `/var/cache/flamethrower`. Manifest: `/opt/flamethrower/.install-manifest-node`
+  (`f` file, `d` directory created, removed if empty, `D` tree owned, `u` unit).
+- **Control plane** (`install-control.sh`): `--system` uses `/opt/flamethrower`,
+  `/etc/flamethrower/control.env`, `/etc/systemd/system/{flamed,flamed-stack}.service`
+  (flamed as a `DynamicUser`); `--user` uses `~/.local/share/flamethrower`,
+  `~/.config/flamethrower/control.env`, `~/.config/systemd/user/`. Manifest
+  `<prefix>/.install-manifest-control`; a node and a control plane may share a prefix.
+- **`control.env`** is both flamed's `EnvironmentFile=` and Compose's `--env-file`, so it
+  holds KEY=VALUE lines with no quotes, spaces or `$`. Keys beyond flamed's own:
+  `FLAME_STACK_PROJECT`, `FLAME_PG_PASSWORD`, `FLAME_PG_PORT`, `FLAME_S3_BIND`,
+  `FLAME_S3_PORT`, `FLAME_S3_VOLUME_SIZE_MB`, `FLAME_S3_VOLUME_MAX`,
+  `FLAME_ADVERTISED_URL`. `FLAME_PG_URL` and `FLAME_S3_ENDPOINT` are rewritten from the
+  others on every install run.
+- **Units.** `flamed-stack.service`: oneshot, `flame-stack up` (Compose `up -d --wait`),
+  `ExecStop` stops the containers. `flamed.service`: `Requires=`/`After=` the stack;
+  `ExecStartPre` `flame-stack wait` (both health checks) then `flamed migrate`;
+  `ExecStart` `flamed serve`; `Restart=always`, `RestartSec=2`, `StartLimitIntervalSec=0`.
+  Consequence worth knowing: after the database is lost the unit migrates the empty
+  database and serves it by itself; the runbook's rebuild procedure stops it first.
+- **`flame-stack --env control.env`** `up | wait | stop | down | purge --yes | status | psql
+  | store-status | vacuum | compose ...`; refuses the project name `flamethrower`.
+- **`flame preflight` / `flame run-local` layout**: `FLAME_HOME`; else `pins.env` beside
+  the binary's `bin/`; else a checkout (`images/pins.env` in the working directory); else
+  `/opt/flamethrower`. `--pins` and `--image-dir` (preflight), `--image` (run-local)
+  default from it; preflight prints it as the `layout` INFO row.
+
 ## flamed
 `flamed migrate | serve | rebuild | gc [--delete] [--wait D]`, `flamed --version`.
 Configuration is the environment; secrets may come from `NAME_FILE` pointing at a 0600

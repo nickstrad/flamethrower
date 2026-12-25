@@ -22,7 +22,7 @@ GOBUILD := CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
-        images preflight demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
+        release images preflight demo-install demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
 
 all: build
 
@@ -86,6 +86,17 @@ sqlc:
 
 images:
 	images/build-images.sh
+
+# A release directory and tarball under dist/ (PLAN.md D35, D39): the four static binaries
+# with their versions stamped, pins.env, the units, the environment-file examples, the
+# production compose file, the install scripts and the runbook. scripts/build-release.sh.
+release: images
+	VERSION='$(VERSION)' COMMIT='$(COMMIT)' scripts/build-release.sh
+
+# Install a control plane (--user, as an unprivileged user) and a node from a release, run
+# a job, lose the lock, upgrade, uninstall (scripts/demo-install.sh; root; boots VMs).
+demo-install: build images
+	scripts/demo-install.sh
 
 preflight: build
 	$(BIN)/flame preflight

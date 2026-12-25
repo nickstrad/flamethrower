@@ -27,25 +27,27 @@ sql() { psql "$FLAME_PG_URL" -qAt -F' ' -c "set search_path=$RUNID; $1" 2>&1 | g
 echo "== demo-s5: architecture-aware placement and agent packaging (schema/prefix $RUNID)"
 
 echo "-- one amd64 node on vm-1, run as a systemd service"
-docker compose up -d --wait >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 UNIT=flame-agent-$RUNID
 mkdir -p "$W/state"
 # The shipped unit with its host paths pointed at this run (runtime units live in
 # /run/systemd/system and are gone at reboot); everything else is as shipped.
 UNITFILE=/run/systemd/system/$UNIT.service
-sed -e "s|^ExecStart=/usr/local/bin/flame-agent |ExecStart=$REPO/bin/flame-agent |" \
+sed -e "s|^ExecStart=/opt/flamethrower/bin/flame-agent |ExecStart=$REPO/bin/flame-agent |" \
     -e "s|^EnvironmentFile=/etc/flamethrower/agent.env|EnvironmentFile=$W/agent.env|" \
     -e "s|^StateDirectory=flamethrower/agent|StateDirectory=flamethrower/$UNIT|" \
     deploy/systemd/flame-agent.service > "$W/unit"
 diff deploy/systemd/flame-agent.service "$W/unit" | sed -n 's/^> /  unit (changed line): /p'
 [ "$(diff deploy/systemd/flame-agent.service "$W/unit" | grep -c '^>')" = 3 ] && ok "the shipped unit, three host paths changed" || no "the unit differs from deploy/systemd/flame-agent.service in more or fewer than its three host paths"
-# The environment file from agent.env.example, values set for this run; the jailer
-# lines stay commented out, so the agent's default applies (on).
+# The environment file from agent.env.example, values set for this run (Firecracker is
+# vm-1's read-only /opt/lab-firecracker pair, PLAN.md 6.1, not an install-node.sh
+# install); the jailer lines stay commented out, so the agent's default applies (on).
 sed -e "s|^FLAME_URL=.*|FLAME_URL=$FLAME_URL|" -e "s|^FLAME_JOIN_TOKEN=.*|FLAME_JOIN_TOKEN=$FLAME_JOIN_TOKEN|" \
     -e "s|^FLAME_STATE_DIR=.*|FLAME_STATE_DIR=/var/lib/flamethrower/$UNIT|" \
     -e "s|^# FLAME_NODE_NAME=.*|FLAME_NODE_NAME=$RUNID-x86|" -e "s|^# FLAME_VCPUS=.*|FLAME_VCPUS=2|" \
-    -e "s|^# FLAME_MEM_MIB=.*|FLAME_MEM_MIB=1024|" deploy/systemd/agent.env.example > "$W/agent.env"
+    -e "s|^# FLAME_MEM_MIB=.*|FLAME_MEM_MIB=1024|" \
+    -e "s|^FLAME_FIRECRACKER=.*|FLAME_FIRECRACKER=/opt/lab-firecracker/bin/firecracker|" deploy/systemd/agent.env.example > "$W/agent.env"
 chmod 0600 "$W/agent.env"
 grep -q '^FLAME_JAILER' "$W/agent.env" && no "agent.env sets FLAME_JAILER: the default is not what runs" || ok "agent.env leaves the jailer at its default (on)"
 install -m 0644 "$W/unit" "$UNITFILE" && systemctl daemon-reload && systemctl start "$UNIT" \

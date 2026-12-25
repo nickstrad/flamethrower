@@ -1,0 +1,17 @@
+# flamed-stack.service (user) — Flamethrower's stores under Docker Compose, as a
+# `systemctl --user` unit for a host where the operator has Docker but no root (PLAN.md
+# D39). Installed by install-control.sh --user into ~/.config/systemd/user/. The operator
+# must be able to use Docker (the docker group); with lingering on (`loginctl
+# enable-linger`), the unit starts at boot without a login.
+[Unit]
+Description=Flamethrower stores (Postgres, SeaweedFS) under Docker Compose (user)
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=%h/.local/share/flamethrower/bin/flame-stack --env %h/.config/flamethrower/control.env up
+ExecStop=%h/.local/share/flamethrower/bin/flame-stack --env %h/.config/flamethrower/control.env stop
+TimeoutStartSec=360
+
+[Install]
+WantedBy=default.target
