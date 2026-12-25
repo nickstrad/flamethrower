@@ -548,7 +548,12 @@ block 1 …              payload: one tar stream, zero-padded to a whole block.
   is extracted.
 - **The exit code lives in the commit record**, not in the payload. A valid empty output is
   a committed record over an empty tar stream. If `/work/out` does not fit, the guest
-  commits a record with the `overflow` flag and no payload.
+  commits a record with the `overflow` flag and no payload. If `/work/out` holds a link
+  or special file, or breaks a tar limit, the guest commits a record with the `invalid`
+  flag and no payload (D32), so the host reads `output_invalid`, not `guest_crashed`. The
+  two flags are exclusive. A reader that predates `invalid` rejects the record as an
+  unknown flag, which is also `output_invalid`; the format version and `init_contract`
+  do not change.
 
 How the agent classifies an attempt, in this order of precedence:
 
@@ -558,7 +563,7 @@ How the agent classifies an attempt, in this order of precedence:
 | 2 | The agent killed the VM at the run deadline | `TIMED_OUT` (even if a commit record is present) |
 | 3 | Stage or collect budget ran out, or a blob failed its digest | `FAILED` `stage_timeout` / `collect_timeout` / `blob_corrupt` |
 | 4 | The VM exited; block 0 is all zero | `FAILED` `guest_crashed` (covers guest OOM: the kernel panics and the VM exits) |
-| 5 | Block 0 or the payload fails any check above | `FAILED` `output_invalid` |
+| 5 | Block 0 or the payload fails any check above, or a valid record with the `invalid` flag (D32) | `FAILED` `output_invalid` |
 | 6 | Valid record with the `overflow` flag | `FAILED` `output_too_large` |
 | 7 | Valid record, exit code ≠ 0 | `FAILED` `exit_nonzero`; the output is still uploaded |
 | 8 | Valid record, exit code 0 | `SUCCEEDED` |

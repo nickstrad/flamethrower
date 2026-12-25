@@ -265,7 +265,12 @@ func collect(plan AttemptPlan, out string, outSize int64, rep *AttemptReport) (d
 	rep.Record = &rec
 	code := rec.ExitCode
 	rep.ExitCode = &code
-	if rec.Flags&guestio.FlagOverflow != 0 {
+	if rec.Invalid() {
+		// The guest refused /work/out (a link or special file): PLAN.md D32, row 5.
+		rep.DriveErr = "the guest committed an invalid record: /work/out held a link, a special file or a tree past the limits"
+		return domain.DriveInvalid, code, nil
+	}
+	if rec.Overflow() {
 		return domain.DriveOverflow, code, nil
 	}
 	p := filepath.Join(plan.Dir, "output.tar")

@@ -4,8 +4,8 @@
 // to the same record (I9); an all-zero block is ErrNotCommitted; any other block either
 // decodes to a record that re-encodes to the very same bytes or is ErrBadRecord, so no
 // two blocks mean the same record and nothing unchecked slips through; each named field
-// rule (magic, version, unknown flags, overflow with a payload, trailing bytes, attempt
-// ID shape) is enforced on both encode and decode.
+// rule (magic, version, unknown flags, both flags at once, an overflow or invalid record
+// with a payload, trailing bytes, attempt ID shape) is enforced on both encode and decode.
 // How they probe: rapid generators for valid records, for arbitrary blocks, and for
 // near-valid blocks (a valid encoding with bytes mutated, with and without a recomputed
 // checksum, so the checks behind the checksum are reached), plus named examples.
@@ -28,8 +28,12 @@ func genRecord() *rapid.Generator[Record] {
 			AttemptID: genAttemptID().Draw(t, "attempt"),
 			ExitCode:  rapid.Int32().Draw(t, "exit"),
 		}
-		if rapid.Bool().Draw(t, "overflow") {
+		switch rapid.IntRange(0, 2).Draw(t, "kind") {
+		case 1:
 			r.Flags = FlagOverflow
+			return r
+		case 2:
+			r.Flags = FlagInvalid // D32: /work/out broke the tar rules
 			return r
 		}
 		r.PayloadLen = rapid.OneOf(rapid.SampledFrom([]uint64{0, 1024, 1<<64 - 1}), rapid.Uint64()).Draw(t, "len")
@@ -153,8 +157,15 @@ func TestDecodeRecordExamples(t *testing.T) {
 		{"field without reseal", func(b []byte) []byte { b[offExit] ^= 1; return b }, ErrBadRecord},
 		{"magic", func(b []byte) []byte { b[0] = 'X'; reseal(b); return b }, ErrBadRecord},
 		{"version 2", func(b []byte) []byte { binary.BigEndian.PutUint32(b[offVersion:], 2); reseal(b); return b }, ErrBadRecord},
-		{"unknown flag", func(b []byte) []byte { binary.BigEndian.PutUint32(b[offFlags:], 2); reseal(b); return b }, ErrBadRecord},
+		{"unknown flag", func(b []byte) []byte { binary.BigEndian.PutUint32(b[offFlags:], 4); reseal(b); return b }, ErrBadRecord},
 		{"overflow with payload", func(b []byte) []byte { binary.BigEndian.PutUint32(b[offFlags:], FlagOverflow); reseal(b); return b }, ErrBadRecord},
+		{"invalid with payload", func(b []byte) []byte { binary.BigEndian.PutUint32(b[offFlags:], FlagInvalid); reseal(b); return b }, ErrBadRecord},
+		{"overflow and invalid", func([]byte) []byte {
+			b, _ := EncodeRecord(Record{AttemptID: "0123456789abcdef0123456789abcdef", Flags: FlagOverflow})
+			binary.BigEndian.PutUint32(b[offFlags:], FlagOverflow|FlagInvalid)
+			reseal(b)
+			return b
+		}, ErrBadRecord},
 		{"trailing byte", func(b []byte) []byte { b[BlockSize-1] = 1; return b }, ErrBadRecord},
 		{"byte after checksum", func(b []byte) []byte { b[recordEnd] = 1; return b }, ErrBadRecord},
 	}
@@ -180,6 +191,10 @@ func TestEncodeRecordRejects(t *testing.T) {
 		"non-hex attempt":       {AttemptID: "0123456789abcdeg0123456789abcdef"},
 		"empty attempt":         {},
 		"unknown flag":          {AttemptID: good, Flags: 4},
+		"both flags":            {AttemptID: good, Flags: FlagOverflow | FlagInvalid},
+		"invalid with length":   {AttemptID: good, Flags: FlagInvalid, PayloadLen: 1},
+		"invalid with entries":  {AttemptID: good, Flags: FlagInvalid, EntryCount: 1},
+		"invalid with digest":   {AttemptID: good, Flags: FlagInvalid, PayloadSHA256: [32]byte{1}},
 		"overflow with length":  {AttemptID: good, Flags: FlagOverflow, PayloadLen: 1},
 		"overflow with entries": {AttemptID: good, Flags: FlagOverflow, EntryCount: 1},
 		"overflow with digest":  {AttemptID: good, Flags: FlagOverflow, PayloadSHA256: [32]byte{1}},
