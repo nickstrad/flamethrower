@@ -397,7 +397,7 @@ func (s *Service) Result(ctx context.Context, id domain.JobID) (ResultURLs, erro
 		if rerr != nil {
 			return ResultURLs{}, rerr
 		}
-		return ResultURLs{}, coded(domain.ErrConflict, "not_terminal", "job %s is %s and has no result yet", id, row.State)
+		return ResultURLs{}, coded(domain.ErrConflict, "not_terminal", "job %s is still %s and has no result yet", id, row.State)
 	}
 	if err != nil {
 		return ResultURLs{}, err

@@ -484,7 +484,7 @@ func jobResult(ctx context.Context, env *Env, id domain.JobID, hint string) (htt
 	r, err := env.client().Result(ctx, id)
 	var ae *httpapi.APIError
 	if errors.As(err, &ae) && ae.Body.Code == "not_terminal" {
-		return r, ExitError{ExitNotTerminal, fmt.Errorf("job %s is still running and has no result yet (%s); %s", id, ae.Body.Message, hint)}
+		return r, ExitError{ExitNotTerminal, fmt.Errorf("%s; %s", ae.Body.Message, hint)}
 	}
 	return r, err
 }
