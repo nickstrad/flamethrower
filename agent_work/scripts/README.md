@@ -142,17 +142,17 @@ drivers live in `scripts/demo-sN.sh`, not here.
   the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
-- `agentprop-repeat.sh [--tree DIR] [--overlay FILE.json] [--run REGEX] [--seed N] RUNS
-  OUTDIR` — runs the agent property alone RUNS times with `-rapid.nofailfile` (each run
-  draws its own cases, unless `--seed` pins them), one run at a time under the host-wide
-  gate lock, and writes `OUTDIR/run-K.log` and `summary.txt` (exit status, the `MODEL
+- `agentprop-repeat.sh [--tree DIR] [--overlay FILE.json] [--run REGEX] [--seed N]
+  [--hold K] RUNS OUTDIR` — runs the agent property alone RUNS times with
+  `-rapid.nofailfile` (each run draws its own cases, unless `--seed` pins them) under the
+  host-wide gate lock, taken for K runs at a time (default 1; with gates queued all day
+  one run per hold means one run per gate, about nine minutes each), and writes `OUTDIR/run-K.log` and `summary.txt` (exit status, the `MODEL
   COVERAGE` lines, the first failure line and its seed per run), then `VERDICT: PASS
   (N/N)` or `VERDICT: FAIL (k of N runs)`. A whole-test run passes only with full
   coverage. `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
   passes a `go test -overlay` file, which plants a forcing change or a new test file
   without editing that tree; `--run` picks another test or one group. Needs the compose
-  Postgres. Run it detached with an exit file (twenty runs take half an hour or more when
-  gates queue on the lock) and do not edit it while it runs. LAST-RUN-REPEAT
+  Postgres. Run it detached with an exit file and do not edit it while it runs. LAST-RUN-REPEAT
   Added by Fable 5.2, chunk n5-flake, 2026-12-25.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's

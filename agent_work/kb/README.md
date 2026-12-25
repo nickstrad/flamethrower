@@ -23,7 +23,9 @@ win.
   the disrupt action (faults and crashes), coverage as a verdict and the drift guard.
 - [agent-property.md](agent-property.md) — the agent's stateful property against the real
   control plane: the manual clock and its scopes, settling in real time, how an in-process
-  crash frees the state-directory flock, why seeds reproduce draws but not interleavings.
+  crash frees the state-directory flock, why seeds reproduce draws but not interleavings;
+  how each scenario waits for the fact it claims (a stop report is at flamed only after
+  the next heartbeat; a scenario's job waits behind the queue).
 - [clustertest.md](clustertest.md) — real-process tests (`internal/clustertest`): real
   `flamed`/`flame`/`flame-agent` killed at crash points or by PID, the fake agent, the
   lost-reply proxy, a VM-free real agent, and the facts these tests rely on.
