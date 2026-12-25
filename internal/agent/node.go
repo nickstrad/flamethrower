@@ -26,7 +26,11 @@ type Config struct {
 	FCVersion    string
 	Capacity     Capacity
 	CacheBytes   int64
-	DiskReserve  int64
+	// DiskReserve is the free disk under StateDir the agent always leaves (PLAN.md section
+	// 4, step 3: default 2 GiB).
+	DiskReserve int64
+	// DiskFree reads the free bytes of the file system holding a directory (nil: statfs).
+	DiskFree     func(dir string) (int64, error)
 	SelfFence    time.Duration
 	DrainTimeout time.Duration
 	CallTimeout  time.Duration
@@ -116,6 +120,9 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 		cfg.ClaimTimeout = 30 * time.Second
 	}
 	cfg.Clock = clockOr(cfg.Clock)
+	if cfg.DiskFree == nil {
+		cfg.DiskFree = diskFree
+	}
 	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep, clk: cfg.Clock,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
 		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
@@ -337,21 +344,30 @@ func (n *Node) killAll(cause vmm.KillCause) {
 	}
 }
 
+// free is what the node can still offer: capacity less what its held attempts reserve,
+// with disk capped by the disk gate (PLAN.md section 4, step 3). Staged drives are sparse
+// files that take almost nothing until the guest writes them, so the file system's free
+// space overstates what is left: the gate subtracts, on top of the reserve, the full size
+// of every held attempt's drives and log cap (its reservation, Resources.DiskMiB). The
+// claim loop claims nothing while the result is zero.
 func (n *Node) free() Capacity {
 	n.mu.Lock()
-	defer n.mu.Unlock()
 	f := n.cfg.Capacity
+	staged := 0
 	for _, h := range n.attempts {
 		f.VCPUs -= h.res.VCPUs
 		f.MemMiB -= h.res.MemMiB
 		f.DiskMiB -= h.res.DiskMiB
+		staged += h.res.DiskMiB
 	}
-	if avail, err := diskFree(n.cfg.StateDir); err == nil {
-		mib := int((avail - n.cfg.DiskReserve) >> 20)
+	n.mu.Unlock()
+	if avail, err := n.cfg.DiskFree(n.cfg.StateDir); err == nil {
+		mib := int((avail-n.cfg.DiskReserve)>>20) - staged
 		if mib < f.DiskMiB {
-			f.DiskMiB = max(mib, 0)
+			f.DiskMiB = mib
 		}
 	}
+	f.DiskMiB = max(f.DiskMiB, 0)
 	return f
 }
 
@@ -493,7 +509,7 @@ func (n *Node) claimLoop(ctx context.Context) {
 		draining, sid := n.draining, n.session
 		n.mu.Unlock()
 		free := n.free()
-		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 {
+		if draining || free.VCPUs <= 0 || free.MemMiB <= 0 || free.DiskMiB <= 0 {
 			n.sleepCtx(ctx, 500*time.Millisecond)
 			continue
 		}

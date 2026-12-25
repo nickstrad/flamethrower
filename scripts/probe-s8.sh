@@ -18,12 +18,14 @@
 #    (statvfs free - reserve) >> 20 MiB, never below 0). The agent's state directory is a
 #    private 640 MiB tmpfs with --disk-reserve-mib 128; a filler file sets the free bytes
 #    exactly (re-measured after each window). A job needing D MiB of disk is offered
-#    nothing at reserve - 4 KiB (the subtraction must not wrap) nor at reserve + D MiB -
-#    4 KiB (advertises D - 1), while the node keeps claiming (counted in the claims
-#    table, at least 4 claims per 3 s window); at reserve + D MiB + 4 KiB it is granted
-#    and runs to the right output.
+#    nothing at reserve - 4 KiB, where the node sends no claim at all (the subtraction
+#    must not wrap; "the agent claims nothing while free disk is below the reserve plus
+#    every staged drive"), nor at reserve + D MiB - 4 KiB (advertises D - 1), where the
+#    node keeps claiming (counted in the claims table, at least 4 claims per 3 s window);
+#    at reserve + D MiB + 4 KiB it is granted and runs to the right output.
 # Negative legs: an admitted ID added to the refused list is found by the row and spec
-# queries; the claims counter sees claims (it would not, were the agent not claiming).
+# queries; the claims counter sees claims in the second window (so the first window's
+# zero is the gate, not a blind counter).
 # Unjailed (demo-s8 covers the jailer). Prints VERDICT: PASS / FAIL.
 set -u
 # The whole body is one { ... } group, so bash parses it all before running any of it
@@ -171,14 +173,18 @@ set_free() { # BYTES: grow or shrink the filler so statvfs reports exactly BYTES
   [ "$(free_bytes)" = "$1" ]
 }
 claims() { sql "select count(*) from claims where session_id='$SID'"; }
-# no_grant DESC BYTES JOB: with BYTES free, the node claims and is granted nothing for 3 s.
+# no_grant DESC BYTES JOB idle|claiming: with BYTES free, the node is granted nothing for
+# 3 s; "idle": it sends no claim at all (below the reserve the agent claims nothing);
+# "claiming": it keeps claiming (at least 4 claims), so the refusal is flamed's fit check.
 no_grant() {
   set_free "$2" || { no "$1: could not set free space to $2 bytes (have $(free_bytes)); the job has $(sql "select count(*) from attempts where job_id='$3'") attempts"; return; }
   local c0 c1 g
+  sleep 1 # a claim already in flight when the free space changed is not this window's
   c0=$(claims); sleep 3; c1=$(claims)
   g=$(sql "select count(*) from attempts where job_id='$3'")
   if [ "$(free_bytes)" != "$2" ]; then no "$1: free space drifted to $(free_bytes) during the window"
-  elif [ $(( c1 - c0 )) -lt 4 ]; then no "$1: only $(( c1 - c0 )) claims in 3 s: no grant would prove nothing"
+  elif [ "$4" = idle ] && [ $(( c1 - c0 )) != 0 ]; then no "$1: $(( c1 - c0 )) claims in 3 s below the reserve; want none"
+  elif [ "$4" = claiming ] && [ $(( c1 - c0 )) -lt 4 ]; then no "$1: only $(( c1 - c0 )) claims in 3 s: no grant would prove nothing"
   elif [ "$g" = 0 ]; then ok "$1: $2 bytes free, $(( c1 - c0 )) claims in 3 s, nothing granted"
   else no "$1: $2 bytes free, job granted $g attempts"; fi
 }
@@ -189,8 +195,8 @@ J=$(sub --image probe:v1 -- sh -c 'echo reserve-ok > out/r')
 echo "$J SUCCEEDED $(tree_sha r reserve-ok)" >> "$EXPECT"
 D=$(sql "select disk_mib from jobs where job_id='$J'")
 note "block $BLK bytes, reserve $RES MiB, job needs $D MiB of disk"
-no_grant "reserve - 1 block" $(( R - BLK )) "$J"
-no_grant "reserve + job - 1 block (advertises $(( D - 1 )) MiB)" $(( R + (D << 20) - BLK )) "$J"
+no_grant "reserve - 1 block" $(( R - BLK )) "$J" idle
+no_grant "reserve + job - 1 block (advertises $(( D - 1 )) MiB)" $(( R + (D << 20) - BLK )) "$J" claiming
 set_free $(( R + (D << 20) + BLK )) || no "could not set free space to reserve + job + 1 block"
 for _ in $(seq 1 50); do [ "$(sql "select count(*) from attempts where job_id='$J'")" != 0 ] && break; sleep 0.1; done
 g=$(sql "select count(*) from attempts where job_id='$J'")
