@@ -49,13 +49,16 @@ listed by `git log main..completeness/n5-agent`.
   markers left in the kb index by the ci merge; fixed here.
 - Reused, not new: `2026-12-23-go-vcs-stamp-fails-in-scratch-worktree.md` bit again in the
   witness worktree (`-buildvcs=false`).
+- Extended `2026-12-23-shared-seaweedfs-recreated-mid-test.md`: demo-s5 in the demo set
+  failed at `compose up` after another worktree recreated the shared SeaweedFS; rerun
+  under the gate lock passed.
 
 ## Scripts
 
 - Added `agent_work/scripts/cli-diff.sh` (two `flame` binaries, same argument lists, diff
   of output and exit status), used for the cobra check.
 - Reused: `gate.sh`, `check-agent-work.sh`, `check-diagrams.py`, `check-imports.sh`,
-  `run-demos.sh` (index "last run" notes updated).
+  `run-demos.sh` (index "last run" notes updated; demo-s5 rerun under the gate lock).
 
 ## Knowledge
 
