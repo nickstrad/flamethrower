@@ -1444,7 +1444,7 @@ func (w *world) prepVM(why string, need time.Duration) *vmRec {
 // checkSelfFence looks: a guest with less left could end by itself between the step that
 // counts the region and the second look the oracle needs, and the case would pass with
 // the watch disabled (Astra's review of n5-flake, finding 1; the witness is
-// TestFenceScenarioGuestOutlastsTheOracle). The scenario fails if it did not carry that
+// TestScenarioGuestOutlastsTheOracle). The scenario fails if it did not carry that
 // VM across SelfFence, or if the VM was not killed there: every case reaches the region,
 // not only every run, and reaches it with the oracle able to bite.
 func (w *world) fenceScenario() {
