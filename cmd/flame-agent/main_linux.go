@@ -9,8 +9,9 @@
 // Every VMM runs under the jailer unless --jailer=off (PLAN.md D36); a jailer that cannot
 // be used (not root, binary missing, digest not the pin) stops the agent at start.
 // Secrets: FLAME_JOIN_TOKEN (or FLAME_JOIN_TOKEN_FILE, mode 0600), required unless
-// --dev-no-auth (D37). FLAME_CRASH_AT arms crash points. Killing the agent kills its VMs (parent-death signal and the cgroup), and
-// each attempt's guard then removes that attempt's directory and cgroup.
+// --dev-no-auth (D37). FLAME_CRASH_AT arms crash points. Killing the agent kills its VMs
+// (parent-death signal and the cgroup), and each attempt's guard then removes that
+// attempt's directory and cgroup.
 package main
 
 import (

@@ -102,10 +102,11 @@ A check over an empty glob or an empty set needs a positive control beside it.
 
 | PLAN.md | Check | before | now | Note |
 |---|---|---|---|---|
-| "every attempt ran on a node whose architecture is in the job's effective set" | `demo-s5.sh:67`, `demo-s5.sh:76` | holds | holds | Only an amd64 node runs. Negative: a planted empty arch set is counted. |
-| "a job no node can hold stays `PENDING` with `no_eligible_node` and is never dispatched" | `demo-s5.sh:57`, `demo-s5.sh:64` | holds | holds | Was an arch pin with no node; now a 4-vCPU job on a 2-vCPU node. |
-| "a job pinned to an architecture the platform does not support is refused at submit and writes nothing" | `demo-s5.sh:45`, `demo-s5.sh:61` | weaker | holds | Negative: the same listing shows an accepted job. |
-| "stopping the service drains and deregisters the node" | `demo-s5.sh:82` | - | holds |  |
+| "every attempt ran on a node whose architecture is in the job's effective set" | `demo-s5.sh:94`, `demo-s5.sh:103` | holds | holds | Only an amd64 node runs. Negative: a planted empty arch set is counted. |
+| "a job no node can hold stays `PENDING` with `no_eligible_node` and is never dispatched" | `demo-s5.sh:84`, `demo-s5.sh:91` | holds | holds | Was an arch pin with no node; now a 4-vCPU job on a 2-vCPU node. |
+| "a job pinned to an architecture the platform does not support is refused at submit and writes nothing" | `demo-s5.sh:64`, `demo-s5.sh:88` | weaker | holds | Negative: the same listing shows an accepted job. |
+| "stopping the service drains and deregisters the node" | `demo-s5.sh:108` | - | holds |  |
+| "the jailer is on by default" (D36, chunk n2-code) and the shipped unit runs it | `demo-s5.sh:71`, `demo-s5.sh:74` | - | holds | The unit is `deploy/systemd/flame-agent.service` with only its three host paths changed (the demo counts the changed lines); its VMM must run as uid 64000 under the unit's cgroup, and no VMM seen there is a FAIL. |
 
 ## Slice 6
 
@@ -131,11 +132,11 @@ A check over an empty glob or an empty set needs a positive control beside it.
 
 | PLAN.md | Check | before | now | Note |
 |---|---|---|---|---|
-| "running jobs finished correctly through the flood" | `demo-s8.sh:127`, `demo-s8.sh:185` | weaker | holds | No fixture digests; nothing required a job to be running. |
-| "a rejected submit left no `spec.json` and no `jobs` row" | `demo-s8.sh:167`, `demo-s8.sh:174` | holds | holds |  |
-| "a job that tries to exhaust memory and a fork bomb, both contained" | `demo-s8.sh:99`, `demo-s8.sh:102`, `demo-s8.sh:108` | weaker | holds | A missing cgroup root skipped the leftover check silently. |
-| "a host disk filled to the reserve" | `demo-s8.sh:87`, `demo-s8.sh:90` | weaker | holds | A dead agent would also have been "offered no work". `probe-s8` holds the boundary to the block; since chunk n5-agent its window under the reserve requires no claim at all (PLAN.md section 4 step 3: "the agent claims nothing"), and its window above the reserve still requires claims, so the zero is not a blind counter. Drives already staged are subtracted too (`internal/agent/diskgate_test.go`; no demo stages a drive while filling the disk). |
-| "a submit flood answered with fast rejections while running work is unaffected" | `demo-s8.sh:161`, `demo-s8.sh:181` | holds | holds |  |
-| "Firecracker under the jailer" | `demo-s8.sh:136`, `demo-s8.sh:139`, `demo-s8.sh:24` | weaker | holds | With `DEMO_JAILER=` the demo printed `PASS`; now `PENDING (jailer)`. |
+| "running jobs finished correctly through the flood" | `demo-s8.sh:128`, `demo-s8.sh:186` | weaker | holds | No fixture digests; nothing required a job to be running. |
+| "a rejected submit left no `spec.json` and no `jobs` row" | `demo-s8.sh:168`, `demo-s8.sh:175` | holds | holds |  |
+| "a job that tries to exhaust memory and a fork bomb, both contained" | `demo-s8.sh:100`, `demo-s8.sh:103`, `demo-s8.sh:109` | weaker | holds | A missing cgroup root skipped the leftover check silently. |
+| "a host disk filled to the reserve" | `demo-s8.sh:88`, `demo-s8.sh:91` | weaker | holds | A dead agent would also have been "offered no work". `probe-s8` holds the boundary to the block; since chunk n5-agent its window under the reserve requires no claim at all (PLAN.md section 4 step 3: "the agent claims nothing"), and its window above the reserve still requires claims, so the zero is not a blind counter. Drives already staged are subtracted too (`internal/agent/diskgate_test.go`; no demo stages a drive while filling the disk). |
+| "a submit flood answered with fast rejections while running work is unaffected" | `demo-s8.sh:162`, `demo-s8.sh:182` | holds | holds |  |
+| "Firecracker under the jailer" | `demo-s8.sh:137`, `demo-s8.sh:140`, `demo-s8.sh:25` | weaker | holds | With `DEMO_JAILER=` the demo printed `PASS`; now `PENDING (jailer)`. |
 
 Slice 9 is not built.
