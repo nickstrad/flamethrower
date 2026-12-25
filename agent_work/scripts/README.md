@@ -66,14 +66,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
-  `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
+  `guestio`, `internal/version` and `x/sys` (`internal/version`: stdlib only; chunk n2-code); rapid only in tests and `*test` helper packages; OpenTelemetry
   and Prometheus only in `internal/telemetry` and `cmd/`. Fails if `go list` fails. Also
   fails on a direct `time.Now`/`Since`/`Until`/`Sleep`/`After`/`AfterFunc`/`Tick`/
   `NewTimer`/`NewTicker` call in `internal/agent` non-test code outside `clock.go` (the
   agent reads time only through its injected `Clock`), and on any `context.WithTimeout`,
   `WithDeadline` or their `Cause` forms in `internal/agent` non-test code other than a
   `WithTimeout` whose duration is `cfg.CallTimeout` or `cfg.ClaimTimeout` (protocol
-  budgets go through `budgetContext`). Last run: 2026-12-23, OK; with the stage budget put
+  budgets go through `budgetContext`). Last run: vm-1, 2026-12-25, chunk n2-code: OK with flame-init importing `internal/version`. Before: 2026-12-23, OK; with the stage budget put
   back on `context.WithTimeout(ctx, g.StageBudget)` it failed (exit 1) naming
   `node.go:550`. Added by Opus 5.5, build, 2026-12-23; clock rule by Opus 5.5,
   strengthening step 3; budget rule by Opus 5.5, strengthening repair round.
@@ -117,6 +117,15 @@ drivers live in `scripts/demo-sN.sh`, not here.
   v1.10.2: 21 invocations, one difference, in cobra's hidden `__complete` directive (the
   default `completion` command is switched off). Added by Opus 5.5, chunk n5-agent,
   2026-12-25.
+- `jail-stage-measure.sh BIN_DIR [JOBS]` — what a jailed attempt costs a real agent in bytes
+  written: starts `flamed` and one `flame-agent` from BIN_DIR (any checkout's `make build`,
+  so an older commit can be measured too) on a throwaway cluster from `scripts/lib-demo.sh`,
+  jailed with `/opt/lab-firecracker/bin/jailer`, runs a warm-up job (fills the cache) and
+  JOBS small jobs (default 3), and prints each job's `write_bytes` delta of the agent
+  process (`/proc/<pid>/io`) and wall time, then the mean. Root, after `make deps-up
+  images`; one VM slot; run it under the gate lock (`flock
+  /run/lock/flamethrower-gate.lock …`). Last run: 2026-12-25 (n2-code): base 7322804 wrote 110.1 MiB per jailed job, n2-code 3.9 MiB per job; warm-up 216.3 vs 110.1 MiB. Added by Opus 5.5,
+  chunk n2-code, 2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.

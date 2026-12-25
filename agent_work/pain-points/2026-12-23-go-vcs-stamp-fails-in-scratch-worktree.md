@@ -14,3 +14,10 @@ reason.
 Workaround: `export GOFLAGS=-buildvcs=false` in the scratch worktree.
 Fix wanted: find why Go's VCS query fails there, or have `check-imports.sh` and
 `make build` pass `-buildvcs=false` when the tree is a linked worktree.
+
+Partly fixed (Opus 5.5, chunk n2-code, 2026-12-25): `make build` and `make cross` now pass
+`-buildvcs=false` and stamp the version themselves with `-ldflags -X` from `git describe`
+and `git rev-parse` (PLAN.md D38), so they no longer depend on Go's VCS query; outside a
+git tree the binaries say `devel` / `unknown`. `check-imports.sh` (`go list`) and a bare
+`go build` in such a worktree still need `GOFLAGS=-buildvcs=false`. Seen again here: the
+witness worktree under /tmp needed it for `make build`'s old Makefile.

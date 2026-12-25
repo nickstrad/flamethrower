@@ -45,7 +45,10 @@ handoff.
    (`internal/agent/sessionfile_test.go`; the agent property's bound is now `tick`).
 9. `/v1/nodes`, the node rows of `/v1/status` and `GET /v1/gc` are unbounded.
 10. ~~`cobra` is pinned at v1.0.0.~~ Done 2026-12-25 (chunk n5-agent): v1.10.2.
-11. Empty join and API tokens only warn.
+11. ~~Empty join and API tokens only warn.~~ Done 2026-12-25 (chunk n2-code, PLAN.md
+    D37): `flamed serve` refuses to start with an empty join or API token and `flame-agent`
+    with an empty join token, unless `--dev-no-auth` (`cmd/flamed/tokens_test.go`,
+    `internal/clustertest/startup_int_test.go`).
 12. The I10 property draws six fixed fates; the plan names partial uploads, abandoned
     attempts and old agents alive.
 13. `internal/agent/node.go` has tests for drain and self-fence only; there is no fuzz

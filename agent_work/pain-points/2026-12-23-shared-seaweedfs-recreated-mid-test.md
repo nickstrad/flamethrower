@@ -33,3 +33,10 @@ lock had demo-s5 fail at its own `docker compose up -d --wait` while another wor
 just recreated the shared container. `run-demos.sh` does not take the gate lock; running
 the demo as `flock /run/lock/flamethrower-gate.lock make demo-s5` passed. Run demo sets
 under the lock too.
+
+Seen again 2026-12-25, chunk n2-code (Opus 5.5): with the demo set under the gate lock,
+demo-s0's `--remote` leg failed "flamed did not come up" with an empty flamed log at
+16:55 UTC; `docker ps` then showed `flamethrower-seaweedfs-1` "Up About a minute" with
+its compose working dir in this worktree, and another worktree's `gate.sh main` was
+running at the same time (the gate lock does not cover every compose call). demo-s0
+alone, rerun under the lock, is the workaround; the summary keeps both results.

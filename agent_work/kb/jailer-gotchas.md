@@ -37,3 +37,24 @@ Code: `internal/vmm/firecracker/jail_linux.go`.
 - **demo-s1's `kill_launcher` reads the first PID in the attempt cgroup as "the VMM"**;
   jailed, that may be the watchdog `sh`. The row still proves the cgroup empties; the Go
   test picks the process whose comm is `firecracker` and whose uid changed.
+
+## Since D36 (Opus 5.5, chunk n2-code, 2026-12-25)
+
+- **The agent jails by default.** Any test or script that starts `flame-agent` with a
+  stand-in Firecracker must pass `--jailer=off`, or the agent refuses at start because no
+  pinned `jailer` sits beside the stand-in (`internal/clustertest/leftdown_int_test.go`).
+  `--allow-no-vm` agents need nothing: no VMM, no jailer check.
+- **Link or copy is decided by the file's own bits for the jail ids** (`readableBy`):
+  the owner class wins, then group, then other, as the kernel decides. A file owned by the
+  jail uid without `0400` is unreadable to it even if its group bit is set. Directories
+  above the file do not matter: the link is reached inside the chroot.
+- **Cache entries are 0440 root:64000 while the agent is jailed.** Reopening the cache
+  without the jailer resets them to 0600. If you see 0440 entries under a state dir, a
+  jailed agent ran there.
+- **A jailed attempt's cgroup holds the watchdog `sh` first.** `cat cgroup.procs | head -1`
+  is often the watchdog, not the VMM; `scripts/lib-demo.sh` has `vmm_pid` (prefers comm
+  `firecracker`) and `vmm_uids` (pid:uid of each VMM) for demos.
+- **Measure the staging cost with write_bytes**, not wall time: `/proc/self/io` counts the
+  pages the copy dirtied (Go's `io.Copy` between files uses `copy_file_range`, still
+  counted). `TestJailStagingLinksCacheEntries` logs `MEASURE` lines;
+  `agent_work/scripts/jail-stage-measure.sh BIN_DIR` measures a real agent.

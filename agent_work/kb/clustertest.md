@@ -43,3 +43,15 @@ bucket prefix per `New`), skips unless `FLAME_TEST_INT=1`, and is part of the ga
 - Run ad-hoc integration tests under the gate lock (`flock
   /run/lock/flamethrower-gate.lock go test …`) and never run `docker compose up` from a
   worktree (pain point `2026-12-23-shared-seaweedfs-recreated-mid-test.md`).
+
+## Agents of another build (Opus 5.5, chunk n2-code, 2026-12-25)
+
+`clustertest.BuildDirWith(dir, ldflags, cmds...)` builds with `-ldflags`: an agent that
+speaks another protocol is `-X github.com/nickstrad/flamethrower/internal/version.protocol=2`
+(a string var, so `-X` can set it; product builds never do), another version string is
+`...version.version=v-x`. Put each such build in its own directory: binaries are named by
+command. `TestAgentProtocolMismatchExits` and `TestStartupRefusals` show the pattern; the
+latter also shows a process that must refuse to start (`mustRefuse`: exit non-zero within
+20 s, log naming each expected string; a process still running is the failure). Env keys
+set to "" in `Start`'s extra map override the cluster's tokens (`FLAME_JOIN_TOKEN=` reads as
+empty).
