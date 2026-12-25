@@ -35,6 +35,9 @@
 #   --pg-port N            Postgres, on loopback only [35432]
 #   --metrics-listen ADDR  [127.0.0.1:37790]
 #   --project NAME         Compose project [flamethrower-prod]; "flamethrower" is refused
+#   --compose-bin FILE     a docker-compose (v2) binary to install as <prefix>/bin/docker-compose
+#                          and use instead of `docker compose`: for a host whose Docker has
+#                          no Compose plugin and whose operator cannot install one
 #   --set KEY=VALUE        any other control.env setting (repeatable)
 #   --rotate api|join      write a new random API or join token into control.env and
 #                          restart flamed (repeatable; an existing install only)
@@ -48,7 +51,7 @@ SELF=$0
 # shellcheck source=deploy/install/install-lib.sh
 . "$(dirname "$(readlink -f "$0")")/install-lib.sh"
 
-MODE="" PREFIX="" CONF="" UNIT_DIR="" NAME=flamed NO_START="" UNINSTALL="" PURGE="" ROTATE=()
+MODE="" PREFIX="" CONF="" UNIT_DIR="" NAME=flamed NO_START="" UNINSTALL="" PURGE="" ROTATE=() COMPOSE_BIN=""
 declare -A OV=()   # explicit settings: control.env key -> value
 SETS=()
 while [ $# -gt 0 ]; do
@@ -67,12 +70,13 @@ while [ $# -gt 0 ]; do
     --pg-port) OV[FLAME_PG_PORT]=$2; shift 2 ;;
     --metrics-listen) OV[FLAME_METRICS_LISTEN]=$2; shift 2 ;;
     --project) OV[FLAME_STACK_PROJECT]=$2; shift 2 ;;
+    --compose-bin) COMPOSE_BIN=$2; shift 2 ;;
     --set) SETS+=("$2"); shift 2 ;;
     --rotate) case "$2" in api|join) ROTATE+=("$2") ;; *) die "--rotate api|join" ;; esac; shift 2 ;;
     --no-start) NO_START=1; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
     --purge) PURGE=1; shift ;;
-    -h|--help) sed -n '2,46p' "$SELF"; exit 0 ;;
+    -h|--help) sed -n '2,47p' "$SELF"; exit 0 ;;
     *) die "unknown option $1 (--help)" ;;
   esac
 done
@@ -134,7 +138,15 @@ VERSION=$(cat "$RELEASE/VERSION")
 say "release $VERSION from $RELEASE ($MODE mode)"
 (cd "$RELEASE" && sha256sum --quiet -c SHA256SUMS) || die "the release's files do not match its SHA256SUMS"
 docker info >/dev/null 2>&1 || die "cannot use Docker as $(id -un): the stores run under Docker Compose (user mode: be in the docker group)"
-docker compose version >/dev/null 2>&1 || die "docker compose (v2) is not available"
+if [ -n "$COMPOSE_BIN" ]; then
+  if [ ! -f "$COMPOSE_BIN" ] || [ ! -x "$COMPOSE_BIN" ]; then die "--compose-bin $COMPOSE_BIN: not an executable file"; fi
+  "$COMPOSE_BIN" version >/dev/null 2>&1 || die "--compose-bin $COMPOSE_BIN: '$COMPOSE_BIN version' fails; give a docker-compose v2 binary for $(uname -m)"
+  say "Compose: $("$COMPOSE_BIN" version 2>/dev/null | head -1) from $COMPOSE_BIN, installed as $PREFIX/bin/docker-compose"
+elif [ -x "$PREFIX/bin/docker-compose" ]; then
+  say "Compose: keeping $PREFIX/bin/docker-compose ($("$PREFIX/bin/docker-compose" version 2>/dev/null | head -1))"
+elif ! docker compose version >/dev/null 2>&1; then
+  die "docker compose (v2) is not available: install Docker's Compose plugin (root), or without root download the docker-compose binary for $(uname -m) from https://github.com/docker/compose/releases and pass --compose-bin FILE"
+fi
 if [ "$MODE" = user ]; then
   $SYSTEMCTL show-environment >/dev/null 2>&1 || die "systemctl --user does not answer (XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR); log in, or have lingering enabled"
   linger=$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null || echo unknown)
@@ -155,6 +167,7 @@ compose_changed=1
 [ -f "$PREFIX/compose/compose.yaml" ] && cmp -s "$PREFIX/compose/compose.yaml" "$RELEASE/compose/compose.yaml" && compose_changed=""
 mkdir_own d "$PREFIX" 0755
 for b in flamed flame flame-stack; do put_file "$RELEASE/bin/$b" "$PREFIX/bin/$b" 0755; done
+if [ -n "$COMPOSE_BIN" ]; then put_file "$COMPOSE_BIN" "$PREFIX/bin/docker-compose" 0755; fi
 put_file "$RELEASE/compose/compose.yaml" "$PREFIX/compose/compose.yaml" 0644
 put_file "$RELEASE/VERSION" "$PREFIX/VERSION" 0644
 mkdir_own d "$CONF" 0700
