@@ -102,6 +102,30 @@ tamper_audit() {
     || { neg_bad "$desc: could not restore $col"; FAIL=1; }
 }
 
+# vmm_pid CGROUP: the VMM's PID in the attempt cgroups under an agent's cgroup root. A
+# jailed attempt (the default since PLAN.md D36) holds two processes, the VMM (comm
+# firecracker, running as the jail's uid) and its root watchdog shell; prefer the VMM,
+# else the first process.
+vmm_pid() {
+  local p first=
+  for p in $(cat "$1"/attempt-*/cgroup.procs 2>/dev/null); do
+    [ -z "$first" ] && first=$p
+    [ "$(cat "/proc/$p/comm" 2>/dev/null)" = firecracker ] && { echo "$p"; return; }
+  done
+  echo "$first"
+}
+
+# vmm_uids CGROUP: "<pid>:<uid>" of each firecracker process in the attempt cgroups under
+# CGROUP, one per line. A jailed VMM runs as the jail's uid (64000 by default), an
+# unjailed one as root.
+vmm_uids() {
+  local p
+  for p in $(find "$1" -name cgroup.procs -path '*attempt-*' -exec cat {} + 2>/dev/null); do
+    [ "$(cat "/proc/$p/comm" 2>/dev/null)" = firecracker ] || continue
+    echo "$p:$(awk '/^Uid:/ {print $2}' "/proc/$p/status" 2>/dev/null)"
+  done
+}
+
 # cg_procs GLOB: processes in the attempt cgroups under the agent cgroup roots GLOB names.
 cg_procs() { cat $1/attempt-*/cgroup.procs 2>/dev/null | wc -l; }
 

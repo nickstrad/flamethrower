@@ -10,8 +10,11 @@
 // special file (or breaks a tar limit) it commits a record with the invalid flag and no
 // payload, which the host classifies as output_invalid (PLAN.md D32).
 //
-// Imports: the standard library, golang.org/x/sys and internal/guestio only (enforced by
-// agent_work/scripts/check-imports.sh).
+// `flame-init --version` prints its version, commit and protocol number (PLAN.md D38)
+// and exits; it is the one invocation that need not be PID 1.
+//
+// Imports: the standard library, golang.org/x/sys, internal/guestio and internal/version
+// only (enforced by agent_work/scripts/check-imports.sh).
 package main
 
 import (
@@ -27,6 +30,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/nickstrad/flamethrower/internal/guestio"
+	"github.com/nickstrad/flamethrower/internal/version"
 )
 
 const (
@@ -43,6 +47,10 @@ type jobFile struct {
 }
 
 func main() {
+	if len(os.Args) == 2 && (os.Args[1] == "--version" || os.Args[1] == "-version") {
+		fmt.Println(version.Line("flame-init"))
+		return
+	}
 	if os.Getpid() != 1 {
 		fmt.Fprintln(os.Stderr, "flame-init: must run as PID 1")
 		os.Exit(2)

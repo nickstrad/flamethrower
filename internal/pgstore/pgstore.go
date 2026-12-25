@@ -28,7 +28,7 @@ import (
 var migrations embed.FS
 
 // SchemaVersion is the newest migration this binary knows.
-const SchemaVersion = 1
+const SchemaVersion = 3 // 00002 is chunk n5-control's (drain_requested); 00003 agent_version (D38)
 
 // Config configures the pool.
 type Config struct {
@@ -226,7 +226,7 @@ func attemptRow(a db.Attempt) control.AttemptRow {
 
 func nodeRow(n db.Node) control.NodeRow {
 	r := control.NodeRow{
-		NodeID: mustNode(n.NodeID), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities, FCVersion: n.FcVersion,
+		NodeID: mustNode(n.NodeID), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities, FCVersion: n.FcVersion, AgentVersion: n.AgentVersion,
 		Capacity: control.Capacity{VCPUs: int(n.CapVcpus), MemMiB: int(n.CapMemMib), DiskMiB: int(n.CapDiskMib)},
 		State:    control.NodeState(n.State), LastSeq: n.LastSeq, LastHeartbeatAt: n.LastHeartbeatAt.Time,
 		DrainDeadline: tsp(n.DrainDeadline), RegisteredAt: n.RegisteredAt.Time,

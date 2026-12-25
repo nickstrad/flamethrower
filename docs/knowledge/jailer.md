@@ -8,12 +8,36 @@ contract suites for both launchers, `TestJailedVMMConfinedAndDiesWithLauncher`,
 scripts/demo-s1.sh` → `VERDICT: PASS`; `bin/flame preflight --no-services --jailed` →
 `VERDICT: PASS`.
 
-**Opt-in.** `firecracker.Config.Jail{Binary, UID, GID}`; `Binary == ""` is off (the
-default). Exposed as `--jailer PATH` / `FLAME_JAILER` and `--jail-uid` / `--jail-gid`
-(`FLAME_JAIL_UID` / `FLAME_JAIL_GID`, 0 = 64000) on `flame run-local` and `flame-agent`, and
+**On by default for the agent (D36, chunk n2-code, 2026-12-25).**
+`firecracker.Config.Jail{Binary, UID, GID}`; `Binary == ""` is off. `flame-agent` sets it
+unless told `--jailer=off` (`FLAME_JAILER=off`): by default to the `jailer` beside its
+`--firecracker` binary, or to `--jailer PATH` / `FLAME_JAILER`. With the jailer on the
+agent refuses to start (exit 1, the error naming the fix and `--jailer=off`) when it is not
+root, the jailer is missing or not an executable file, or the jailer's SHA-256 is not
+`--jailer-sha256` / `FLAME_JAILER_SHA256` (default: `JAILER_BIN_SHA256_X86_64` from
+`images/pins.env`, embedded in the binary by package `images`). `--allow-no-vm` runs no
+VMM and checks no jailer. `--jail-uid` / `--jail-gid` (`FLAME_JAIL_UID` / `FLAME_JAIL_GID`,
+0 = 64000) are unchanged. `flame run-local` keeps the jailer opt-in (`--jailer PATH`), and
 `flame preflight --jailed` (default on when `FLAME_JAILER` is set) adds the four
-qualification rows for the SDK launcher under the jailer. Both launchers (SDK, config-file)
-support it and pass the runner contract with it.
+qualification rows for the SDK launcher under the jailer. Both launchers (SDK,
+config-file) support it and pass the runner contract with it. Every test, demo and
+script that runs an agent unjailed says `--jailer=off` (internal/clustertest's left-down
+and startup tests, `DEMO_JAILER=` in demo-s8); every demo agent runs jailed.
+
+**The blob cache is linkable (D36).** A jailed agent calls
+`BlobCache.ShareWithGroup(jail gid)`: every cache entry, present and fetched later, is
+mode 0440, owner the agent (root), group the jail gid; the mode is set before an entry
+gets its name. The cache directory and the state directory stay 0700, so no other host
+user can reach an entry by path, and a jailed VMM reaches only the two links in its own
+chroot (inputs are packed into the input drive, never linked). An agent started without
+the jailer makes every entry 0600 in its own group again. The runner links a kernel or
+rootfs when the jail ids can read it by the file's own bits (owner, else group, else
+other: `readableBy` in `jail_linux.go`) and it is on the same filesystem; otherwise it
+still copies. Measured (`TestJailStagingLinksCacheEntries`, 40 MiB kernel + 64 MiB rootfs,
+vm-1, 2026-12-25): a private 0600 entry is copied, 104.0 MiB written in about 150 ms; a
+shared 0440 entry is linked, 0 bytes written in about 3 ms. Through real agents
+(`agent_work/scripts/jail-stage-measure.sh`), see the chunk's work log for the bytes the
+agent wrote per jailed attempt before and after.
 
 What a caller may rely on when the jailer is on:
 
@@ -51,8 +75,9 @@ What a caller may rely on when the jailer is on:
   host-wide slot lock; the watchdog holds it instead, so the slot is held exactly as long
   as the attempt cgroup has a live process.
 
-Not covered: a jailed agent under the systemd unit in `deploy/systemd/` (the unit sets no
-device or capability restrictions today, but it has not been run with the jailer), and
-the cost on the agent path: blob-cache files are mode 0600, so a
-jailed agent copies the kernel and rootfs (~110 MB for the x86_64 image) into every
-chroot.
+Not covered: the user systemd unit of D39 (chunk n2-install); a jailer other than the
+pinned v1.19.0 release (`FLAME_JAILER_SHA256` admits one; nothing tests it). Covered since
+chunk n2-code: the shipped system unit `deploy/systemd/flame-agent.service` runs a jailed
+agent (demo-s5 installs it with only its host paths changed and checks the VMM runs as uid
+64000 under the unit's cgroup; the unit needs no device or capability changes for it), and
+a jailed attempt no longer copies the kernel and rootfs.

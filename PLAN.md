@@ -297,7 +297,11 @@ object store, so it lives in Postgres.
 **Calls.**
 
 - **Register** `(node_id, session_id, name, arch, capacity, capabilities, firecracker
-  version, join token, supersedes?)`. Idempotent: repeating it for the node's current
+  version, agent version, protocol, join token, supersedes?)`. A protocol number other
+  than `flamed`'s own is refused `409 protocol_mismatch`, not retryable, and changes
+  nothing; an agent that sends no protocol (built before D38) speaks protocol 1. The agent
+  version is recorded on the node row, and `flamed` logs a warning when it differs from its
+  own (D38). Idempotent: repeating it for the node's current
   session returns the same answer. For a node with a *different* live session it is
   refused (`409 node_busy`) unless `supersedes` names that live session's ID; a
   `supersedes` that names no live session is ignored when the node has none, and refused
@@ -419,7 +423,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
-| `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
+| `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. Another protocol number → `409` `protocol_mismatch`, not retryable; the agent exits 3 and is not restarted (D38). |
 | `POST /v1/sessions/{session_id}/heartbeats` | `seq` not above the last accepted → no change. |
 | `PUT /v1/sessions/{session_id}/claims/{claim_id}` | Same `claim_id` → same grants. |
 | `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only: a create-if-absent PUT per name, each with a signed `HEAD` of the same key (`head`) for the check that follows a 412 (section 2.3, D32); repeatable. |
@@ -479,7 +483,7 @@ Only `flamed` talks to Postgres. It is not reachable from nodes.
 | Table | What it is for | If lost |
 |---|---|---|
 | `meta` | The epoch ID of this database. | A new epoch begins. |
-| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`. | Nodes register again. |
+| `nodes`, `sessions` | Membership: node ID, name, arch, capabilities, capacity, the agent version of its latest Register (D38), state (`ACTIVE`/`DRAINING`/`LOST`/`LEFT`), current session, last accepted `seq`, `last_heartbeat_at`. | Nodes register again. |
 | `jobs` | The queue and index: state, request hash, effective archs, resources, charged and dispatched counts, limits, `accepted_at`, the stored `decision`, winning attempt. A cache of `spec.json` and `result.json` plus the live state between them. | Rebuilt from the bucket. |
 | `attempts` | One row per grant: attempt ID, job, ordinal, node, session, `claim_id`, state, reservation, `lease_expires_at`, `deadline_at`, `stop_requested`, whether the command started, exit code, reason. The lease lives here. | Forgotten. Their jobs rerun in the new epoch. |
 | `job_events` | Append-only record of every transition (who, when, from, to, why). Feeds `flame job history`, harness timelines and test oracles. Bounded retention: the reaper deletes a job's events 7 days after it is terminal (`FLAME_EVENTS_RETENTION`) and keeps only the first and last 200 of any job, in bounded batches. | Lost; it is a debugging aid. |
@@ -500,14 +504,17 @@ live attempts, rows of attempts that did not win, charged and dispatched counts,
    SHA-256 on download. Fetches of one digest are coalesced. A fetch reserves its size in
    the cache before it starts; entries are pinned while any attempt is staging or running
    on them and are never evicted while pinned; the cap is never exceeded, and a fetch that
-   cannot reserve waits inside the stage budget.
+   cannot reserve waits inside the stage budget. With the jailer on (the default, D36) a
+   cache entry is mode 0440 to the jail's group, never writable, in a 0700 directory, so a
+   jailed attempt hard-links the kernel and rootfs into its chroot instead of copying them.
 3. **Stage.** A per-attempt directory holds the **input drive**, the **output drive** (a
    sparse file of `output_mib` + one block), the console log spool and the launcher's
    files (a config file for the config-file launcher; an API socket only if the SDK
    launcher is the one in use). The agent claims nothing while free disk under its state
    directory is below a reserve (default 2 GiB) plus the full, non-sparse size of every
    staged drive and log cap.
-4. **Boot.** Firecracker starts inside the attempt's cgroup with the kernel, the rootfs
+4. **Boot.** Firecracker starts inside the attempt's cgroup, under the jailer unless the
+   agent was told `--jailer=off` (D36), with the kernel, the rootfs
    attached **read-only** and shared by every VM using that image, the two drives,
    `vcpus`, `mem_mib`, and `init=/sbin/flame-init`. No network device is configured, and
    the runner contract suite asserts the guest sees none.
@@ -574,9 +581,11 @@ How the agent classifies an attempt, in this order of precedence:
 | 7 | Valid record, exit code ≠ 0 | `FAILED` `exit_nonzero`; the output is still uploaded |
 | 8 | Valid record, exit code 0 | `SUCCEEDED` |
 
-**The jailer** (chroot, dropped privileges, seccomp) arrives in slice 8. Until then
-Firecracker runs as a child of the agent, in its own cgroup, and the cluster runs only
-Nick's own work.
+**The jailer** (chroot, dropped privileges, seccomp) arrived in slice 8 and is on by
+default since D36: `flame-agent` runs every VMM under the jailer beside its Firecracker
+binary unless told `--jailer=off`, and refuses to start when the jailer is on and cannot be
+used (not root, binary missing, digest not the pin). Tests and demos that run unjailed say
+so. What a jailed VMM gets: `docs/knowledge/jailer.md`.
 
 ### 4.2 Networking assumptions (all of them)
 
@@ -592,7 +601,8 @@ Nick's own work.
 5. Guests have no network. Data goes in and out on block devices; logs go out on the
    console.
 6. No TLS inside the tailnet in v1 (WireGuard already encrypts it). Agents present a shared
-   join token; the CLI presents an API token. The tailnet provides reachability, not
+   join token; the CLI presents an API token. `flamed serve` refuses to start without both,
+   and the agent without its join token, unless `--dev-no-auth` (D37). The tailnet provides reachability, not
    authority: authority over bucket keys comes from the signed URLs (section 3.1).
 
 ## 5. Libraries
@@ -646,7 +656,10 @@ every file's digest. That install comes from a lab-tools branch. Fable's review
 its README has factual errors. Neither finding touches what Flamethrower uses, which
 is the two release binaries, taken from a tarball checked against the published SHA-256 and
 checked again by digest at every preflight. So the install stays in use as it is and slice 0
-does not install its own copy.
+does not install its own copy. `flame-agent` carries `images/pins.env` in its binary and,
+with the jailer on (D36), refuses a jailer whose SHA-256 is not `JAILER_BIN_SHA256_X86_64`
+unless told another digest (`--jailer-sha256`). Every binary reports its version, commit
+and protocol number with `--version` (D38).
 
 Two launchers behind one `vmm.Runner` interface are qualified in slice 0, **on the job
 path, not on a hello boot**: read-only rootfs, two extra drives, console capture, kill on

@@ -483,7 +483,8 @@ func (s *Server) register(ctx context.Context, r *http.Request) (any, error) {
 		return nil, err
 	}
 	in := control.RegisterInput{NodeID: nid, SessionID: sid, Name: req.Name, Arch: req.Arch,
-		Capabilities: req.Capabilities, FCVersion: req.FCVersion, Capacity: control.Capacity(req.Capacity)}
+		Capabilities: req.Capabilities, FCVersion: req.FCVersion, Capacity: control.Capacity(req.Capacity),
+		AgentVersion: req.AgentVersion, Protocol: req.Protocol}
 	if req.Supersedes != "" {
 		sup, err := domain.ParseSessionID(req.Supersedes)
 		if err != nil {

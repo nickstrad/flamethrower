@@ -99,6 +99,15 @@ func age(ms int64) string {
 	return (time.Duration(ms) * time.Millisecond).Round(time.Second).String()
 }
 
+// agentVersion is a node's agent version for a table: "-" for an agent from before D38
+// (it reports none), control characters removed (the agent chose the string).
+func agentVersion(v string) string {
+	if v == "" {
+		return "-"
+	}
+	return clean(v)
+}
+
 // renderTop writes one frame of `flame top`.
 func renderTop(w io.Writer, st httpapi.StatusResponse) error {
 	fmt.Fprintf(w, "flame top  %s   queue depth %d   queue age %s   running %d\n",
@@ -108,11 +117,11 @@ func renderTop(w io.Writer, st httpapi.StatusResponse) error {
 		st.ReaperTicks, st.ReaperErrors)
 
 	tw := tabwriter.NewWriter(w, 2, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "NAME\tARCH\tSTATE\tSESSION\tCAPACITY\tUSED\tLAST BEAT")
+	fmt.Fprintln(tw, "NAME\tARCH\tVERSION\tSTATE\tSESSION\tCAPACITY\tUSED\tLAST BEAT")
 	names := map[string]string{}
 	for _, n := range st.Nodes {
 		names[n.NodeID] = n.Name
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s ago\n", clean(n.Name), n.Arch, n.State, short(n.SessionID),
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s ago\n", clean(n.Name), n.Arch, agentVersion(n.AgentVersion), n.State, short(n.SessionID),
 			capText(n.Capacity), capText(n.Used), age(n.BeatAgeMS))
 	}
 	if len(st.Nodes) == 0 {

@@ -24,6 +24,10 @@ type Config struct {
 	Arch         string
 	Capabilities []string
 	FCVersion    string
+	// AgentVersion and Protocol are sent with Register (PLAN.md D38): flamed records the
+	// version on the node row and refuses another protocol number.
+	AgentVersion string
+	Protocol     int
 	Capacity     Capacity
 	CacheBytes   int64
 	// DiskReserve is the free disk under StateDir the agent always leaves (PLAN.md section
@@ -60,6 +64,11 @@ var ErrSuperseded = errors.New("superseded: another agent took over this node")
 // ErrNodeBusy is returned when the node has another live session and this agent cannot
 // supersede it.
 var ErrNodeBusy = errors.New("node busy: another live session holds this node ID")
+
+// ErrProtocolMismatch is returned by Run when flamed refuses this agent's protocol number
+// (409 protocol_mismatch, PLAN.md D38). It is not retried: the agent exits 3 with the
+// message, which names both numbers.
+var ErrProtocolMismatch = errors.New("protocol mismatch")
 
 // ErrCgroupInUse is returned by LockCgroupRoot when another agent on this host holds the
 // cgroup root (the agent exits 3: restarting would only fight it).
@@ -240,13 +249,14 @@ func (n *Node) register(ctx context.Context, candidates []domain.SessionID) erro
 	var err error
 	for _, sup := range supers {
 		req := RegisterReq{NodeID: n.nodeID, SessionID: sid, Name: n.cfg.Name, Arch: n.cfg.Arch,
-			Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: sup}
+			Capabilities: n.cfg.Capabilities, FCVersion: n.cfg.FCVersion, Capacity: n.cfg.Capacity, Supersedes: sup,
+			AgentVersion: n.cfg.AgentVersion, Protocol: n.cfg.Protocol}
 		for try := 0; ; try++ {
 			cctx, cancel := context.WithTimeout(ctx, n.cfg.CallTimeout)
 			resp, err = n.cp.Register(cctx, req)
 			cancel()
 			var fe *FencedError
-			if err == nil || errors.As(err, &fe) || ctx.Err() != nil {
+			if err == nil || errors.As(err, &fe) || errors.Is(err, ErrProtocolMismatch) || ctx.Err() != nil {
 				break
 			}
 			n.log.Warn("register failed; retrying", "err", err)
@@ -262,6 +272,9 @@ func (n *Node) register(ctx context.Context, candidates []domain.SessionID) erro
 	var fe *FencedError
 	if errors.As(err, &fe) && fe.Reason == FenceNodeBusy {
 		return ErrNodeBusy
+	}
+	if errors.Is(err, ErrProtocolMismatch) {
+		return fmt.Errorf("%w; this agent speaks protocol %d (agent version %q): upgrade the older side", err, max(n.cfg.Protocol, 1), n.cfg.AgentVersion)
 	}
 	if err != nil {
 		return err

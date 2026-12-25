@@ -148,6 +148,7 @@ type NodeDTO struct {
 	Arch            string      `json:"arch"`
 	Capabilities    []string    `json:"capabilities"`
 	FCVersion       string      `json:"fc_version"`
+	AgentVersion    string      `json:"agent_version"`
 	Capacity        CapacityDTO `json:"capacity"`
 	State           string      `json:"state"`
 	SessionID       string      `json:"session_id,omitempty"`
@@ -206,6 +207,10 @@ type RegisterRequest struct {
 	FCVersion    string      `json:"fc_version"`
 	Capacity     CapacityDTO `json:"capacity"`
 	Supersedes   string      `json:"supersedes,omitempty"`
+	// AgentVersion and Protocol (PLAN.md D38). An agent from before D38 sends neither:
+	// its protocol is 1 and its version is recorded as "".
+	AgentVersion string `json:"agent_version,omitempty"`
+	Protocol     int    `json:"protocol,omitempty"`
 }
 
 // RegisterResponse is the reply.

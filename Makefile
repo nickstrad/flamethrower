@@ -10,7 +10,15 @@ INT_ENV := FLAME_TEST_PG_URL='postgres://flame:flame-dev@127.0.0.1:$(FLAME_PG_PO
   FLAME_TEST_S3_ENDPOINT=http://127.0.0.1:$(FLAME_S3_PORT) FLAME_TEST_S3_ACCESS_KEY=flamed \
   FLAME_TEST_S3_SECRET_KEY=flamed-dev-secret FLAME_TEST_S3_BUCKET=flamethrower-test
 
-LDFLAGS := -s -w
+# Versions (PLAN.md D38): `git describe` and the commit, stamped with -X. Outside a git
+# tree (or where git cannot read it) they are empty and internal/version falls back to
+# "devel"/"unknown". -buildvcs=false: the stamp comes from here, and Go's own VCS query
+# fails in some linked worktrees (agent_work/pain-points/2026-12-23-go-vcs-stamp-fails-in-scratch-worktree.md).
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null)
+COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null)
+VERSION_PKG := github.com/nickstrad/flamethrower/internal/version
+LDFLAGS := -s -w -X $(VERSION_PKG).version=$(VERSION) -X $(VERSION_PKG).commit=$(COMMIT)
+GOBUILD := CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
@@ -20,14 +28,14 @@ all: build
 
 build:
 	@mkdir -p $(BIN)
-	CGO_ENABLED=0 $(GO) build -trimpath -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
+	$(GOBUILD) -ldflags '$(LDFLAGS)' -o $(BIN)/ ./cmd/...
 
 # One static linux/amd64 artifact per command (slice 0): flame-linux-amd64, …
 # The platform is x86_64 only (PLAN.md D26).
 cross:
 	@mkdir -p dist
 	for c in $(CMDS); do \
-	  CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $(GO) build -trimpath -ldflags '$(LDFLAGS)' \
+	  GOOS=linux GOARCH=amd64 $(GOBUILD) -ldflags '$(LDFLAGS)' \
 	    -o dist/$$c-linux-amd64 ./cmd/$$c || exit 1; \
 	done
 

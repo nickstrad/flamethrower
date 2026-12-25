@@ -124,6 +124,9 @@ func (s *Store) register(ctx context.Context, req control.RegisterReq, now time.
 			if err := q.InsertSession(ctx, db.InsertSessionParams{SessionID: sid, NodeID: nid, StartedAt: ts(now), RegisterHash: req.Hash}); err != nil {
 				return err
 			}
+			if err := q.SetNodeAgentVersion(ctx, db.SetNodeAgentVersionParams{NodeID: nid, AgentVersion: req.AgentVersion}); err != nil {
+				return err
+			}
 			n, err = q.GetNode(ctx, nid)
 			node = nodeRow(n)
 			return err
@@ -167,6 +170,9 @@ func (s *Store) register(ctx context.Context, req control.RegisterReq, now time.
 			CapVcpus: int32(req.Capacity.VCPUs), CapMemMib: int32(req.Capacity.MemMiB), CapDiskMib: int32(req.Capacity.DiskMiB),
 			SessionID: &sid, LastHeartbeatAt: ts(now),
 		}); err != nil {
+			return err
+		}
+		if err := q.SetNodeAgentVersion(ctx, db.SetNodeAgentVersionParams{NodeID: nid, AgentVersion: req.AgentVersion}); err != nil {
 			return err
 		}
 		n, err = q.GetNode(ctx, nid)

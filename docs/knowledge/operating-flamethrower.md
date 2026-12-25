@@ -5,16 +5,39 @@ Verified 2026-12-23 on vm-1 by the slice harnesses `scripts/demo-s2.sh` … `dem
 the repair round the same day). This is the contract a caller may rely on; the
 design is PLAN.md.
 
+## Versions (D38, chunk n2-code, 2026-12-25)
+Every binary answers `--version` with one line, `<cmd> <version> (commit <commit>,
+protocol <n>)`: `flame`, `flamed`, `flame-agent`, and `flame-init` (which need not be PID 1
+for it). `make build` and `make cross` stamp `git describe --tags --always --dirty` and
+the full commit with `-ldflags -X` (`internal/version`); a build without the stamp prints
+`devel` and the commit Go recorded, or `unknown` with none (a tree without git). The
+protocol number is 1 (PLAN.md D38). Register carries `agent_version` and `protocol`;
+`flamed` refuses another protocol number with `409` `conflict`/`protocol_mismatch`,
+`retryable: false`, a message naming both numbers, and nothing recorded. An agent that
+sends neither field (built before D38) is protocol 1 and its version is recorded as `""`
+(`-` in tables). `flamed` logs `agent version differs from flamed's` (warn) for every
+Register whose version is not its own, old agents included. The version is on the node row
+(`nodes.agent_version`, migration 00003), in `GET /v1/nodes` and the node rows of
+`GET /v1/status` (`agent_version`), and in the `VERSION` column of `flame node ls` and
+`flame top`. Upgrade `flamed` before its agents: a `flamed` from before D38 decodes
+Register strictly and answers a new agent's two extra fields with `400` `validation`,
+which the agent retries.
+
 ## flamed
-`flamed migrate | serve | rebuild | gc [--delete] [--wait D]`. Configuration is the
-environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`internal/secret`).
+`flamed migrate | serve | rebuild | gc [--delete] [--wait D]`, `flamed --version`.
+Configuration is the environment; secrets may come from `NAME_FILE` pointing at a 0600
+file (`internal/secret`).
+`serve` refuses to start, before it opens anything, while `FLAME_JOIN_TOKEN` or
+`FLAME_API_TOKEN` is empty (D37); the error names each empty one. `--dev-no-auth` serves
+anyway, leaving that surface unauthenticated, and logs a warning saying so: for
+development only. `migrate`, `rebuild` and `gc` need no tokens.
 
 | Variable | Meaning |
 |---|---|
 | `FLAME_PG_URL` (secret), `FLAME_PG_SCHEMA` | Postgres; a schema per deployment/test run |
 | `FLAME_S3_ENDPOINT`, `FLAME_S3_ADVERTISED_ENDPOINT`, `FLAME_S3_BUCKET`, `FLAME_S3_PREFIX`, `FLAME_S3_REGION` | object store; signed URLs carry the advertised endpoint |
 | `FLAME_S3_ACCESS_KEY`, `FLAME_S3_SECRET_KEY` (secrets) | object store credentials |
-| `FLAME_JOIN_TOKEN`, `FLAME_API_TOKEN` (secrets) | agents' and CLI's bearer tokens; empty = unauthenticated (dev only, logged) |
+| `FLAME_JOIN_TOKEN`, `FLAME_API_TOKEN` (secrets) | agents' and CLI's bearer tokens; both required by `serve` unless `--dev-no-auth` (D37) |
 | `FLAME_LISTEN` (127.0.0.1:7700), `FLAME_METRICS_LISTEN` (127.0.0.1:27790; empty disables) | API and `/metrics` |
 | `FLAME_LEASE`, `FLAME_SESSION_TTL`, `FLAME_HEARTBEAT`, `FLAME_ADMIT_TIMEOUT`, `FLAME_SIGNED_TTL`, `FLAME_EVENTS_RETENTION` | timing (harnesses shorten admit and signed-URL lifetimes) |
 | `FLAME_MAX_SUBMITS` (16), `FLAME_SUBMIT_RATE` (50/s), `FLAME_SUBMIT_BURST` (100), `FLAME_MAX_CLIENT` (64) | admission (slice 8): concurrent submits, submit token bucket, concurrent client requests of any kind; 0 disables a bound. Over a bound: immediate 429 `overload`/`overloaded`, `retryable: true`, `Retry-After`, before the handler runs (no row, no spec). Agent routes are never limited |
@@ -60,16 +83,29 @@ environment; secrets may come from `NAME_FILE` pointing at a 0600 file (`interna
 Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_STATE_DIR`,
 `FLAME_NODE_NAME`, `FLAME_VCPUS`, `FLAME_MEM_MIB`, `FLAME_DISK_MIB`, `FLAME_CACHE_MIB`,
 `FLAME_DISK_RESERVE_MIB`, `FLAME_FIRECRACKER`, `FLAME_LAUNCHER` (sdk|config-file),
-`FLAME_JAILER` (jailer path; empty = off), `FLAME_JAIL_UID`, `FLAME_JAIL_GID` (0 = 64000;
+`FLAME_JAILER` (jailer path; unset = the `jailer` beside `FLAME_FIRECRACKER`; `off` = run
+VMMs unjailed), `FLAME_JAILER_SHA256` (the digest the jailer must have; default the pin in
+`images/pins.env`, carried in the binary), `FLAME_JAIL_UID`, `FLAME_JAIL_GID` (0 = 64000;
 [jailer.md](jailer.md)),
 `FLAME_CGROUP_ROOT` (`self` under systemd `Delegate=yes`), `FLAME_ALLOW_NO_VM=1`,
-`FLAME_JOIN_TOKEN` (secret).
+`FLAME_JOIN_TOKEN` (secret). Flags only: `--dev-no-auth`, `--version`.
 - Refuses to start without usable KVM and Firecracker unless `--allow-no-vm` (then it has
   no `firecracker` capability and is granted nothing).
+- Jails every VMM by default (D36). With the jailer on, refuses to start when it is not
+  root, the jailer is missing or not executable, or the jailer's SHA-256 is not the
+  expected digest; each error names the fix, `--jailer=off` among them. `--allow-no-vm`
+  starts no VMM, so it checks no jailer. With the jailer on, the blob cache's entries are
+  mode 0440, owner root, group the jail gid (the cache directory stays 0700), so a jailed
+  attempt hard-links its kernel and rootfs into the chroot instead of copying ~110 MB; with
+  it off, entries are 0600 again at the next start.
+- Refuses to start with an empty `FLAME_JOIN_TOKEN` unless `--dev-no-auth` (D37), for a
+  `flamed` that also runs `--dev-no-auth`.
 - `FLAME_DISK_RESERVE_MIB` defaults to 2048 (PLAN.md section 4, step 3).
 - Exit status 3: superseded by another process on its identity, the identity is busy
-  (a stale copy of the state directory), or another agent on this host already uses the
-  cgroup root of this node name (locked under `/run/lock/flamethrower-agent-cgroups/`).
+  (a stale copy of the state directory), another agent on this host already uses the
+  cgroup root of this node name (locked under `/run/lock/flamethrower-agent-cgroups/`), or
+  `flamed` refused its protocol number (`protocol_mismatch`, D38: Register is sent once,
+  not retried, and the message names both numbers).
   systemd must not restart it (`RestartPreventExitStatus=3`).
 - SIGTERM drains: no new grants, running attempts finish (60 s), the rest are released
   (ABANDONED, not charged), then it deregisters (node `LEFT`) and exits 0.

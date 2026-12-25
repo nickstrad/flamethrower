@@ -186,6 +186,9 @@ UPDATE nodes SET name = $2, arch = $3, capabilities = $4, fc_version = $5, cap_v
                  drain_deadline = NULL
 WHERE node_id = $1;
 
+-- name: SetNodeAgentVersion :exec
+UPDATE nodes SET agent_version = $2 WHERE node_id = $1;
+
 -- name: SetNodeState :exec
 UPDATE nodes SET state = $2, session_id = sqlc.narg(session_id), drain_deadline = sqlc.narg(drain_deadline) WHERE node_id = $1;
 

@@ -21,7 +21,7 @@ flowchart TB
     cache["<b>Blob cache</b><br/>[agent: BlobCache]<br/>verified by digest, pinned while in use"]
     worker["<b>Attempt worker</b><br/>[agent: runGrant, RunAttempt]<br/>one goroutine per attempt: stage, run,<br/>collect, upload, live logs, Complete"]
     cg["<b>cgroups</b><br/>[vmm/cgroup]<br/>attempt cgroups, sweep, attempt guards"]
-    runner["<b>Runner</b><br/>[vmm/firecracker]<br/>boots one VM, takes a slot; jailer optional"]
+    runner["<b>Runner</b><br/>[vmm/firecracker]<br/>boots one VM, takes a slot; jailed by default"]
   end
   guard["<b>attempt guard</b><br/>[Container: /bin/sh]"]
   vm["<b>microVM</b><br/>[Container]"]
@@ -93,7 +93,7 @@ flowchart TB
 ║ │ cgroups                │ (15) │ Runner                     │                                   ║
 ║ │ [vmm/cgroup]           │◀─────┤ [vmm/firecracker]          │                                   ║
 ║ │ attempt cgroups,       │      │ boots one VM, takes a      │                                   ║
-║ │ sweep, attempt guards  │      │ slot; jailer optional      │                                   ║
+║ │ sweep, attempt guards  │      │ slot; jailed by default    │                                   ║
 ║ └───────────┬────────────┘      └─────────────┬──────────────┘                                   ║
 ╚═════════════╪═════════════════════════════════╪══════════════════════════════════════════════════╝
               │(17) start                       │(16) exec, console
@@ -120,10 +120,10 @@ flowchart TB
 | **Transfer** | Bytes through signed URLs; never sees a credential | `internal/agent/ports.go:Transfer`, `internal/httpapi/transfer.go:Transfer` |
 | **Session** | The agent's life: identity, leftover sweep, register, the heartbeat loop and self-fence watch, drain on SIGTERM or on `flamed`'s request, deregister | `internal/agent/node.go:Node.Run`, `internal/agent/node.go:Node.register`, `internal/agent/node.go:Node.heartbeatLoop`, `internal/agent/node.go:Node.beat`, `internal/agent/node.go:Node.selfFenceWatch`, `internal/agent/node.go:Node.drain` |
 | **Claim loop** | Asks for work while there is free capacity and no drain; repeats one `claim_id` until it is answered | `internal/agent/node.go:Node.claimLoop`, `internal/agent/node.go:Node.start` |
-| **Blob cache** | Content-addressed cache: coalesced fetches, size reserved before fetching, SHA-256 verified, pinned while in use, capped | `internal/agent/cache.go:BlobCache`, `internal/agent/cache.go:BlobCache.Acquire`, `internal/agent/cache.go:BlobCache.Release` |
+| **Blob cache** | Content-addressed cache: coalesced fetches, size reserved before fetching, SHA-256 verified, pinned while in use, capped; with the jailer on, every entry is mode 0440 to the jail's group (`ShareWithGroup`), so the runner hard-links the kernel and rootfs into the chroot instead of copying them (PLAN.md D36) | `internal/agent/cache.go:BlobCache`, `internal/agent/cache.go:BlobCache.Acquire`, `internal/agent/cache.go:BlobCache.Release`, `internal/agent/cache.go:BlobCache.ShareWithGroup` |
 | **Attempt worker** | One goroutine per grant: stage (blobs, drives), run, collect and classify, upload, `Complete`; live log segments uploaded while the VM runs | `internal/agent/node.go:Node.runGrant`, `internal/agent/attempt.go:RunAttempt`, `internal/agent/node.go:Node.upload`, `internal/agent/node.go:Node.startLiveLogs`, `internal/agent/logcap.go` |
 | **cgroups** | The agent's cgroup root, one child per attempt, the startup sweep, and the guard per attempt | `internal/vmm/cgroup/cgroup_linux.go:Root`, `internal/vmm/cgroup/cgroup_linux.go:Root.Sweep`, `internal/vmm/cgroup/guard_linux.go:Root.StartGuard` |
-| **Runner** | `vmm.Runner` for Firecracker: the SDK launcher (default) or the config-file launcher, each taking a VM slot, optionally under the jailer | `internal/vmm/vmm.go:Runner`, `internal/vmm/firecracker/sdk_linux.go:SDKRunner.Run`, `internal/vmm/firecracker/config_linux.go:Runner.Run`, `internal/vmm/slots/slots_linux.go:Acquire` |
+| **Runner** | `vmm.Runner` for Firecracker: the SDK launcher (default) or the config-file launcher, each taking a VM slot, under the jailer unless `flame-agent` was told `--jailer=off` (PLAN.md D36; the agent checks the jailer at start: root, present, pinned digest) | `internal/vmm/vmm.go:Runner`, `internal/vmm/firecracker/sdk_linux.go:SDKRunner.Run`, `internal/vmm/firecracker/config_linux.go:Runner.Run`, `internal/vmm/slots/slots_linux.go:Acquire`, `internal/vmm/firecracker/jail_linux.go:Jail`, `cmd/flame-agent/startup_linux.go:resolveJailer` |
 | **attempt guard** | As in [containers.md](containers.md) | `internal/vmm/cgroup/guard_linux.go:guardScript` |
 | **microVM** | As in [containers.md](containers.md) | `cmd/flame-init/main.go` |
 

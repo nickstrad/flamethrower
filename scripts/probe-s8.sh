@@ -26,7 +26,7 @@
 # Negative legs: an admitted ID added to the refused list is found by the row and spec
 # queries; the claims counter sees claims in the second window (so the first window's
 # zero is the gate, not a blind counter).
-# Unjailed (demo-s8 covers the jailer). Prints VERDICT: PASS / FAIL.
+# Unjailed on purpose (--jailer=off; demo-s8 covers the jailer). Prints VERDICT: PASS / FAIL.
 set -u
 # The whole body is one { ... } group, so bash parses it all before running any of it
 # and an edit to this file during a run cannot shift what the run executes
@@ -66,7 +66,7 @@ bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 $FLAME image push probe:v1 images/out/x86_64 >/dev/null || { no "image push"; verdict 1; exit 1; }
 
 echo "-- 1. admission: burst 2, one token every 2 s"
-start_agent a --vcpus 1 --mem-mib 512
+start_agent a --jailer=off --vcpus 1 --mem-mib 512
 E=$(sub --image probe:v1 -- sh -c 'sleep 15; echo established > out/e')
 TE=$(now)
 [ -n "$E" ] || { no "the long job was not admitted"; verdict 1; exit 1; }
@@ -157,7 +157,7 @@ stop_proc a
 echo "-- 2. disk reserve to the 4 KiB block"
 RES=128
 mkdir -p "$MNT" && mount -t tmpfs -o size=640m flame-probe-s8 "$MNT" || { no "mount tmpfs"; verdict 1; exit 1; }
-start_agent r --vcpus 1 --mem-mib 512 --disk-reserve-mib $RES --cache-mib 192
+start_agent r --jailer=off --vcpus 1 --mem-mib 512 --disk-reserve-mib $RES --cache-mib 192
 for _ in $(seq 1 100); do grep -q '"registered"' "$W/logs/r.log" && break; sleep 0.1; done
 NODE=$(cat "$MNT/node_id" 2>/dev/null)
 SID=$(sql "select session_id from nodes where node_id='$NODE'")

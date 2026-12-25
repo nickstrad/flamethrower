@@ -1,8 +1,9 @@
 // Command flamed is the control plane (PLAN.md section 2): the HTTP API, the reaper and
 // the epoch, over Postgres (live and cached data) and the object store (the durable record).
 //
-//	flamed serve    [--listen ADDR] [--metrics-listen ADDR] [--reaper-every D]   (default subcommand)
+//	flamed serve    [--listen ADDR] [--metrics-listen ADDR] [--reaper-every D] [--dev-no-auth]   (default subcommand)
 //	flamed migrate
+//	flamed --version               version, commit and agent protocol number (PLAN.md D38)
 //	flamed rebuild                 recreate the job rows from the bucket (new epoch on an empty database)
 //	flamed gc [--delete] [--wait D]   report, or (offline, under the maintenance lock) delete, garbage
 //
@@ -14,8 +15,8 @@
 //	FLAME_S3_ADVERTISED_ENDPOINT  URL signed URLs carry (what nodes reach); default ENDPOINT
 //	FLAME_S3_BUCKET, FLAME_S3_PREFIX, FLAME_S3_REGION
 //	FLAME_S3_ACCESS_KEY, FLAME_S3_SECRET_KEY   (secrets)
-//	FLAME_JOIN_TOKEN              agents present it (secret; empty disables, dev only)
-//	FLAME_API_TOKEN               the CLI presents it (secret; empty disables, dev only)
+//	FLAME_JOIN_TOKEN              agents present it (secret; required by serve unless --dev-no-auth, D37)
+//	FLAME_API_TOKEN               the CLI presents it (secret; required by serve unless --dev-no-auth, D37)
 //	FLAME_LEASE, FLAME_SESSION_TTL, FLAME_HEARTBEAT, FLAME_ADMIT_TIMEOUT   durations (harnesses shorten them)
 //	FLAME_METRICS_LISTEN          GET /metrics address (default 127.0.0.1:27790; set empty to disable)
 //	FLAME_EVENTS_RETENTION        how long a terminal job keeps its job_events (default 168h; 0 drops the age bound)
@@ -33,6 +34,7 @@ import (
 	"os"
 	"os/signal"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -42,6 +44,7 @@ import (
 	"github.com/nickstrad/flamethrower/internal/objstore"
 	"github.com/nickstrad/flamethrower/internal/pgstore"
 	"github.com/nickstrad/flamethrower/internal/secret"
+	"github.com/nickstrad/flamethrower/internal/version"
 )
 
 type sysClock struct{}
@@ -120,6 +123,29 @@ func mustSecret(name string, required bool) (string, error) {
 	return v, nil
 }
 
+// serveTokens reads the join and API tokens for `flamed serve`. Both are required unless
+// devNoAuth (PLAN.md D37): an unauthenticated control plane is asked for, not defaulted to.
+func serveTokens(devNoAuth bool) (join, api string, err error) {
+	if join, err = mustSecret("FLAME_JOIN_TOKEN", false); err != nil {
+		return "", "", err
+	}
+	if api, err = mustSecret("FLAME_API_TOKEN", false); err != nil {
+		return "", "", err
+	}
+	var missing []string
+	if join == "" {
+		missing = append(missing, "FLAME_JOIN_TOKEN (agents present it)")
+	}
+	if api == "" {
+		missing = append(missing, "FLAME_API_TOKEN (the flame CLI presents it)")
+	}
+	if len(missing) > 0 && !devNoAuth {
+		return "", "", fmt.Errorf("refusing to serve without tokens: set %s, or the same name with _FILE pointing at a 0600 file; "+
+			"--dev-no-auth serves without them, for development only", strings.Join(missing, " and "))
+	}
+	return join, api, nil
+}
+
 func openStore(ctx context.Context) (*pgstore.Store, error) {
 	u, err := mustSecret("FLAME_PG_URL", true)
 	if err != nil {
@@ -143,8 +169,23 @@ func run(args []string) error {
 	reaperEvery := fs.Duration("reaper-every", time.Second, "reaper tick")
 	gcDelete := fs.Bool("delete", false, "gc: delete (offline only: takes the maintenance lock, then waits out the signed-URL lifetime)")
 	gcWait := fs.Duration("wait", -1, "gc --delete: how long to wait before marking (default: the signed-URL lifetime)")
+	devNoAuth := fs.Bool("dev-no-auth", false, "serve: development only; start with an empty FLAME_API_TOKEN or FLAME_JOIN_TOKEN, leaving that API surface unauthenticated (PLAN.md D37)")
+	showVersion := fs.Bool("version", false, "print the version, commit and agent protocol number, and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *showVersion {
+		fmt.Println(version.Line("flamed"))
+		return nil
+	}
+	// D37: no tokens, no service. Checked before anything is opened, so a misconfigured
+	// flamed fails at once and says what to set.
+	var join, api string
+	if sub == "serve" {
+		var err error
+		if join, api, err = serveTokens(*devNoAuth); err != nil {
+			return err
+		}
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -188,16 +229,8 @@ func run(args []string) error {
 	if err := s3.EnsureBucket(ctx); err != nil {
 		return err
 	}
-	join, err := mustSecret("FLAME_JOIN_TOKEN", false)
-	if err != nil {
-		return err
-	}
-	api, err := mustSecret("FLAME_API_TOKEN", false)
-	if err != nil {
-		return err
-	}
 	if join == "" || api == "" {
-		log.Warn("a token is empty: that API surface is unauthenticated (development only)",
+		log.Warn("--dev-no-auth: a token is empty, so that API surface is unauthenticated (development only)",
 			"join_token_set", join != "", "api_token_set", api != "")
 	}
 
@@ -247,8 +280,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	vi := version.Get()
 	log.Info("flamed serving", "listen", ln.Addr().String(), "epoch", svc.Epoch().String(), "pid", os.Getpid(),
-		"serve_lock_backend", lock.PID())
+		"serve_lock_backend", lock.PID(), "version", vi.Version, "commit", vi.Commit, "protocol", vi.Protocol)
 	defer startMetrics(*metricsListen, svc, log)()
 	// The reaper is joined before flamed returns (and before the serve lock is released):
 	// no tick runs against a closing pool.

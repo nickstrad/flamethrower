@@ -4,9 +4,12 @@
 // attempts and runs each one in a Firecracker microVM (PLAN.md sections 2.4 and 4).
 //
 //	flame-agent --url URL --state-dir DIR [--name NAME] [--vcpus N] [--mem-mib N] ...
+//	flame-agent --version
 //
-// Secrets: FLAME_JOIN_TOKEN (or FLAME_JOIN_TOKEN_FILE, mode 0600). FLAME_CRASH_AT arms
-// crash points. Killing the agent kills its VMs (parent-death signal and the cgroup), and
+// Every VMM runs under the jailer unless --jailer=off (PLAN.md D36); a jailer that cannot
+// be used (not root, binary missing, digest not the pin) stops the agent at start.
+// Secrets: FLAME_JOIN_TOKEN (or FLAME_JOIN_TOKEN_FILE, mode 0600), required unless
+// --dev-no-auth (D37). FLAME_CRASH_AT arms crash points. Killing the agent kills its VMs (parent-death signal and the cgroup), and
 // each attempt's guard then removes that attempt's directory and cgroup.
 package main
 
@@ -25,11 +28,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nickstrad/flamethrower/images"
 	"github.com/nickstrad/flamethrower/internal/agent"
 	"github.com/nickstrad/flamethrower/internal/crashpoint"
 	"github.com/nickstrad/flamethrower/internal/domain"
 	"github.com/nickstrad/flamethrower/internal/httpapi"
 	"github.com/nickstrad/flamethrower/internal/secret"
+	"github.com/nickstrad/flamethrower/internal/version"
 	"github.com/nickstrad/flamethrower/internal/vmm"
 	"github.com/nickstrad/flamethrower/internal/vmm/cgroup"
 	"github.com/nickstrad/flamethrower/internal/vmm/firecracker"
@@ -39,7 +44,9 @@ func main() {
 	err := run(os.Args[1:])
 	switch {
 	case err == nil:
-	case errors.Is(err, agent.ErrSuperseded), errors.Is(err, agent.ErrNodeBusy), errors.Is(err, agent.ErrCgroupInUse):
+	case errors.Is(err, agent.ErrSuperseded), errors.Is(err, agent.ErrNodeBusy), errors.Is(err, agent.ErrCgroupInUse),
+		errors.Is(err, agent.ErrProtocolMismatch):
+		// Exit 3: restarting would meet the same answer (the unit's RestartPreventExitStatus).
 		fmt.Fprintf(os.Stderr, "flame-agent: %v\n", err)
 		os.Exit(3)
 	default:
@@ -77,15 +84,22 @@ func run(args []string) error {
 	reserveMiB := fs.Int64("disk-reserve-mib", int64(envInt("FLAME_DISK_RESERVE_MIB", 2048)), "free disk kept back, MiB; PLAN.md section 4 step 3 (env FLAME_DISK_RESERVE_MIB)")
 	launcher := fs.String("launcher", envOr("FLAME_LAUNCHER", "sdk"), "sdk or config-file, PLAN.md 6.1 (env FLAME_LAUNCHER)")
 	fcBin := fs.String("firecracker", envOr("FLAME_FIRECRACKER", "/opt/lab-firecracker/bin/firecracker"), "firecracker binary (env FLAME_FIRECRACKER)")
-	jailer := fs.String("jailer", os.Getenv("FLAME_JAILER"), "run Firecracker under this jailer binary (chroot, dropped privileges, seccomp), e.g. /opt/lab-firecracker/bin/jailer; empty = off (env FLAME_JAILER)")
+	jailer := fs.String("jailer", os.Getenv("FLAME_JAILER"), "jailer binary every VMM runs under (chroot, dropped privileges, seccomp; PLAN.md D36); default: the jailer beside --firecracker; \"off\" runs VMMs unjailed (env FLAME_JAILER)")
+	jailerSHA := fs.String("jailer-sha256", envOr("FLAME_JAILER_SHA256", images.Pin("JAILER_BIN_SHA256_X86_64")), "digest the jailer must have; default: the pin in images/pins.env (env FLAME_JAILER_SHA256)")
 	jailUID := fs.Int("jail-uid", envInt("FLAME_JAIL_UID", 0), "uid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_UID)")
 	jailGID := fs.Int("jail-gid", envInt("FLAME_JAIL_GID", 0), "gid of a jailed VMM; 0 = 64000 (env FLAME_JAIL_GID)")
 	fcVersion := fs.String("firecracker-version", envOr("FLAME_FIRECRACKER_VERSION", "v1.19.0"), "reported Firecracker version")
 	cgRoot := fs.String("cgroup-root", envOr("FLAME_CGROUP_ROOT", cgroup.DefaultRoot),
 		"cgroup v2 directory this agent creates its children in; \"self\" = the agent's own (systemd Delegate=yes) cgroup (env FLAME_CGROUP_ROOT)")
 	allowNoVM := fs.Bool("allow-no-vm", os.Getenv("FLAME_ALLOW_NO_VM") == "1", "start without KVM/Firecracker; register with no firecracker capability, PLAN.md 6.2 (env FLAME_ALLOW_NO_VM=1)")
+	devNoAuth := fs.Bool("dev-no-auth", false, "development only: start without a join token, against a flamed started with --dev-no-auth (PLAN.md D37)")
+	showVersion := fs.Bool("version", false, "print the version, commit and protocol number, and exit")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *showVersion {
+		fmt.Println(version.Line("flame-agent"))
+		return nil
 	}
 	arch, err := hostArch()
 	if err != nil {
@@ -93,6 +107,13 @@ func run(args []string) error {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo})).With("node", *name)
 	token, err := secret.Get("FLAME_JOIN_TOKEN")
+	if err != nil {
+		return err
+	}
+	if err := joinToken(token, *devNoAuth); err != nil {
+		return err
+	}
+	jail, err := resolveJailer(*jailer, *fcBin, *jailerSHA, os.Geteuid(), *allowNoVM)
 	if err != nil {
 		return err
 	}
@@ -126,7 +147,8 @@ func run(args []string) error {
 		return err
 	}
 	defer unlockRoot()
-	fc := firecracker.Config{Binary: *fcBin, Cgroups: root, Jail: firecracker.Jail{Binary: *jailer, UID: *jailUID, GID: *jailGID}}
+	fcJail := firecracker.Jail{Binary: jail.Binary, UID: *jailUID, GID: *jailGID}
+	fc := firecracker.Config{Binary: *fcBin, Cgroups: root, Jail: fcJail}
 	var runner vmm.Runner
 	if *launcher == "config-file" {
 		runner, err = firecracker.New(fc)
@@ -141,7 +163,18 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	if fcJail.Enabled() {
+		// A jailed VMM reads its kernel and rootfs through hard links into its chroot,
+		// so cache entries are readable by the jail's group (D36): no ~110 MB copy per
+		// attempt. Read-only to everyone; the cache directory stays 0700.
+		_, gid := fcJail.IDs()
+		if err := cache.ShareWithGroup(gid); err != nil {
+			return err
+		}
+	}
+	vi := version.Get()
 	cfg := agent.Config{StateDir: *stateDir, Name: *name, Arch: arch, FCVersion: *fcVersion, Capabilities: caps,
+		AgentVersion: vi.Version, Protocol: vi.Protocol,
 		Capacity:   agent.Capacity{VCPUs: *vcpus, MemMiB: *mem, DiskMiB: *disk},
 		CacheBytes: *cacheMiB << 20, DiskReserve: *reserveMiB << 20,
 		// If this process dies mid-attempt, the guard removes that attempt's directory
@@ -156,7 +189,12 @@ func run(args []string) error {
 	n := agent.NewNode(httpapi.NewClient(*url, token), tr, runner, cache, cfg, log, crashpoint.Hit, root.Sweep)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	log.Info("flame-agent starting", "pid", os.Getpid(), "url", *url, "launcher", *launcher, "jailer", *jailer, "state_dir", *stateDir)
+	jailed := jail.Binary
+	if jailed == "" {
+		jailed = jailerOff
+	}
+	log.Info("flame-agent starting", "pid", os.Getpid(), "url", *url, "launcher", *launcher, "jailer", jailed, "state_dir", *stateDir,
+		"version", vi.Version, "commit", vi.Commit, "protocol", vi.Protocol)
 	start := time.Now()
 	err = n.Run(ctx)
 	log.Info("flame-agent stopped", "after", time.Since(start).Round(time.Millisecond).String(), "err", fmt.Sprint(err))

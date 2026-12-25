@@ -96,6 +96,7 @@ type Node struct {
 	LastHeartbeatAt pgtype.Timestamptz
 	DrainDeadline   pgtype.Timestamptz
 	RegisteredAt    pgtype.Timestamptz
+	AgentVersion    string
 }
 
 type Session struct {

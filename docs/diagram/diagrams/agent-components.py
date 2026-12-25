@@ -24,7 +24,7 @@ c.box(34,16,22,['Claim loop','[agent: claimLoop]','one claim_id until','answered
 c.box(70,16,26,['Blob cache','[agent: BlobCache]','verified by digest,','pinned while in use'])
 c.box(30,26,34,['Attempt worker','[agent: runGrant, RunAttempt]','one goroutine per attempt:','stage, run, collect, upload,','live logs, Complete'])
 c.box(2,35,26,['cgroups','[vmm/cgroup]','attempt cgroups,','sweep, attempt guards'])
-c.box(34,35,30,['Runner','[vmm/firecracker]','boots one VM, takes a','slot; jailer optional'])
+c.box(34,35,30,['Runner','[vmm/firecracker]','boots one VM, takes a','slot; jailed by default'])
 c.box(2,44,26,['attempt guard','[Container: /bin/sh]'])
 c.box(34,44,30,['microVM','[Container]'])
 c.up(20,8,4,'(9) HTTP/JSON',ly=6,cross=5)

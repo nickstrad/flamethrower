@@ -92,6 +92,9 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 			}
 			return &agent.FencedError{Reason: reason}
 		}
+		if eb.Error.Code == "protocol_mismatch" {
+			return fmt.Errorf("%w: %w", agent.ErrProtocolMismatch, &APIError{Status: resp.StatusCode, Body: eb.Error})
+		}
 		return &APIError{Status: resp.StatusCode, Body: eb.Error}
 	}
 	if out == nil {
@@ -109,7 +112,7 @@ var _ agent.ControlPlane = (*Client)(nil)
 
 func (c *Client) Register(ctx context.Context, req agent.RegisterReq) (agent.RegisterResp, error) {
 	in := RegisterRequest{Name: req.Name, Arch: req.Arch, Capabilities: req.Capabilities, FCVersion: req.FCVersion,
-		Capacity: CapacityDTO(req.Capacity)}
+		Capacity: CapacityDTO(req.Capacity), AgentVersion: req.AgentVersion, Protocol: req.Protocol}
 	if req.Capabilities == nil {
 		in.Capabilities = []string{}
 	}

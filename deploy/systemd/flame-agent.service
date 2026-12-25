@@ -2,7 +2,9 @@
 # Install: copy the static flame-agent-linux-amd64 to /usr/local/bin/flame-agent, this
 # unit to /etc/systemd/system/, and agent.env.example to /etc/flamethrower/agent.env
 # (mode 0600: it holds the join token). Then: systemctl daemon-reload; systemctl enable
-# --now flame-agent.
+# --now flame-agent. The agent runs as root, which the jailer needs: every VMM runs jailed
+# (chroot under the state directory, uid 64000, seccomp) unless FLAME_JAILER=off
+# (PLAN.md D36). `scripts/demo-s5.sh` runs this file as shipped, paths aside.
 [Unit]
 Description=Flamethrower node agent
 After=network-online.target
@@ -23,8 +25,9 @@ StateDirectory=flamethrower/agent
 StateDirectoryMode=0700
 Restart=on-failure
 RestartSec=2
-# Exit status 3: superseded by another process on this identity, or the identity is busy.
-# Restarting would only fight the other agent (PLAN.md 2.4); an operator decides.
+# Exit status 3: superseded by another process on this identity, the identity is busy,
+# or flamed refused this agent's protocol number (PLAN.md D38). Restarting would only
+# fight the other agent or meet the same refusal (PLAN.md 2.4); an operator decides.
 RestartPreventExitStatus=3
 
 [Install]

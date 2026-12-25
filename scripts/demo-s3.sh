@@ -113,7 +113,7 @@ wait_state "$JID" FAILED
 arm_flamed loss.before_charge
 WANT=$(tree_sha ok ok) submit lost-mid-run SUCCEEDED $Q -- sh -c 'sleep 15; echo ok > out/ok'; LOSTJ=$JID
 wait_state "$LOSTJ" RUNNING && sleep 2
-VMM=$(cat "$CG"/attempt-*/cgroup.procs 2>/dev/null | head -1)
+VMM=$(vmm_pid "$CG")
 [ -n "$VMM" ] || bad "no VMM found in a1's cgroup while the attempt ran: the mid-run kill would prove nothing"
 note "SIGKILL agent a1 (pid $(pid_of a1)) mid-run; VMM pid ${VMM:-?}"
 stop_proc a1 KILL

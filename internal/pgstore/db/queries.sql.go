@@ -395,7 +395,7 @@ func (q *Queries) ExpiredAdmitting(ctx context.Context, arg ExpiredAdmittingPara
 }
 
 const expiredNodes = `-- name: ExpiredNodes :many
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR UPDATE SKIP LOCKED
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, agent_version FROM nodes WHERE session_id IS NOT NULL AND last_heartbeat_at <= $1 ORDER BY node_id FOR UPDATE SKIP LOCKED
 `
 
 func (q *Queries) ExpiredNodes(ctx context.Context, lastHeartbeatAt pgtype.Timestamptz) ([]Node, error) {
@@ -422,6 +422,7 @@ func (q *Queries) ExpiredNodes(ctx context.Context, lastHeartbeatAt pgtype.Times
 			&i.LastHeartbeatAt,
 			&i.DrainDeadline,
 			&i.RegisteredAt,
+			&i.AgentVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -669,7 +670,7 @@ func (q *Queries) GetMeta(ctx context.Context) (GetMetaRow, error) {
 }
 
 const getNode = `-- name: GetNode :one
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE node_id = $1
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, agent_version FROM nodes WHERE node_id = $1
 `
 
 func (q *Queries) GetNode(ctx context.Context, nodeID string) (Node, error) {
@@ -690,12 +691,13 @@ func (q *Queries) GetNode(ctx context.Context, nodeID string) (Node, error) {
 		&i.LastHeartbeatAt,
 		&i.DrainDeadline,
 		&i.RegisteredAt,
+		&i.AgentVersion,
 	)
 	return i, err
 }
 
 const getNodeForUpdate = `-- name: GetNodeForUpdate :one
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes WHERE node_id = $1 FOR UPDATE
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, agent_version FROM nodes WHERE node_id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetNodeForUpdate(ctx context.Context, nodeID string) (Node, error) {
@@ -716,6 +718,7 @@ func (q *Queries) GetNodeForUpdate(ctx context.Context, nodeID string) (Node, er
 		&i.LastHeartbeatAt,
 		&i.DrainDeadline,
 		&i.RegisteredAt,
+		&i.AgentVersion,
 	)
 	return i, err
 }
@@ -1127,7 +1130,7 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 }
 
 const listNodes = `-- name: ListNodes :many
-SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes ORDER BY name, node_id
+SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at, agent_version FROM nodes ORDER BY name, node_id
 `
 
 func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
@@ -1154,6 +1157,7 @@ func (q *Queries) ListNodes(ctx context.Context) ([]Node, error) {
 			&i.LastHeartbeatAt,
 			&i.DrainDeadline,
 			&i.RegisteredAt,
+			&i.AgentVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -1659,6 +1663,20 @@ func (q *Queries) SetJobState(ctx context.Context, arg SetJobStateParams) (int64
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const setNodeAgentVersion = `-- name: SetNodeAgentVersion :exec
+UPDATE nodes SET agent_version = $2 WHERE node_id = $1
+`
+
+type SetNodeAgentVersionParams struct {
+	NodeID       string
+	AgentVersion string
+}
+
+func (q *Queries) SetNodeAgentVersion(ctx context.Context, arg SetNodeAgentVersionParams) error {
+	_, err := q.db.Exec(ctx, setNodeAgentVersion, arg.NodeID, arg.AgentVersion)
+	return err
 }
 
 const setNodeState = `-- name: SetNodeState :exec

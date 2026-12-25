@@ -38,6 +38,11 @@ type BlobCache struct {
 	sf      singleflight.Group
 	changed chan struct{} // closed and replaced whenever space may have been freed
 	clk     Clock
+	// shareGID is the group a ready entry is readable by (mode 0440), or -1: private
+	// (mode 0600, the process's own group). PLAN.md D36: a jailed VMM reads its kernel and
+	// rootfs through a hard link into its chroot, which needs the jail's group to read
+	// the entry itself.
+	shareGID int
 }
 
 type cacheEntry struct {
@@ -52,7 +57,7 @@ func NewBlobCache(dir string, capBytes int64, tr Transfer) (*BlobCache, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	c := &BlobCache{dir: dir, cap: capBytes, tr: tr, entries: map[string]*cacheEntry{}, changed: make(chan struct{}), clk: RealClock}
+	c := &BlobCache{dir: dir, cap: capBytes, tr: tr, entries: map[string]*cacheEntry{}, changed: make(chan struct{}), clk: RealClock, shareGID: -1}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -66,11 +71,52 @@ func NewBlobCache(dir string, capBytes int64, tr Transfer) (*BlobCache, error) {
 			_ = os.Remove(filepath.Join(dir, e.Name())) // partial download
 			continue
 		}
+		// An entry left shared by an earlier, jailed life is made private again; a
+		// jailed agent shares it again in ShareWithGroup.
+		if err := c.setMode(filepath.Join(dir, e.Name())); err != nil {
+			return nil, err
+		}
 		c.entries[e.Name()] = &cacheEntry{size: info.Size(), lastUsed: info.ModTime(), ready: true}
 		c.used += info.Size()
 	}
 	c.evict(0) // the cap may be smaller than it was
 	return c, nil
+}
+
+// ShareWithGroup makes every entry, present and future, readable (never writable) by
+// group gid: owner the agent, group gid, mode 0440. The cache directory itself stays
+// 0700, so no other host user can reach an entry by its path; a jailed VMM reaches only
+// the kernel and rootfs linked into its own chroot (PLAN.md D36). Call it before the
+// cache is shared.
+func (c *BlobCache) ShareWithGroup(gid int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.shareGID = gid
+	for h, e := range c.entries {
+		if !e.ready {
+			continue
+		}
+		if err := c.setMode(filepath.Join(c.dir, h)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// setMode gives a ready entry its owner group and mode: 0440 to shareGID, or 0600 to the
+// process's own group.
+func (c *BlobCache) setMode(path string) error {
+	gid, mode := os.Getegid(), os.FileMode(0o600)
+	if c.shareGID >= 0 {
+		gid, mode = c.shareGID, 0o440
+	}
+	if err := os.Chown(path, -1, gid); err != nil {
+		return fmt.Errorf("cache entry %s: %w", filepath.Base(path), err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		return fmt.Errorf("cache entry %s: %w", filepath.Base(path), err)
+	}
+	return nil
 }
 
 // UseClock makes the cache read the time (least-recently-used order, the wait for
@@ -262,6 +308,13 @@ func (c *BlobCache) fetch(ctx context.Context, ref BlobRef) error {
 	}
 	if n != ref.Size || hex.EncodeToString(hs.Sum(nil)) != h {
 		return fmt.Errorf("%w: %s (%d bytes)", ErrBlobCorrupt, ref.Digest, n)
+	}
+	// The entry has its final mode before it has its name: never visible otherwise.
+	c.mu.Lock()
+	err = c.setMode(tmp.Name())
+	c.mu.Unlock()
+	if err != nil {
+		return err
 	}
 	if err := os.Rename(tmp.Name(), filepath.Join(c.dir, h)); err != nil {
 		return err

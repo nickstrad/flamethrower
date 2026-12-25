@@ -48,7 +48,7 @@ type StatusResponse struct {
 
 func nodeDTO(n control.NodeRow) NodeDTO {
 	d := NodeDTO{NodeID: n.NodeID.String(), Name: n.Name, Arch: n.Arch, Capabilities: n.Capabilities,
-		FCVersion: n.FCVersion, Capacity: CapacityDTO(n.Capacity), State: string(n.State), LastSeq: n.LastSeq,
+		FCVersion: n.FCVersion, AgentVersion: n.AgentVersion, Capacity: CapacityDTO(n.Capacity), State: string(n.State), LastSeq: n.LastSeq,
 		LastHeartbeatAt: n.LastHeartbeatAt}
 	if n.SessionID != nil {
 		d.SessionID = n.SessionID.String()

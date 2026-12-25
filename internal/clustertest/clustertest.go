@@ -8,8 +8,9 @@
 //
 //   - Require: the integration settings, or a skip unless FLAME_TEST_INT=1 and the
 //     FLAME_TEST_PG_URL / FLAME_TEST_S3_* variables are set (make test-int sets them).
-//   - BuildDir / Build: `go build` of the named ./cmd/ commands into a directory (BuildDir
-//     needs no test, so a package can build once behind a sync.Once and share it).
+//   - BuildDir / BuildDirWith / Build: `go build` of the named ./cmd/ commands into a
+//     directory, BuildDirWith with -ldflags (BuildDir needs no test, so a package can build
+//     once behind a sync.Once and share it).
 //   - Cluster: one run's isolated world: a fresh Postgres schema and bucket prefix (both
 //     deleted when the test ends unless FLAME_TEST_KEEP=1), a free listen port, its own
 //     API and join tokens, and a work directory that is the working directory of every
@@ -131,12 +132,16 @@ func ModuleRoot() (string, error) {
 // BuildDir compiles ./cmd/<name> for each name into dir. It does not need a test, so a
 // TestMain or a sync.Once can share one build between tests. -buildvcs=false: a fresh
 // worktree's VCS stamp can fail (agent_work/pain-points/2026-12-23-go-vcs-stamp-fails-in-scratch-worktree.md).
-func BuildDir(dir string, cmds ...string) (Binaries, error) {
+func BuildDir(dir string, cmds ...string) (Binaries, error) { return BuildDirWith(dir, "", cmds...) }
+
+// BuildDirWith is BuildDir with -ldflags (e.g. "-X …/internal/version.protocol=2" for an
+// agent that speaks another protocol number, PLAN.md D38).
+func BuildDirWith(dir, ldflags string, cmds ...string) (Binaries, error) {
 	root, err := ModuleRoot()
 	if err != nil {
 		return Binaries{}, err
 	}
-	args := []string{"build", "-buildvcs=false", "-o", dir + string(filepath.Separator)}
+	args := []string{"build", "-buildvcs=false", "-ldflags", ldflags, "-o", dir + string(filepath.Separator)}
 	b := Binaries{Dir: dir, paths: map[string]string{}}
 	for _, c := range cmds {
 		args = append(args, "./cmd/"+c)

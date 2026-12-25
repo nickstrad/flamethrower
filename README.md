@@ -29,12 +29,12 @@ where things stand.
 | Slice 2: the first distributed job | `flamed` + one agent: image push, five jobs (one failing), bucket tree, rows, the audit oracle; the object-store contract table on SeaweedFS | `make demo-s2` |
 | Slice 3: the failure contract | Every flamed and agent crash point, an agent SIGKILLed mid-run, a 10 s object-store outage; every job converges with no new request | `make demo-s3` |
 | Slice 4: churn | Three agents, 30 jobs: kill during launch (left down), crash mid-upload, join, drain, freeze past the TTL, stale identity copy refused, three cancels, a no-VM node; then a drain that hands a running job back | `make demo-s4` |
-| Slice 5: placement and packaging | The agent as a `Delegate=yes` systemd unit; jobs run only on a node whose arch is in their set; a job too large for the node waits with `no_eligible_node` and is never dispatched; a pin to an unsupported arch is refused at submit and writes nothing; stopping the unit drains and deregisters the node | `make demo-s5` |
+| Slice 5: placement and packaging | The agent from the shipped unit `deploy/systemd/flame-agent.service` (host paths aside), jailed by default with its VMM checked to run as uid 64000 under the unit's cgroup; jobs run only on a node whose arch is in their set; a job too large for the node waits with `no_eligible_node` and is never dispatched; a pin to an unsupported arch is refused at submit and writes nothing; stopping the unit drains and deregisters the node | `make demo-s5` |
 | Slice 6: seeing it run | `flame job logs -f` follows a 60-line job live (median delay ~1.5 s), byte for byte equal to the segments the harness concatenates itself; `flame top`; `/metrics` | `make demo-s6` |
-| Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
+| Slice 8 (part): the jailer | On by default in `flame-agent` (PLAN.md D36; `--jailer=off` to run unjailed; refuses to start without a usable, pinned jailer), opt-in `--jailer` for `flame run-local`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; cache entries linked into the chroot, not copied; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
-| Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed and ends `PENDING (jailer)`) |
-| Slice 8 probe: exact boundaries | x86_64, unjailed, one agent. Admission with burst 2 and a token every 2 s: of three simultaneous submits two are admitted; three sent 0.2 s before the refill are all refused, three sent 0.2 s after it admit exactly one, a refused ID resent later is admitted, and admissions never pass 2 + 0.5 per second; refused IDs leave no row and no spec; a long job runs through it on one attempt. Disk reserve to the 4 KiB block on a private tmpfs: one block under the reserve the node sends no claim at all; one block under reserve + the job's disk it keeps claiming and is granted nothing; one block over it is granted, with the right output | `make probe-s8` (root: mounts a tmpfs; boots VMs, not part of the gate; about 1.5 minutes; on a non-x86_64 host it fails at once) |
+| Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` passes `--jailer=off` and ends `PENDING (jailer)`) |
+| Slice 8 probe: exact boundaries | x86_64, one agent, unjailed on purpose (`--jailer=off`). Admission with burst 2 and a token every 2 s: of three simultaneous submits two are admitted; three sent 0.2 s before the refill are all refused, three sent 0.2 s after it admit exactly one, a refused ID resent later is admitted, and admissions never pass 2 + 0.5 per second; refused IDs leave no row and no spec; a long job runs through it on one attempt. Disk reserve to the 4 KiB block on a private tmpfs: one block under the reserve the node sends no claim at all; one block under reserve + the job's disk it keeps claiming and is granted nothing; one block over it is granted, with the right output | `make probe-s8` (root: mounts a tmpfs; boots VMs, not part of the gate; about 1.5 minutes; on a non-x86_64 host it fails at once) |
 
 What each demo checks, against the plan's own sentences, and where a check is weaker than
 the plan (slice 4's upload kill): [docs/knowledge/demo-oracles.md](docs/knowledge/demo-oracles.md).
@@ -52,13 +52,23 @@ HTTP 500 "no writable volumes" means the store is full. A cluster by hand:
 ```sh
 export FLAME_PG_URL='postgres://flame:flame-dev@127.0.0.1:25432/flame?sslmode=disable' \
   FLAME_S3_ENDPOINT=http://127.0.0.1:28333 FLAME_S3_ACCESS_KEY=flamed FLAME_S3_SECRET_KEY=flamed-dev-secret
+export FLAME_JOIN_TOKEN=$(openssl rand -hex 16) FLAME_API_TOKEN=$(openssl rand -hex 16)  # required (D37)
 bin/flamed migrate && bin/flamed serve &                      # API on 127.0.0.1:7700
-bin/flame-agent --state-dir /tmp/agent1 --vcpus 2 --mem-mib 1024 &
+bin/flame-agent --state-dir /tmp/agent1 --vcpus 2 --mem-mib 1024 &   # root; VMMs jailed (D36)
 bin/flame image push demo:v1 images/out/x86_64
 bin/flame job submit --wait --image demo:v1 -- sh -c 'uname -a > out/u.txt'
 bin/flame job logs -f <job_id>; bin/flame job result <job_id> --extract /tmp/out
 bin/flame node ls; bin/flame node drain <node_id>; bin/flame job cancel <job_id>; bin/flame gc
 ```
+
+`flamed serve` refuses to start without both tokens and `flame-agent` without the join token
+(PLAN.md D37); `--dev-no-auth` on both runs without them, for development only. The agent
+runs every VMM under the jailer beside its Firecracker binary, checked against the pinned
+digest, and refuses to start when it cannot (not root, jailer missing or not the pinned
+release); `--jailer=off` runs VMMs unjailed (PLAN.md D36). Every binary answers `--version`
+(version, commit, protocol number; PLAN.md D38); `flame node ls` and `flame top` show each
+node's agent version, and `flamed` refuses an agent speaking another protocol number with
+`409 protocol_mismatch`. Upgrade `flamed` before its agents.
 
 Operating details (every variable, crash point and route): [docs/knowledge/operating-flamethrower.md](docs/knowledge/operating-flamethrower.md).
 Systemd packaging for nodes: `deploy/systemd/`.

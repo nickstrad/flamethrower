@@ -82,9 +82,11 @@ func (p *jailed) HostPath(in string) string { return filepath.Join(p.root, in) }
 // prepareJail lays out the chroot for spec. The writable files (input and output drives,
 // the log) are hard links to the attempt directory's own files, chowned to the jail ids,
 // so the runner reads the output drive back at spec.OutputDrive after the chroot is gone.
-// The kernel and the shared rootfs are hard-linked when world-readable on the same
-// filesystem and copied otherwise; they are never chowned (the rootfs is shared between
-// VMs and stays root-owned, so a jailed VMM cannot write it even by accident).
+// The kernel and the shared rootfs are hard-linked when the jail ids can read them (as
+// owner, group or other; the agent's blob cache makes its entries 0440 to the jail's
+// group, PLAN.md D36) on the same filesystem, and copied otherwise; they are never
+// chowned (the rootfs is shared between VMs and stays root-owned, so a jailed VMM cannot
+// write it even by accident).
 func prepareJail(fcBinary string, j Jail, spec vmm.Spec, logPath string) (*jailed, error) {
 	if !jailIDPattern.MatchString(spec.AttemptID) {
 		return nil, fmt.Errorf("firecracker: jailer: attempt id %q is not a valid jail id", spec.AttemptID)
@@ -139,14 +141,34 @@ func prepareJail(fcBinary string, j Jail, spec vmm.Spec, logPath string) (*jaile
 	return p, nil
 }
 
-// linkOrCopyReadable puts src at dst for a reader running as uid/gid: a hard link if the
-// file is world-readable and on the same filesystem, else a private copy owned by uid.
+// readableBy reports whether a process with exactly uid and gid (the jailed VMM has no
+// supplementary groups and no capabilities) may open fi for reading. Only the file's own
+// bits matter: inside the chroot the link is reached through directories the jail owns.
+func readableBy(fi os.FileInfo, uid, gid int) bool {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return false
+	}
+	perm := fi.Mode().Perm()
+	switch {
+	case int(st.Uid) == uid:
+		return perm&0o400 != 0
+	case int(st.Gid) == gid:
+		return perm&0o040 != 0
+	default:
+		return perm&0o004 != 0
+	}
+}
+
+// linkOrCopyReadable puts src at dst for a reader running as uid/gid: a hard link if that
+// reader can read the file and it is on the same filesystem, else a private copy owned by
+// uid.
 func linkOrCopyReadable(src, dst string, uid, gid int) error {
 	st, err := os.Stat(src)
 	if err != nil {
 		return fmt.Errorf("firecracker: jailer: %w", err)
 	}
-	if st.Mode().Perm()&0o004 != 0 {
+	if readableBy(st, uid, gid) {
 		if err := os.Link(src, dst); err == nil {
 			return nil
 		} else if !errors.Is(err, syscall.EXDEV) && !errors.Is(err, os.ErrPermission) {

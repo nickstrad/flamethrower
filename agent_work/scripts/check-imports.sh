@@ -42,7 +42,9 @@ while read -r pkg imports; do
       internal/guestio)
         is_std "$imp" || breach "$rel" "$imp" "guestio: stdlib only (linked into flame-init)" ;;
       cmd/flame-init)
-        is_std "$imp" || case "$imp" in golang.org/x/sys/*|"$M"/internal/guestio) ;; *) breach "$rel" "$imp" "flame-init: stdlib, x/sys and guestio only" ;; esac ;;
+        is_std "$imp" || case "$imp" in golang.org/x/sys/*|"$M"/internal/guestio|"$M"/internal/version) ;; *) breach "$rel" "$imp" "flame-init: stdlib, x/sys, guestio and version only" ;; esac ;;
+      internal/version)
+        is_std "$imp" || breach "$rel" "$imp" "version: stdlib only (linked into flame-init)" ;;
       internal/control*|internal/agent*)
         case "$imp" in
           "$M"/internal/pgstore*|"$M"/internal/objstore*|"$M"/internal/httpapi*|"$M"/internal/cli*|"$M"/internal/vmm/*)

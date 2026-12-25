@@ -163,7 +163,7 @@ func TestLeftDownNodeKeepsNoAttemptState(t *testing.T) {
 
 	job := c.Submit(httpapi.SubmitRequest{Image: "leftdown:v1", Command: []string{"true"}, MaxAttempts: 3})
 	dead := c.Start("dead", map[string]string{"FLAME_STATE_DIR": state, "FLAME_NODE_NAME": name},
-		c.Bin.Path(t, "flame-agent"), "--launcher", "config-file", "--firecracker", fake,
+		c.Bin.Path(t, "flame-agent"), "--launcher", "config-file", "--firecracker", fake, "--jailer=off", // a stand-in VMM: unjailed on purpose
 		"--vcpus", "1", "--mem-mib", "512", "--disk-reserve-mib", "0")
 
 	// Barrier: the attempt is running on the dead node — its directory holds the drives

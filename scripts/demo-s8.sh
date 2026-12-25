@@ -12,8 +12,9 @@
 # the audit); a rejected submit left no jobs row and no spec.json; admitted submits never
 # exceeded burst + rate x elapsed; every refusal was quick and carried Retry-After; agents
 # were never fenced by the flood (agent routes are not limited).
-# Every agent runs Firecracker under the jailer (DEMO_JAILER, default
-# /opt/lab-firecracker/bin/jailer; set it empty to run unjailed): while a long job runs,
+# Every agent runs Firecracker under the jailer, the agent's default since PLAN.md D36
+# (DEMO_JAILER names the jailer, default /opt/lab-firecracker/bin/jailer; set it empty to
+# pass --jailer=off and run unjailed): while a long job runs,
 # its VMM is checked to run as the jail uid with no capabilities, NoNewPrivs and seccomp
 # mode 2, inside its own mount namespace; unjailed, the jailer leg is PENDING, never PASS.
 # "Finished correctly" means output.tar hashes to the fixture the job was written to
@@ -43,7 +44,7 @@ wait_done() { # JOB [tenths]
 }
 MNT=$W/state/a3
 JAILER=${DEMO_JAILER-/opt/lab-firecracker/bin/jailer}
-JAIL=(); [ -n "$JAILER" ] && JAIL=(--jailer "$JAILER")
+JAIL=(--jailer "${JAILER:-off}")
 cleanup8() {
   for f in "$W"/pids/*; do [ -e "$f" ] && stop_proc "$(basename "$f")"; done
   mountpoint -q "$MNT" 2>/dev/null && umount "$MNT"

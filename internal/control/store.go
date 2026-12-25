@@ -104,6 +104,7 @@ type NodeRow struct {
 	Arch            string
 	Capabilities    []string
 	FCVersion       string
+	AgentVersion    string // "" for an agent from before D38
 	Capacity        Capacity
 	State           NodeState
 	SessionID       *domain.SessionID
@@ -146,6 +147,7 @@ type RegisterReq struct {
 	Capacity     Capacity
 	Supersedes   *domain.SessionID
 	Hash         string // hash of the request, for replay
+	AgentVersion string // PLAN.md D38; "" from an agent that sent none
 }
 
 // Fenced reasons (PLAN.md section 2.4).

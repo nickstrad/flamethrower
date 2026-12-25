@@ -205,6 +205,7 @@ type mNode struct {
 	session *domain.SessionID
 	lastSeq int64
 	lastHB  time.Time
+	version string // the agent version of the latest accepted Register (D38)
 }
 
 type mSession struct {
@@ -988,9 +989,9 @@ func (r *mrun) compare(cur realState) {
 			return s.String()
 		}
 		if !ok || g.State != n.state || sess(g.SessionID) != sess(n.session) || g.LastSeq != n.lastSeq ||
-			!g.LastHeartbeatAt.Equal(n.lastHB) || g.Arch != n.spec.arch || g.Capacity != n.spec.capy {
-			r.fatalf("node %s real {%s session %s seq %d hb %v}, model {%s session %s seq %d hb %v}", id, g.State,
-				sess(g.SessionID), g.LastSeq, g.LastHeartbeatAt.UTC(), n.state, sess(n.session), n.lastSeq, n.lastHB.UTC())
+			!g.LastHeartbeatAt.Equal(n.lastHB) || g.Arch != n.spec.arch || g.Capacity != n.spec.capy || g.AgentVersion != n.version {
+			r.fatalf("node %s real {%s session %s seq %d hb %v version %q}, model {%s session %s seq %d hb %v version %q}", id, g.State,
+				sess(g.SessionID), g.LastSeq, g.LastHeartbeatAt.UTC(), g.AgentVersion, n.state, sess(n.session), n.lastSeq, n.lastHB.UTC(), n.version)
 		}
 	}
 }
@@ -1020,8 +1021,21 @@ func drawNodeSpec(t *rapid.T, i int) nodeSpec {
 }
 
 func (r *mrun) registerInput(s nodeSpec, sid domain.SessionID, sup *domain.SessionID) control.RegisterInput {
-	return control.RegisterInput{NodeID: s.id, SessionID: sid, Name: "node-" + s.id.String()[:8], Arch: s.arch,
-		Capabilities: s.caps, FCVersion: "v1.19.0", Capacity: s.capy, Supersedes: sup}
+	v := agentVersionOf(sid)
+	in := control.RegisterInput{NodeID: s.id, SessionID: sid, Name: "node-" + s.id.String()[:8], Arch: s.arch,
+		Capabilities: s.caps, FCVersion: "v1.19.0", Capacity: s.capy, Supersedes: sup, AgentVersion: v}
+	if v != "" {
+		in.Protocol = 1 // an agent from before D38 sends neither field
+	}
+	return in
+}
+
+// agentVersionOf is the version the agent process of session sid reports (PLAN.md D38):
+// fixed per session, as a process's version is, so a repeated Register is the same
+// request; it varies between sessions of one node (an upgrade, or a downgrade to a build
+// from before D38, which reports none).
+func agentVersionOf(sid domain.SessionID) string {
+	return []string{"", "v-model-a", "v-model-b"}[int(sid.String()[0])%3]
 }
 
 // drawSession picks a session to call with: usually a node's current one, sometimes an
@@ -1196,6 +1210,7 @@ func (r *mrun) register(t *rapid.T) {
 	if len(staleSup) > 0 {
 		kinds = append(kinds, "stale-supersede")
 	}
+	kinds = append(kinds, "wrong-protocol")
 	kind := rapid.SampledFrom(kinds).Draw(t, "register-kind")
 	r.begin("register(" + kind + ")")
 	var spec nodeSpec
@@ -1218,6 +1233,18 @@ func (r *mrun) register(t *rapid.T) {
 	case "stale":
 		sid = rapid.SampledFrom(staleS).Draw(t, "session")
 		spec = m.nodes[m.sessions[sid].node].spec
+	case "wrong-protocol":
+		// D38: an agent speaking another protocol number is refused and nothing changes,
+		// whatever the node's state.
+		spec = r.pool[rapid.IntRange(0, len(r.pool)-1).Draw(t, "node")]
+		in := r.registerInput(spec, domain.NewSessionID(), nil)
+		in.Protocol = rapid.SampledFrom([]int{2, 3}).Draw(t, "protocol")
+		_, err := r.e.svc.Register(r.ctx, in)
+		if got := errKind(err); got != "protocol_mismatch" {
+			r.fatalf("Register with protocol %d: %s (%v), model protocol_mismatch", in.Protocol, got, err)
+		}
+		r.done(true)
+		return
 	case "stale-supersede":
 		old := rapid.SampledFrom(staleSup).Draw(t, "session")
 		spec, sid, sup = m.nodes[m.sessions[old].node].spec, domain.NewSessionID(), &old
@@ -1241,7 +1268,7 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 	var lost []*mAttempt
 	switch {
 	case n == nil:
-		m.nodes[spec.id] = &mNode{spec: spec, state: control.NodeActive, session: &sid, lastHB: m.now}
+		m.nodes[spec.id] = &mNode{spec: spec, state: control.NodeActive, session: &sid, lastHB: m.now, version: agentVersionOf(sid)}
 		m.sessions[sid] = &mSession{node: spec.id}
 		m.sessIDs = append(m.sessIDs, sid)
 	case m.sessions[sid] != nil:
@@ -1259,6 +1286,7 @@ func (r *mrun) doRegister(spec nodeSpec, sid domain.SessionID, sup *domain.Sessi
 		m.sessions[sid] = &mSession{node: spec.id}
 		m.sessIDs = append(m.sessIDs, sid)
 		n.state, n.session, n.lastSeq, n.lastHB = control.NodeActive, &sid, 0, m.now
+		n.version = agentVersionOf(sid)
 	}
 	if got != want {
 		r.fatalf("Register: %s (%v), model %s", got, err, want)
@@ -2188,7 +2216,7 @@ func runModel(t *testing.T, cases int, weights map[string]int, required func(*te
 		if _, err := e.svc.Register(ctx, r.registerInput(r.pool[0], sid, nil)); err != nil {
 			rt.Fatalf("Register: %v", err)
 		}
-		r.m.nodes[r.pool[0].id] = &mNode{spec: r.pool[0], state: control.NodeActive, session: &sid, lastHB: r.m.now}
+		r.m.nodes[r.pool[0].id] = &mNode{spec: r.pool[0], state: control.NodeActive, session: &sid, lastHB: r.m.now, version: agentVersionOf(sid)}
 		r.m.sessions[sid] = &mSession{node: r.pool[0].id}
 		r.m.sessIDs = append(r.m.sessIDs, sid)
 		r.done(false)

@@ -75,6 +75,7 @@ import (
 	"github.com/nickstrad/flamethrower/internal/objstore"
 	"github.com/nickstrad/flamethrower/internal/pgstore"
 	"github.com/nickstrad/flamethrower/internal/pgstore/pgstoretest"
+	"github.com/nickstrad/flamethrower/internal/version"
 	"github.com/nickstrad/flamethrower/internal/vmm"
 	"github.com/nickstrad/flamethrower/internal/vmm/vmmtest"
 )
@@ -500,6 +501,7 @@ func (w *world) start(armed string) *instance {
 	}}
 	cfg := agent.Config{StateDir: w.stateDir, Name: "prop-node", Arch: domain.ArchAMD64,
 		Capabilities: []string{domain.CapFirecracker}, FCVersion: "v1.19.0",
+		AgentVersion: "v-prop", Protocol: version.Protocol, // D38: Register carries both, through the real HTTP API
 		Capacity:  agent.Capacity{VCPUs: 2, MemMiB: 1024, DiskMiB: 4096},
 		SelfFence: selfFence, DrainTimeout: time.Minute, CallTimeout: 10 * time.Second, ClaimTimeout: 10 * time.Second,
 		Clock: in.scope}

@@ -11,7 +11,8 @@
 // in the disruption profile), every attempt state and every node state; the events
 // review named (a lease expired by the reaper, a late success that wins, a late success
 // that loses, a dispatch-limit failure, a call fenced after a takeover, an expired
-// session fenced, a result write that fails and one whose reply is lost) for the base
+// session fenced, a result write that fails and one whose reply is lost, a Register
+// refused for its protocol number, PLAN.md D38) for the base
 // profile; and every drawn operation, both fault modes, a read fault in the loss path
 // and every control crash point for the disruption profile.
 // How they probe: the modelStats counters the actions and the safety check keep.
@@ -58,6 +59,7 @@ func baseCoverage(t *testing.T) []string {
 		"action complete(known true, fault lose-reply, duplicate false)",
 		"edge job RUNNING -> PENDING",
 		"edge attempt LOST -> SUCCEEDED",
+		"action register(wrong-protocol)",
 	)
 }
 

@@ -40,6 +40,10 @@ type RegisterReq struct {
 	FCVersion    string
 	Capacity     Capacity
 	Supersedes   *domain.SessionID
+	// AgentVersion and Protocol: PLAN.md D38. Protocol 0 is sent as absent, which flamed
+	// reads as protocol 1 (an agent from before D38).
+	AgentVersion string
+	Protocol     int
 }
 
 // RegisterResp is the register reply.
@@ -115,7 +119,8 @@ const (
 )
 
 // ControlPlane is flamed as the agent sees it. Every call has a finite deadline set by
-// the caller's ctx. Errors: *FencedError for 409 fenced; errors wrapping domain kinds
+// the caller's ctx. Errors: *FencedError for 409 fenced; an error wrapping
+// ErrProtocolMismatch for 409 protocol_mismatch on Register; errors wrapping domain kinds
 // otherwise.
 type ControlPlane interface {
 	Register(ctx context.Context, req RegisterReq) (RegisterResp, error)

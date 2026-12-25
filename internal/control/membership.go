@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nickstrad/flamethrower/internal/domain"
+	"github.com/nickstrad/flamethrower/internal/version"
 )
 
 // RegisterInput is a register call (PLAN.md section 2.4).
@@ -23,6 +24,10 @@ type RegisterInput struct {
 	FCVersion    string
 	Capacity     Capacity
 	Supersedes   *domain.SessionID
+	// AgentVersion is recorded on the node row; Protocol must equal this flamed's
+	// (PLAN.md D38). 0 means absent: an agent from before D38, which speaks protocol 1.
+	AgentVersion string
+	Protocol     int
 }
 
 // RegisterAnswer is the reply.
@@ -38,6 +43,9 @@ func registerHash(in RegisterInput) string {
 	sort.Strings(caps)
 	s := fmt.Sprintf("%s|%s|%s|%s|%s|%s|%d/%d/%d", in.NodeID, in.SessionID, in.Name, in.Arch, strings.Join(caps, ","),
 		in.FCVersion, in.Capacity.VCPUs, in.Capacity.MemMiB, in.Capacity.DiskMiB)
+	if in.AgentVersion != "" { // absent: the hash an agent from before D38 got
+		s += "|" + in.AgentVersion
+	}
 	h := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(h[:])
 }
@@ -54,9 +62,18 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (RegisterAnswe
 	if in.Name == "" || len(in.Name) > 128 || in.Capacity.VCPUs < 0 || in.Capacity.MemMiB < 0 || in.Capacity.DiskMiB < 0 {
 		return RegisterAnswer{}, errf(domain.ErrValidation, "bad name or capacity")
 	}
+	if in.Protocol < 0 || len(in.AgentVersion) > 128 {
+		return RegisterAnswer{}, errf(domain.ErrValidation, "bad protocol or agent version")
+	}
+	// D38: a different protocol number is refused before anything changes; not retryable.
+	if p := max(in.Protocol, 1); p != version.Protocol {
+		return RegisterAnswer{}, coded(domain.ErrConflict, "protocol_mismatch",
+			"agent speaks protocol %d, flamed speaks protocol %d", p, version.Protocol)
+	}
 	node, lost, err := s.store.Register(ctx, RegisterReq{
 		NodeID: in.NodeID, SessionID: in.SessionID, Name: in.Name, Arch: in.Arch, Capabilities: in.Capabilities,
 		FCVersion: in.FCVersion, Capacity: in.Capacity, Supersedes: in.Supersedes, Hash: registerHash(in),
+		AgentVersion: in.AgentVersion,
 	}, s.clock.Now())
 	if err != nil {
 		return RegisterAnswer{}, err
@@ -65,6 +82,11 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (RegisterAnswe
 		if err := s.settleLost(ctx, a); err != nil {
 			s.log.Warn("loss path after takeover", "attempt_id", a.AttemptID.String(), "err", err)
 		}
+	}
+	if own := version.Get().Version; in.AgentVersion != own {
+		// D38: a mixed cluster is allowed while the protocol matches, and visible.
+		s.log.Warn("agent version differs from flamed's", "node_id", in.NodeID.String(), "name", in.Name,
+			"agent_version", in.AgentVersion, "flamed_version", own)
 	}
 	return RegisterAnswer{Node: node, Heartbeat: s.cfg.Heartbeat, Lease: s.cfg.Limits.Lease, Epoch: s.epoch}, nil
 }

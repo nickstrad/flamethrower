@@ -373,14 +373,15 @@ $ flame top --once
 flame top  2026-12-23T18:22:46Z   queue depth 0   queue age 0s   running 1
 jobs: 0 pending, 1 running, 2 succeeded, 2 failed, 1 cancelled   reaper: 26 ticks, 0 errors
 
-NAME                     ARCH   STATE   SESSION   CAPACITY        USED          LAST BEAT
-uxdoc_182220_2160580-a1  amd64  ACTIVE  98d79277  2c/1024M/8192M  1c/256M/208M  0s ago
+NAME                     ARCH   VERSION  STATE   SESSION   CAPACITY        USED          LAST BEAT
+uxdoc_182220_2160580-a1  amd64  7322804  ACTIVE  98d79277  2c/1024M/8192M  1c/256M/208M  0s ago
 
 JOB                               ATTEMPT      NODE                     STATE    AGE
 01a2a42419637c64b850d55ec69ba626  01a2a424 #1  uxdoc_182220_2160580-a1  RUNNING  8s
 ```
 
-Capacity and use are `vCPUs / memory MiB / disk MiB`. A job reserves disk equal to its
+Capacity and use are `vCPUs / memory MiB / disk MiB`. `VERSION` is the node's agent
+version (`flame-agent --version`; `-` for an agent too old to report one). A job reserves disk equal to its
 `--output-mib` + `--log-mib` + `--scratch-mib`.
 
 **`flame job ls`** lists jobs in ID order (oldest first), 100 at a time. `--after JOB_ID`
@@ -490,15 +491,16 @@ attempts. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 chara
 
 This is the first job of the cluster demo (`scripts/demo-s2.sh`, job `sum-a`): hash an
 input file inside a VM and bring the hash back. The setup assumes a cluster is up (see
-[the README](../README.md)). Set `FLAME_URL` and `FLAME_API_TOKEN` if your cluster is not on
-the default address or requires a token; the README's local cluster needs neither.
+[the README](../README.md)). Set `FLAME_URL` if your cluster is not on the default address,
+and `FLAME_API_TOKEN` to the cluster's API token (`flamed` requires one since PLAN.md D37;
+the README's local cluster exports it).
 
 **Prepare.** Check there is a node, push the image (once per cluster) and make an input.
 
 ```text
 $ flame node ls
-NAME                     NODE      ARCH   STATE   SESSION   CAPACITY        CAPS           LAST BEAT
-uxdoc_182220_2160580-a1  010f686f  amd64  ACTIVE  98d79277  2c/1024M/8192M  [firecracker]  1s ago
+NAME                     NODE      ARCH   VERSION  STATE   SESSION   CAPACITY        CAPS           LAST BEAT
+uxdoc_182220_2160580-a1  010f686f  amd64  7322804  ACTIVE  98d79277  2c/1024M/8192M  [firecracker]  1s ago
 
 $ flame image push demo:v1 images/out/x86_64
 demo:v1 sha256:c627490f803861adea0c6e2e7a92cccef4c84047f1976e1e4a9fe77a52832b9e
