@@ -45,8 +45,10 @@ directory: the release it was installed from; else a working directory holding
 images/pins.env: a checkout (images/out/x86_64, Firecracker at the pins' FC_PREFIX);
 else the default install, /opt/flamethrower (pins.env, images/x86_64, bin/firecracker,
 bin/jailer). PLAN.md D35.
---remote adds the network checks of PLAN.md section 4.2 (flamed's advertised URL, the
-advertised S3 endpoint, a signed round trip), run on the node as the service user.
+--remote adds the network checks of PLAN.md section 4.2, run on the node as the service
+user: flamed's advertised URL resolves and answers; the address flamed signs object-store
+URLs for is one this host can dial (not a loopback address behind a remote flamed, not a
+name that does not resolve); a signed PUT then GET of fresh bytes through it.
 Output (--json): {host, arch, rows[{name,status,evidence,leg}], verdict, elapsed}.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			lay := hostLayout()
@@ -156,6 +158,11 @@ func remoteRows(env *Env, r *preflight.Report) {
 	} else {
 		resp.Body.Close()
 		add("remote: flamed reachable", preflight.Pass, env.URL)
+	}
+	if ev, err := signedStoreAddress(ctx, env.client(), u); err != nil {
+		add("remote: object store address", preflight.Fail, err.Error())
+	} else {
+		add("remote: object store address", preflight.Pass, ev)
 	}
 	if ev, err := signedRoundTrip(ctx, env.client(), &http.Client{Timeout: 15 * time.Second}); err != nil {
 		add("remote: signed round trip", preflight.Fail, err.Error())

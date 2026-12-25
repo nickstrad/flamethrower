@@ -97,7 +97,7 @@ export FLAME_S3_BUCKET=$DEMO_BUCKET
 "$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 preflight "$FC_BIN_SHA256_X86_64" "$KERNEL_SHA256_X86_64" "$ROOTSUM" --skip-vm --no-services --remote --url "$FLAME_URL" > "$W/remote.json" 2>/dev/null
-rows_ok "$W/remote.json" 'remote: DNS' 'remote: flamed reachable' 'remote: signed round trip' \
+rows_ok "$W/remote.json" 'remote: DNS' 'remote: flamed reachable' 'remote: object store address' 'remote: signed round trip' \
   && echo "  PASS remote rows: $(jq -r '.rows[]|select(.name=="remote: signed round trip")|.evidence' "$W/remote.json")" \
   || { echo "  FAIL remote rows"; jq -c '.rows[]|select(.name|startswith("remote"))' "$W/remote.json"; FAIL=1; }
 remote_dead() { preflight "$FC_BIN_SHA256_X86_64" "$KERNEL_SHA256_X86_64" "$ROOTSUM" --skip-vm --no-services --remote --url http://127.0.0.1:1; }

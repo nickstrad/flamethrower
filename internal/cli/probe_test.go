@@ -8,16 +8,21 @@
 // How they probe: signedRoundTrip against an httptest flamed that answers
 // POST /v1/blobs/uploads the way control.BlobUploads does, signing URLs on a second
 // httptest server that plays the object store and counts requests.
-// What they do not prove: real S3 signatures or a remote host (demo-s0 runs
-// `flame preflight` against the development SeaweedFS).
+// The address row (`remote: object store address`) names the host flamed signs URLs for
+// and fails when a node on another host could not dial it: a loopback address behind a
+// flamed that is not on loopback, or a name that does not resolve (a Compose service name).
+// What they do not prove: real S3 signatures (demo-s0 runs `flame preflight` against the
+// development SeaweedFS) or a second host (`make demo-cluster` runs it across the tailnet).
 package cli
 
 import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -146,5 +151,87 @@ func TestSignedRoundTripFailsOnOtherBytes(t *testing.T) {
 	st.corrupt = true
 	if ev, err := probe(cl); err == nil || !strings.Contains(err.Error(), "differ") {
 		t.Fatalf("GET returned other bytes: %q, %v; want a failure", ev, err)
+	}
+}
+
+// The cluster leg (PLAN.md D40, section 4.2 item 2): a node on another host is handed
+// signed URLs that name whatever flamed was told to advertise. The address row says which
+// address that is and fails, naming the setting to change, when no node elsewhere could
+// dial it; the round trip alone would only say "transport error".
+func TestStoreAddressRow(t *testing.T) {
+	resolves := func(names ...string) func(context.Context, string) error {
+		return func(_ context.Context, h string) error {
+			for _, n := range names {
+				if n == h {
+					return nil
+				}
+			}
+			return &net.DNSError{Err: "no such host", Name: h, IsNotFound: true}
+		}
+	}
+	for _, c := range []struct {
+		name, flamed, signed string
+		lookup               func(context.Context, string) error
+		wantErr              string // empty: the row passes
+		wantEv               string
+	}{
+		{name: "tailnet address on both", flamed: "http://100.70.66.48:36700", signed: "http://100.70.66.48:36333/b/k?X-Amz-Signature=1",
+			lookup: resolves(), wantEv: "100.70.66.48:36333"},
+		{name: "a name that resolves", flamed: "http://ctl.example:7700", signed: "http://store.example:8333/b/k",
+			lookup: resolves("store.example"), wantEv: "store.example:8333"},
+		{name: "loopback on both: one host", flamed: "http://127.0.0.1:7700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves(), wantEv: "127.0.0.1:38333"},
+		{name: "localhost on both: one host", flamed: "http://localhost:7700", signed: "http://localhost:38333/b/k",
+			lookup: resolves("localhost"), wantEv: "localhost:38333"},
+		{name: "flamed remote, store loopback", flamed: "http://100.70.66.48:36700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves(), wantErr: "FLAME_S3_ADVERTISED_ENDPOINT"},
+		{name: "flamed remote, store localhost", flamed: "http://100.70.66.48:36700", signed: "http://localhost:38333/b/k",
+			lookup: resolves("localhost"), wantErr: "loopback"},
+		{name: "flamed remote, store ::1", flamed: "http://ctl.example:7700", signed: "http://[::1]:38333/b/k",
+			lookup: resolves("ctl.example"), wantErr: "loopback"},
+		{name: "a Compose service name", flamed: "http://100.70.66.48:36700", signed: "http://seaweedfs:8333/b/k",
+			lookup: resolves(), wantErr: "seaweedfs"},
+		{name: "not a URL", flamed: "http://100.70.66.48:36700", signed: "::::", lookup: resolves(), wantErr: "signed URL"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fu, err := url.Parse(c.flamed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ev, err := storeAddress(context.Background(), fu, c.signed, c.lookup)
+			switch {
+			case c.wantErr == "" && err != nil:
+				t.Fatalf("want a pass, got %v", err)
+			case c.wantErr == "" && !strings.Contains(ev, c.wantEv):
+				t.Fatalf("evidence %q does not name %s", ev, c.wantEv)
+			case c.wantErr != "" && err == nil:
+				t.Fatalf("want a failure naming %q, got a pass: %q", c.wantErr, ev)
+			case c.wantErr != "" && !strings.Contains(err.Error(), c.wantErr):
+				t.Fatalf("failure %q does not name %q", err, c.wantErr)
+			}
+		})
+	}
+}
+
+// The row is made from a URL flamed really signed: a flamed that signs for a Compose
+// service name fails it, and the same flamed signing for the store's real address passes.
+func TestStoreAddressRowAsksFlamed(t *testing.T) {
+	st, ss, cl := probeEnv(t, false)
+	ctx := context.Background()
+	fu, _ := url.Parse("http://127.0.0.1:7700")
+	ev, err := signedStoreAddress(ctx, cl, fu)
+	if err != nil || !strings.Contains(ev, strings.TrimPrefix(ss.URL, "http://")) {
+		t.Fatalf("store at %s: evidence %q, err %v", ss.URL, ev, err)
+	}
+	st.mu.Lock()
+	puts := st.puts
+	st.mu.Unlock()
+	if puts != 0 {
+		t.Fatalf("the address row wrote %d objects; it must only ask for a URL", puts)
+	}
+	bad := fakeFlamed(t, st, "http://seaweedfs.invalid:8333", false)
+	defer bad.Close()
+	if ev, err := signedStoreAddress(ctx, httpapi.NewClient(bad.URL, ""), fu); err == nil || !strings.Contains(err.Error(), "seaweedfs.invalid") {
+		t.Fatalf("a name that does not resolve: %q, %v; want a failure naming it", ev, err)
 	}
 }
