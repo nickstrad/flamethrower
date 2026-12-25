@@ -35,6 +35,8 @@ type Options struct {
 	Jailed           bool
 	JailUID, JailGID int
 	Services         func(r *Report) // optional Postgres / object-store rows
+	// Layout, when set, is reported as an INFO row: where the defaults came from.
+	Layout string
 }
 
 const kvmGetAPIVersion = 0xAE00
@@ -52,6 +54,9 @@ func Host(o Options) Report {
 	}
 	rep.add("host", Info, fmt.Sprintf("%s, kernel %s, page size %d, uid %d", unix.ByteSliceToString(uts.Machine[:]),
 		unix.ByteSliceToString(uts.Release[:]), os.Getpagesize(), os.Getuid()))
+	if o.Layout != "" {
+		rep.add("layout", Info, o.Layout)
+	}
 	if os.Getpagesize() != 4096 {
 		rep.add("page size", Fail, fmt.Sprintf("%d; Firecracker validates 4K-page hosts only", os.Getpagesize()))
 	} else {

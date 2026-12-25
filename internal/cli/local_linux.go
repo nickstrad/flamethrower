@@ -39,27 +39,34 @@ func preflightCmd(env *Env) *cobra.Command {
 	c := &cobra.Command{Use: "preflight", Short: "Check this host can run Flamethrower (KVM, pinned Firecracker and images, cgroups, launcher qualification, services)",
 		Long: `Prints one row per check: PASS, FAIL or PENDING with its evidence, then a verdict:
 PASS only if every row passed. Paths and digests default from --pins and --image-dir.
+Their defaults come from the layout, chosen in this order (an INFO row names it):
+FLAME_HOME set: an installed release there; else a pins.env beside this binary's bin/
+directory: the release it was installed from; else a working directory holding
+images/pins.env: a checkout (images/out/x86_64, Firecracker at the pins' FC_PREFIX);
+else the default install, /opt/flamethrower (pins.env, images/x86_64, bin/firecracker,
+bin/jailer). PLAN.md D35.
 --remote adds the network checks of PLAN.md section 4.2 (flamed's advertised URL, the
 advertised S3 endpoint, a signed round trip), run on the node as the service user.
 Output (--json): {host, arch, rows[{name,status,evidence,leg}], verdict, elapsed}.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			p, err := preflight.ReadPins(pins)
-			if err != nil && pins != "" {
-				fmt.Fprintf(env.Err, "flame: pins: %v\n", err)
-			}
-			up := strings.ToUpper(hostArch())
+			lay := hostLayout()
 			def := func(v *string, d string) {
 				if *v == "" {
 					*v = d
 				}
 			}
-			prefix := p["FC_PREFIX"]
-			if prefix == "" {
-				prefix = "/opt/lab-firecracker"
+			def(&pins, lay.Pins)
+			def(&imageDir, lay.ImageDir)
+			o.Layout = fmt.Sprintf("%s; pins %s, images %s", lay.Why, pins, imageDir)
+			p, err := preflight.ReadPins(pins)
+			if err != nil {
+				fmt.Fprintf(env.Err, "flame: pins: %v\n", err)
 			}
-			def(&o.Firecracker, prefix+"/bin/firecracker")
+			up := strings.ToUpper(hostArch())
+			fc, jailer := firecrackerPair(lay, p)
+			def(&o.Firecracker, fc)
 			def(&o.FirecrackerSHA256, p["FC_BIN_SHA256_"+up])
-			def(&o.Jailer, envOr("FLAME_JAILER", prefix+"/bin/jailer"))
+			def(&o.Jailer, envOr("FLAME_JAILER", jailer))
 			def(&o.JailerSHA256, p["JAILER_BIN_SHA256_"+up])
 			def(&o.KernelSHA256, p["KERNEL_SHA256_"+up])
 			if imageDir != "" {
@@ -109,8 +116,8 @@ Output (--json): {host, arch, rows[{name,status,evidence,leg}], verdict, elapsed
 			return nil
 		}}
 	f := c.Flags()
-	f.StringVar(&pins, "pins", "images/pins.env", "pins file (KEY=VALUE)")
-	f.StringVar(&imageDir, "image-dir", filepath.Join("images", "out", hostArch()), "image directory (image.json)")
+	f.StringVar(&pins, "pins", "", "pins file (KEY=VALUE); default: the layout's (see above)")
+	f.StringVar(&imageDir, "image-dir", "", "image directory (image.json); default: the layout's (see above)")
 	f.StringVar(&o.Firecracker, "firecracker", "", "firecracker binary path")
 	f.StringVar(&o.FirecrackerSHA256, "firecracker-sha256", "", "expected firecracker digest (hex)")
 	f.StringVar(&o.Kernel, "kernel", "", "guest kernel path")
@@ -173,21 +180,22 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 			if len(args) == 0 {
 				return UsageError{fmt.Errorf("a command is required after --")}
 			}
+			lay := hostLayout()
+			if imageDir == "" {
+				imageDir = lay.ImageDir
+			}
 			m, err := readImageDir(imageDir)
 			if err != nil {
-				return err
+				return fmt.Errorf("%w (layout: %s)", err, lay.Why)
 			}
-			p, _ := preflight.ReadPins("images/pins.env")
-			prefix := p["FC_PREFIX"]
-			if prefix == "" {
-				prefix = "/opt/lab-firecracker"
-			}
+			p, _ := preflight.ReadPins(lay.Pins)
+			fcDefault, _ := firecrackerPair(lay, p)
 			root, err := cgroup.Open(filepath.Join(cgroup.DefaultRoot, fmt.Sprintf("run-local-%d", os.Getpid())))
 			if err != nil {
 				return err
 			}
 			defer os.Remove(root.Path)
-			fc := firecracker.Config{Binary: envOr("FLAME_FIRECRACKER", prefix+"/bin/firecracker"), Cgroups: root, Jail: jail}
+			fc := firecracker.Config{Binary: envOr("FLAME_FIRECRACKER", fcDefault), Cgroups: root, Jail: jail}
 			var runner vmm.Runner
 			if launcher == "config-file" {
 				runner, err = firecracker.New(fc)
@@ -266,7 +274,7 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 			return nil
 		}}
 	f := c.Flags()
-	f.StringVar(&imageDir, "image", filepath.Join("images", "out", hostArch()), "image directory")
+	f.StringVar(&imageDir, "image", "", "image directory; default: images/out/x86_64 in a checkout, <home>/images/x86_64 installed (layout as in preflight)")
 	f.StringArrayVar(&inputs, "input", nil, "input NAME=PATH (repeatable)")
 	f.StringVar(&out, "out", "", "unpack the verified output here")
 	f.StringVar(&launcher, "launcher", "sdk", "sdk or config-file")
@@ -280,6 +288,19 @@ cgroup). Output (--json): {attempt_id, state, reason, exit_code, output_sha256, 
 	f.IntVar(&res.OutputMiB, "output-mib", 64, "output cap MiB")
 	f.IntVar(&res.LogMiB, "log-mib", 16, "console log cap MiB")
 	return c
+}
+
+// firecrackerPair: an installed layout's own bin/firecracker and bin/jailer; in a
+// checkout, the pins' FC_PREFIX (/opt/lab-firecracker on vm-1, used read-only).
+func firecrackerPair(lay Layout, pins map[string]string) (fc, jailer string) {
+	if lay.Firecracker != "" {
+		return lay.Firecracker, lay.Jailer
+	}
+	prefix := pins["FC_PREFIX"]
+	if prefix == "" {
+		prefix = "/opt/lab-firecracker"
+	}
+	return prefix + "/bin/firecracker", prefix + "/bin/jailer"
 }
 
 func digestOrEmpty(d domain.Digest) string {
