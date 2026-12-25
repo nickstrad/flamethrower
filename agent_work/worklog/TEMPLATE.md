@@ -21,3 +21,10 @@ Branch / commits: <branch, SHAs>
 ## Questions
 
 <files added under agent_work/questions/, or: none>
+
+## Diagrams
+
+<required when the change touches cmd/, internal/ outside tests, compose.yaml, deploy/
+or docs/diagram/: the docs/diagram/ files you changed, or: none — <why no process, store,
+route, trust boundary or package responsibility moved> (AGENTS.md section 5). Otherwise
+delete this section.>

@@ -46,12 +46,18 @@ unit of work that leaves it untouched is not finished and does not pass the gate
    - `## Knowledge` — the `agent_work/kb/` and `docs/knowledge/` entries you added or
      updated, or `none` with a reason.
    - `## Questions` — anything you could not settle, filed in `agent_work/questions/`.
+
+   When the change touches product code or its deployment (`cmd/`, `internal/` outside
+   tests, `compose.yaml`, `deploy/`) or `docs/diagram/`, it also fills in a fifth:
+   - `## Diagrams` — the `docs/diagram/` files you changed, or `none` with a reason: why
+     the change moves no process, store, route, trust boundary or package responsibility
+     (section 5).
 7. If you used a script and it was wrong or out of date, fix it or delete it and update
    its index line, including the "last run" note.
 8. Run `agent_work/scripts/check-agent-work.sh <base-ref>`. It fails if your change has no
-   new work-log file, if the file leaves a section empty, if it names a file that does not
-   exist, or if a script in `agent_work/scripts/` has no index line. The standard gate runs
-   it.
+   new work-log file, if the file leaves a section empty (`## Diagrams` included, when
+   item 6 requires it), if it names a file that does not exist, or if a script in
+   `agent_work/scripts/` has no index line. The standard gate runs it.
 
 "None" is an allowed answer; silence is not. A reviewer treats a work log that says `none`
 for pain points on a change that visibly fought the tooling as a defect.
@@ -131,6 +137,15 @@ Nothing in `agent_work/` is imported by product code.
 Whenever a command, flag, `make` target, table, bucket key or API route is added or
 changed, update in the same change: `README.md` (what works, how to run each demo),
 PLAN.md if the layout or schema in sections 3–5 changed, and `STATE.md`.
+
+The C4 diagrams in [docs/diagram/](docs/diagram/README.md) show the code as it is on
+`main`. Any change that adds, removes or moves a process, a store, a route between them, a
+trust boundary or a package's responsibility updates the affected diagram and its
+traceability tables in the same change, and the work log's `## Diagrams` section names the
+diagram that changed or says why none did. Planned work is not drawn until it is built.
+`agent_work/scripts/check-diagrams.py`, which the gate runs, fails when a cited path,
+symbol or route no longer exists or a drawing disagrees with its tables; whether the
+picture is still true is for you and the reviewer to check.
 
 ## 6. The gate
 

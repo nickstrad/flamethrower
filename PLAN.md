@@ -84,6 +84,10 @@ result records both numbers.
             input drive (read-only) · output drive (writable) · no network
 ```
 
+The picture above is the plan's. The system as built is drawn from the code, with every box
+and arrow traced to a package, route or call, in [docs/diagram/](docs/diagram/README.md)
+(section 13.4), and AGENTS.md section 5 keeps those diagrams current.
+
 Four binaries, one Go module (`github.com/nickstrad/flamethrower`):
 
 - **`flamed`** — the control plane. Holds no state of its own: everything is in the

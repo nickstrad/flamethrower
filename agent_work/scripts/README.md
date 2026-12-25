@@ -24,8 +24,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   index line, and every pain point has a `Reporter:` line; a change to the model files
   (`MODEL_FILES`: the two model properties, the control coverage list, the drift guard and
   the agent property's coverage list) needs a `## Model changes` section citing PLAN.md
-  section 2.2-2.4. Run from anywhere in the repo.
-  Last run: 2026-12-23, `--all` on the first commit: OK; also failed as intended on a work
+  section 2.2-2.4; a change to product code or deployment (`cmd/`, `internal/` outside
+  tests and `*test` helper packages, `compose.yaml`, `deploy/`, `docs/diagram/`) needs a
+  filled `## Diagrams` section (AGENTS.md sections 0 and 5; work logs already in the tree
+  are never held to it). Run from anywhere in the repo.
+  Last run: 2026-12-25, chunk c4 (Opus 5.5): OK on the branch; its `## Diagrams` cases
+  pass in `gate-selftest.sh`. 2026-12-23, `--all` on the first commit: OK; also failed as intended on a work
   log with an empty section, a bare `none`, a dangling path and an unindexed script.
   Added by Fable 5.2, plan, 2026-12-23.
 - `gate.sh <base-ref>` — the standard gate (CODING-APPROACH.md section 9): gofmt, vet,
@@ -35,7 +39,8 @@ drivers live in `scripts/demo-sN.sh`, not here.
   and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
   (`MODEL COVERAGE <test>: N/N`) from `TestModelControlPlane`,
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
-  `TestAgentAgainstControlPlane`. Last run: vm-1, 2026-12-23, Fable's review of
+  `TestAgentAgainstControlPlane`. Since chunk c4 (2026-12-25) it also runs
+  `check-diagrams.py`. Last run: vm-1, 2026-12-23, Fable's review of
   `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
   Added by Opus 5.5, build, 2026-12-23.
 - `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
@@ -65,9 +70,31 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
-  run: vm-1, 2026-12-23, `VERDICT: PASS` (22 cases; the coverage-list case added in the
-  strengthening repair round). Added by Sonnet 5.6, strengthen step 5,
+  run: vm-1, 2026-12-25, chunk c4: `VERDICT: PASS` (38 cases; c4 added five for the
+  `## Diagrams` work-log rule and eleven for `check-diagrams.py`). Before that, 2026-12-23:
+  22 cases, the coverage-list case added in the strengthening repair round. Added by Sonnet 5.6, strengthen step 5,
   2026-12-23.
+- `check-diagrams.py [--update] [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
+  file the arrow numbers `(N)` of the Mermaid block, the text block and the Arrows table
+  are one set; every bold box in the Boxes table appears in both drawings; every
+  backticked repository path exists, every `path:Symbol` names a Go func, type, method,
+  const, var or field there, every `METHOD /route` is registered in `internal/httpapi` or
+  `cmd`; text blocks fit 100 columns; a block under `<!-- c4-text: SCRIPT -->` is exactly
+  what that drawing script in `docs/diagram/diagrams/` prints (`--update` rewrites it);
+  the commit-rule Mermaid block equals its `.mmd`
+  source and, where the `draw-visual` renderer is installed, its rendered embed is fresh;
+  the index links every file. It cannot tell whether a picture is right. The gate runs it;
+  about 0.1 s. Last run: vm-1, 2026-12-25, chunk c4: `check-diagrams: OK (6 diagrams)`;
+  its first run found two citations naming the wrong file (`Store.GetAttempt`,
+  `Store.JobAttempts` live in `pgstore.go`). Added by Opus 5.5, chunk c4, 2026-12-25.
+- `github-render-shot.py BRANCH OUTDIR FILE.md...` — after a push, opens each file's page
+  on github.com in headless Chromium (web-tools' Playwright on vm-1; the repository is
+  public), waits for GitHub's Mermaid iframes, prints each iframe's SVG count and the
+  start of its text, and saves one PNG per iframe; exit 1 when a page has no Mermaid
+  iframe or one drew nothing. The evidence that a diagram renders on GitHub; look at the
+  PNGs. About 15 s a page. Last run: vm-1, 2026-12-25, chunk c4, all six
+  `docs/diagram/*.md` files on `completeness/c4`: one rendered SVG diagram each, PNGs
+  inspected. Added by Opus 5.5, chunk c4, 2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.
