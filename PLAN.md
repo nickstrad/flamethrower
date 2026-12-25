@@ -591,17 +591,24 @@ so. What a jailed VMM gets: `docs/knowledge/jailer.md`.
 
 1. The agent and the CLI reach `flamed` at its **advertised URL**. `flamed` has a listen
    address and an advertised URL, configured separately; it binds the interface named, not
-   every interface. For a node on another host the advertised URL is vm-1's tailnet address.
+   every interface. For a node on another host the advertised URL is the control host's
+   tailnet address (D40: nickstradlab's, with the agents on vm-1).
 2. The agent and the CLI reach the object store at its **advertised S3 endpoint**, with
    signed URLs only. A Compose service name or a loopback address is not an advertised
    endpoint; `flame preflight --remote`, run on the node as the service user, checks both
    addresses, DNS and a signed round trip before an agent is started there.
+   The address check is a row of its own (`remote: object store address`): it reads the
+   host of a URL `flamed` signs and fails, naming the setting to change, when that host is
+   a loopback address behind a `flamed` reached at another address, or a name that does
+   not resolve on the node (D40; before it, such a URL showed only as a transport error in
+   the round trip).
    `install-node.sh` runs it and enables the agent's unit only on `PASS` (D35). The
    production Compose file publishes only the S3 port, on the address given as
    `--s3-bind` to `install-control.sh` (D39).
 3. Only `flamed` reaches Postgres. Postgres listens on loopback or the Compose network;
    the production Compose file publishes it on `127.0.0.1` only.
-4. Nodes accept no inbound connections.
+4. Nodes accept no inbound connections: an agent holds no listening socket and the
+   control host never dials a node. `make demo-cluster` checks both on two hosts (D40).
 5. Guests have no network. Data goes in and out on block devices; logs go out on the
    console.
 6. No TLS inside the tailnet in v1 (WireGuard already encrypts it). Agents present a shared
@@ -1036,6 +1043,40 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
 - **Built:** jailer integration, admission control and rate limits, the fault harness for
   the HTTP boundary (slow, hung, reset connections).
 - **Properties:** admission never accepts past the configured bound.
+
+### The cluster leg — two hosts (D40; not a numbered slice)
+
+Added 2026-12-25 (survey item N1). It changes no slice; it runs what slices 2 to 8 built
+on two machines, installed from a release (D35, D39) and not from a checkout.
+
+- **Demonstrable:** the control plane (`flamed`, Postgres, SeaweedFS) on nickstradlab as
+  an unprivileged user, two agents on vm-1 as root, every connection between them across
+  the tailnet: join, image push, jobs with inputs, live logs, results; a drain; an agent
+  killed mid-job; `flamed` killed mid-job and restarted by its unit; the link cut for
+  longer than the session TTL.
+- **Harness:** `make demo-cluster` (`scripts/demo-cluster.sh`), run as root on vm-1, given
+  the control host's ssh destination and tailnet address. It needs the second host, so it
+  is **not** part of the gate or of CI. `make demo-cluster-lab-agent` is the staged leg,
+  an agent on the control host: `PENDING`, with the commands, until that host's user has
+  KVM and root for the node install.
+- **Oracle:** the control host's own `flame debug audit --blobs`, run there against its
+  Postgres and bucket, passes with the expected state and output digest of every job, and
+  there is one `result.json` per job submitted; every signed URL `flamed` hands out names
+  the tailnet address, and every connection the agents and the CLI opened went to that
+  address on `flamed`'s port or the S3 port (recorded on vm-1 by an nftables table the
+  harness adds and removes); no agent holds a listening socket and the control host
+  opened no connection to vm-1; Postgres' port refuses vm-1; the job running when an agent
+  was killed, and the one running when the link was cut, each ran again and have one
+  result, and the one running when `flamed` was killed finished on its first attempt;
+  during the cut `flamed` shows both nodes `LOST` and the agent kills its VM by itself;
+  no VMM, attempt directory or cgroup is left on vm-1; after the uninstall nothing of the
+  run is left on either host and the control host's other services are as they were.
+- **Built:** the harness; the `remote: object store address` preflight row (section 4.2);
+  `install-control.sh --compose-bin`, for a control host whose Docker has no Compose
+  plugin and whose operator has no root to add one (nickstradlab is one); the two-host
+  section of `docs/runbook.md`; the deployment view in `docs/diagram/`.
+- **Properties:** none new. The leg is a demonstration on real hosts; the properties of
+  slices 2 to 8 hold the contracts it exercises.
 
 ### Slice 9 — A node loses power, without pulling any
 

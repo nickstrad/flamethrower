@@ -4,7 +4,8 @@ How to install, run and repair a Flamethrower cluster from a release directory (
 D35, D39). The reference for every binary, variable and route is
 [docs/knowledge/operating-flamethrower.md](knowledge/operating-flamethrower.md); this file
 holds the procedures. Each command below was run by `make demo-install`
-(`scripts/demo-install.sh`) on vm-1 unless its section says otherwise.
+(`scripts/demo-install.sh`) on vm-1 unless its section says otherwise; "Two hosts" was run
+by `make demo-cluster` (`scripts/demo-cluster.sh`) between vm-1 and a second host.
 
 ## The release
 
@@ -51,7 +52,21 @@ boot; the installer says so when it is off, and someone with root runs once
 # or, as root:  ./install-control.sh --system --listen ... --s3-bind ...
 ```
 
-For one host only, the defaults (`127.0.0.1`) do. The installer:
+For one host only, the defaults (`127.0.0.1`) do. Across hosts see "Two hosts" below.
+
+Docker without the Compose plugin (`docker compose version` fails; Ubuntu's `docker.io`
+package ships none): either someone with root installs it, or, with no root, give the
+installer a `docker-compose` v2 binary for the host's architecture. It is a single static
+file; copy it from a machine that has the plugin
+(`/usr/libexec/docker/cli-plugins/docker-compose`) or download it from
+`https://github.com/docker/compose/releases`. The installer puts it beside `flame-stack`
+and the stack uses it from then on; reruns and upgrades keep it:
+
+```sh
+./install-control.sh --user --compose-bin ./docker-compose --listen ... --s3-bind ...
+```
+
+The installer:
 
 - writes `$C/control.env`, mode 0600, with a generated Postgres password, S3 secret key,
   join token and API token (or `FLAME_JOIN_TOKEN` / `FLAME_API_TOKEN` from its
@@ -118,6 +133,82 @@ A preflight that fails leaves the unit installed, stopped and disabled; the repo
 `/opt/flamethrower/preflight.txt`. Fix what failed and rerun the same command.
 `flame preflight` alone, on the node, rechecks at any time (it finds the installed pins and
 images by itself: the `layout` row says where it looked).
+
+## Two hosts
+
+The control plane on one host, nodes on others, as `make demo-cluster` installs them
+([docs/diagram/deployment.md](diagram/deployment.md) draws it). `ADDR` below is the control
+host's address on the network the hosts share: its tailnet address (`tailscale ip -4`).
+
+**Addresses.** Two ports on `ADDR` are everything a node or the CLI dials: `flamed`'s
+(`--listen ADDR:7700`) and the S3 endpoint's (`--s3-bind ADDR`, port 38333). Both are also
+what the control plane *advertises*: `--listen` sets `FLAME_ADVERTISED_URL` to
+`http://ADDR:7700`, and `--s3-bind` sets `FLAME_S3_ADVERTISED_ENDPOINT`, the host every
+signed URL carries. Give `--advertise` or `--s3-advertise` only when nodes reach the host
+under another name than the one it binds. Never bind `0.0.0.0`: the API has a bearer token
+and nothing else, and the tailnet is what keeps strangers off it (PLAN.md section 4.2,
+item 6). Postgres (35432) and the metrics (37790) stay on `127.0.0.1` and must not be
+reachable from a node; check from one with `nc -vz ADDR 35432` (refused).
+
+**Firewall.** Nothing dials a node, so a node needs no inbound rule at all. The control
+host needs inbound TCP on the two ports from the nodes' addresses, on the tailnet interface
+only; with Tailscale ACLs that is one rule allowing the nodes to `ADDR:7700,38333`. Before
+installing, see that the ports are free on the control host (`ss -Hltn`), and choose others
+(`--listen`, `--s3-port`, `--pg-port`, `--metrics-listen`, `--project`) if something else
+is there. A host that also runs Kubernetes or other Compose projects is fine: the stack is
+one Compose project with its own name, network and volumes.
+
+**Order.** Control plane first, then each node; a node's install checks the link itself.
+
+```sh
+# control host, as the unprivileged user, from the unpacked release
+./install-control.sh --user --listen ADDR:7700 --s3-bind ADDR
+# each node, as root, from the unpacked release
+FLAME_JOIN_TOKEN=<join token> FLAME_API_TOKEN=<api token> \
+  ./install-node.sh --control-url http://ADDR:7700
+```
+
+`install-node.sh` runs `flame preflight --jailed --remote` before it enables the unit. The
+four `remote:` rows are the link's check, run from where the agent will run:
+
+| Row | Passes when | If it fails |
+|---|---|---|
+| `remote: DNS` | the control URL's host resolves here | use the address, or fix the name |
+| `remote: flamed reachable` | `GET /v1/healthz` answers | wrong address or port, `flamed` bound to another address, a firewall or ACL |
+| `remote: object store address` | the host signed URLs name is one this node can dial: not loopback behind a remote `flamed`, not a name that does not resolve here (a Compose service name) | set `--s3-bind` (or `--s3-advertise`) on the control host and rerun its installer |
+| `remote: signed round trip` | a signed PUT then GET of fresh bytes goes through that address | the S3 port is not reachable from this node (bind address, firewall) |
+
+To check the link before any node is installed, from the unpacked release on the node:
+`FLAME_API_TOKEN=... bin/flame preflight --skip-vm --no-services --remote --url
+http://ADDR:7700` and read the four rows (the local rows fail there, since the kernel and
+Firecracker are not installed yet).
+
+**A second agent on one host** (more than one node identity on a machine; the demo does
+it): give it its own prefix, configuration directory and unit name. Each keeps its own
+manifest and uninstalls alone:
+
+```sh
+FLAME_JOIN_TOKEN=... FLAME_API_TOKEN=... ./install-node.sh --control-url http://ADDR:7700 \
+  --name flame-agent-2 --prefix /opt/flamethrower-2 --etc /etc/flamethrower-2 --node-name $(hostname)-2
+```
+
+**What to expect on a real link** (measured by `make demo-cluster` on 2026-12-25 between
+vm-1 and nickstradlab, about 49 ms apart; the numbers are in
+`agent_work/kb/cluster-leg.md`):
+
+- `flame image push` sends the kernel and rootfs (about 106 MB) across once per cluster;
+  every node then fetches them once into its cache, on its first job.
+- An agent heartbeats every 2 s and kills its own VMs when no heartbeat has been accepted
+  for 8 s; `flamed` expires the session after 10 s. A link that is down for less than that
+  is ridden through; longer, and the node shows `LOST`, its attempts are run again, and the
+  agent registers a new session by itself when the link returns. No operator step.
+- `flamed` restarting (an upgrade, a lost lock, a crash) is an outage of a few seconds to
+  the agents, shorter than the session TTL: running VMs keep running and report when it is
+  back.
+
+**Removing it.** Nodes first (`./install-node.sh --uninstall` on each: the agent drains and
+leaves), then the control plane (`./install-control.sh --user --uninstall [--purge]`). The
+pulled images (`postgres:17`, `chrislusf/seaweedfs:4.48`) stay; `docker rmi` them if wanted.
 
 ## Upgrade
 

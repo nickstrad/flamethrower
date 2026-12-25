@@ -158,4 +158,38 @@ and the brief's acceptance list. It is new, so there is no `before`.
 | D39 "the runbook holds the procedures: install, upgrade, database lost, store full, lock lost" | `demo-install.sh:229`, `demo-install.sh:240`, `demo-install.sh:243`, `demo-install.sh:245`, `demo-install.sh:246`, `demo-install.sh:251`, `demo-install.sh:255`, `demo-install.sh:260`, `demo-install.sh:271`, `demo-install.sh:278` | holds | Store full: status and the `gc` report only (`gc --delete` waits 15 minutes; demo-s7 runs it). Negative leg: the old API token is refused after rotation. |
 | A job runs on the installed node, jailed | `demo-install.sh:197`, `demo-install.sh:202` | holds | VMM uid 64000 under the unit's cgroup. |
 
+The control-plane steps both `demo-install` and `demo-cluster` run (the copy of the
+release, `install-control.sh --user` and what it must leave, the leftover check on the
+control host) are in `scripts/lib-install-demo.sh` since chunk n1 (`control_install`,
+`ctl_put_release`, `ctl_left`); the line numbers above are from before that move and now
+name the step, not the line.
+
+## Cluster (D40; chunk n1, not a slice)
+
+`make demo-cluster` (`scripts/demo-cluster.sh`) holds PLAN.md section 8's cluster leg and
+section 4.2 on two hosts: the control plane on nickstradlab, agents on vm-1. It is new, so
+there is no `before`. **It is not in the gate or CI**: it needs the second host. Checks are
+cited by the script's step number.
+
+| PLAN.md | Check | now | Note |
+|---|---|---|---|
+| D40 "control plane on nickstradlab and agents on vm-1 ... everything crosses the tailnet" | steps 2, 3, 4 | holds | The control-plane steps run over ssh as a uid that is not 0, with no passwordless sudo; the nodes are installed as root on vm-1 into the real prefixes. |
+| 4.2 item 1 "it binds the interface named, not every interface" | step 3 | holds | Listeners read on the control host: `flamed` and S3 on the tailnet address only, Postgres and the metrics on `127.0.0.1` only. |
+| 4.2 item 2 "`flame preflight --remote` ... checks both addresses, DNS and a signed round trip before an agent is started there" | step 4 | holds | Run from the release on vm-1 with zero nodes registered, then again by `install-node.sh` before it enables each unit. |
+| 4.2 item 2 "a Compose service name or a loopback address is not an advertised endpoint" | step 12 | holds | Three ways: the text of every signed URL from the routes the CLI uses (blob PUT, blob GET, two results' output, outcome and log segments); the set of addresses the agents' cgroups and the CLI's cgroup dialed, from an nftables table added on vm-1 for the run; a host-wide counter of dials to either port number on any other address. Negative leg: a dial to `127.0.0.1` planted in the CLI's cgroup fails the checks. The agent rule names a cgroup as it exists: after a unit restart the new cgroup is watched from the harness's next step, and the host-wide counter covers the gap. |
+| 4.2 item 3 "only `flamed` reaches Postgres" | steps 3, 12 | holds | Postgres' port refuses a connection from vm-1 while `flamed`'s accepts one (the positive control); the harness's one refused probe is the only SYN vm-1 sent to that port. |
+| 4.2 item 4 "nodes accept no inbound connections" | steps 7, 12 | holds | No process in either agent's cgroup holds a listening or bound socket (negative leg: a planted listener is seen); the control host opened no TCP connection to vm-1 during the run (negative leg: one opened from there on purpose is counted). Other traffic from the control host to vm-1 would fail this check, never pass it. |
+| Cluster leg: "the control host's own `flame debug audit --blobs` ... passes with the expected state and output digest of every job, and there is one `result.json` per job" | step 12 | holds | Run on the control host with `control.env`, so it reads that host's Postgres and bucket directly. Digests are computed on vm-1 (`flame debug pack-sha`). Negative leg: one digest changed fails the audit. |
+| "the job running when an agent was killed ... ran again" | step 9 | holds | SIGKILL by the unit's recorded main PID after checking its exe; systemd restarts it; the job has a `LOST` attempt and one `SUCCEEDED`. |
+| "the one running when `flamed` was killed finished on its first attempt" | step 10 | holds | SIGKILL through the user unit; one more `NRestarts`, a new PID; neither agent registered again nor fenced itself. The outage is printed. |
+| "during the cut `flamed` shows both nodes `LOST` and the agent kills its VM by itself" | step 11 | holds | The cut is an nftables drop rule on vm-1 for the two ports (the control host's network is not touched; ssh stays up to read the other side). The VMM's PID is found before the cut and must be gone while the link is still cut; the agent's log must hold `self-fencing: no heartbeat accepted`. Both agents are on vm-1, so both are cut. |
+| "the one running when the link was cut ... ran again and [has] one result" | steps 11, 12 | holds | New session IDs on both nodes with no unit restart; the job has a `LOST` attempt and one `SUCCEEDED`; the result extracts. |
+| "no VMM, attempt directory or cgroup is left on vm-1" | steps 12, 13 | holds | Checked with both agents still running (cgroups, state directories, a host scan under `/var/lib/flamethrower`; negative leg: a planted `firecracker` process is found), and again after the uninstall. |
+| "after the uninstall nothing of the run is left on either host and the control host's other services are as they were" | step 13 | holds | vm-1: prefixes, `/etc` directories, state, units, cgroups, the nftables table. Control host: the install directory, `control.env`, both user units, the Compose project's containers, volumes and network. A snapshot of the control host taken before the run (listening sockets, containers, volumes, networks, running user services with PIDs and restart counts, the k3s unit, running pods when the user can list them) must be identical afterwards. The two pulled images stay and are printed. |
+| Brief: drain a node and see it leave | step 8 | holds | The node running a job is drained: the job finishes there on its one attempt, a job submitted after the drain runs on the other node, the node is `LEFT`, its unit exited 0 and was not restarted; started again it is `ACTIVE` under the same node ID. |
+| Staged: "an agent on nickstradlab is a staged leg, named in the harness as `PENDING`" | `make demo-cluster-lab-agent` | pending | Its own target and verdict. It reads the two prerequisites over ssh (the user can open `/dev/kvm`; root without a prompt for `install-node.sh`), changes nothing, and prints `VERDICT: PENDING (agent on the control host: ...)` with the commands. The half that runs once they are granted has never run. |
+
+Measurements the harness prints (`MEASURE` lines) are recorded in
+`agent_work/kb/cluster-leg.md`.
+
 Slice 9 is not built.

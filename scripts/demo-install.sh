@@ -68,20 +68,11 @@ CREATED_USER=""
 SINCE=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
 echo "== demo-install: control plane and node from a release (run $RUNID, scratch $W)"
 
-# ---- the control host: local unprivileged user, or ssh ----
-if [ -n "$CTL_SSH" ]; then
-  ctl() { ssh -o BatchMode=yes "$CTL_SSH" "bash -lc $(printf '%q' "$*")"; }
-  ctl_copy() { scp -q "$1" "$CTL_SSH:$2"; }
-  ctl_journal() { ctl "journalctl --user -q -u $1 -o cat --since '$SINCE'"; }
-  CTL_HOME=$(ctl 'printf %s "$HOME"')
-else
-  ctl() {
-    runuser -u "$CTL_USER" -- env -i HOME="$CTL_HOME" USER="$CTL_USER" LOGNAME="$CTL_USER" PATH=/usr/local/bin:/usr/bin:/bin \
-      XDG_RUNTIME_DIR="/run/user/$CTL_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$CTL_UID/bus" bash -c "cd ~ && $*"
-  }
-  ctl_copy() { install -o "$CTL_USER" -m 0644 "$1" "$CTL_HOME/$2"; }
-  ctl_journal() { journalctl -q _UID="$CTL_UID" _SYSTEMD_USER_UNIT="$1" -o cat --since "$SINCE" 2>/dev/null; }
-fi
+# ---- the control host: local unprivileged user, or ssh (ctl, ctl_copy, ctl_journal) ----
+# shellcheck source=scripts/lib-install-demo.sh
+. "$(dirname "$0")/lib-install-demo.sh"
+[ -z "$CTL_SSH" ] || CTL_HOME=$(ctl 'printf %s "$HOME"')
+NN=demoinstall-$RUNID   # this run's node name
 
 ids_dev() { docker ps -a --filter label=com.docker.compose.project=flamethrower --format '{{.ID}} {{.Names}}' | sort |
   while read -r id n; do echo "$id $n $(docker inspect -f '{{.State.StartedAt}}' "$id")"; done; }
@@ -95,6 +86,7 @@ cleanup() {
     [ -x "$W/bad/rel/install-node.sh" ] && "$W/bad/rel/install-node.sh" --uninstall --prefix "$W/bad/opt" >/dev/null 2>&1
     [ -n "${CTL_REL:-}" ] && ctl "$CTL_REL/install-control.sh --user --uninstall --purge" >/dev/null 2>&1
   fi
+  ctl_close
   if [ -n "$CREATED_USER" ]; then
     loginctl disable-linger "$CTL_USER" 2>/dev/null
     systemctl stop "user@$CTL_UID.service" 2>/dev/null
@@ -112,16 +104,8 @@ OPT_BEFORE=$(ls -d /opt/flamethrower /etc/flamethrower 2>/dev/null)
 UNITS_BEFORE=$(ls /etc/systemd/system /run/systemd/system | sort | md5sum)
 
 step "1. build the release (scripts/build-release.sh)"
-DIST=$W/dist VERSION=$VERSION scripts/build-release.sh 2>&1 | sed 's/^/  /'
-TGZ=$W/dist/flamethrower-$VERSION-linux-amd64.tar.gz
-[ -f "$TGZ" ] && ok "release tarball $(basename "$TGZ") ($(du -h "$TGZ" | cut -f1))" || { no "no release tarball"; verdict 1; exit 1; }
-mkdir -p "$W/rel" && tar -xzf "$TGZ" -C "$W/rel" --strip-components=1
-for f in bin/flame bin/flamed bin/flame-agent bin/flame-init bin/flame-stack pins.env compose/compose.yaml \
-  deploy/systemd/flame-agent.service deploy/systemd/flamed.service deploy/systemd/user/flamed.service \
-  deploy/systemd/control.env.example deploy/systemd/agent.env.example install-node.sh install-control.sh docs/runbook.md; do
-  [ -e "$W/rel/$f" ] || no "release lacks $f"
-done
-v=$("$W/rel/bin/flame-agent" --version); [[ "$v" == *"$VERSION"* ]] && ok "binaries stamped: $v" || no "flame-agent --version: $v"
+release_build "$W/dist" "$VERSION" "$W/rel" && ok "release tarball $(basename "$TGZ") ($(du -h "$TGZ" | cut -f1))" || { no "no release tarball"; verdict 1; exit 1; }
+release_check "$W/rel" "$VERSION"
 
 step "2. the control host as an unprivileged user"
 if [ -z "$CTL_SSH" ]; then
@@ -134,45 +118,24 @@ if [ -z "$CTL_SSH" ]; then
   ok "user $CTL_USER (uid $CTL_UID, groups $(id -nG "$CTL_USER" | tr ' ' ','), no sudo: $(sudo -l -U "$CTL_USER" 2>&1 | grep -c 'may run') sudo rules), lingering $(loginctl show-user "$CTL_USER" -p Linger --value)"
 fi
 u=$(ctl 'id -u'); [ -n "$u" ] && [ "$u" != 0 ] && ok "control-plane steps run as uid $u, not root" || no "control steps run as uid '$u'"
-ctl_copy "$TGZ" rel.tgz && ctl "mkdir -p rel && tar -xzf rel.tgz -C rel --strip-components=1"
 CTL_REL=$CTL_HOME/rel
+ctl_put_release "$TGZ" "$CTL_REL" || { no "could not copy the release to the control host"; verdict 1; exit 1; }
 
 step "3. install-control.sh --user (project $PROJECT, flamed on $ADDR:$FD_PORT, S3 on $ADDR:$S3_PORT)"
 CTL_FLAGS="--project $PROJECT --pg-port $PG_PORT --s3-bind $ADDR --s3-port $S3_PORT --listen $ADDR:$FD_PORT --metrics-listen 127.0.0.1:$MX_PORT"
-if ctl "$CTL_REL/install-control.sh --user $CTL_FLAGS" > "$W/ctl-install.log" 2>&1; then ok "install-control.sh --user exited 0"; sed 's/^/  | /' "$W/ctl-install.log"
-else no "install-control.sh --user failed"; sed 's/^/  | /' "$W/ctl-install.log"; verdict 1; exit 1; fi
 CENV=$CTL_HOME/.config/flamethrower/control.env
-ctl "stat -c '%a %U' $CENV" | grep -q '^600 ' && ok "control.env is mode 0600, owned by $(ctl "stat -c %U $CENV")" || no "control.env mode: $(ctl "stat -c '%a %U' $CENV")"
-API=$(ctl "sed -n 's/^FLAME_API_TOKEN=//p' $CENV"); JOIN=$(ctl "sed -n 's/^FLAME_JOIN_TOKEN=//p' $CENV")
-[ ${#API} = 64 ] && [ ${#JOIN} = 64 ] && [ "$API" != "$JOIN" ] && ok "generated tokens: two distinct 32-byte values" || no "tokens not generated as expected"
-grep -q flame-dev <(ctl "cat $CENV") && no "control.env carries a development password" || ok "no development password in control.env"
-ctl 'systemctl --user is-active flamed.service flamed-stack.service' | tr '\n' ' ' | grep -qx 'active active ' \
-  && ok "flamed.service and flamed-stack.service active (systemctl --user)" || no "units: $(ctl 'systemctl --user is-active flamed.service flamed-stack.service' | tr '\n' ' ')"
-for s in postgres seaweedfs; do
-  h=$(docker ps --filter "label=com.docker.compose.project=$PROJECT" --filter "label=com.docker.compose.service=$s" --format '{{.Status}}')
-  [[ "$h" == *healthy* ]] && ok "$PROJECT $s: $h" || no "$PROJECT $s: '$h'"
-done
-if [ -z "$CTL_SSH" ]; then
-  pgl=$(ss -Hltn "sport = :$PG_PORT" | awk '{print $4}' | tr '\n' ' ')
-  [ "$pgl" = "127.0.0.1:$PG_PORT " ] && ok "Postgres listens on loopback only ($pgl)" || no "Postgres listens on: $pgl"
-fi
-ctl_journal flamed.service | grep -m1 '"flamed serving"' | grep -q "\"version\":\"$VERSION\"" \
-  && ok "the unit migrated, then flamed $VERSION served" || no "no 'flamed serving' line with version $VERSION"
-ctl_journal flamed.service | grep -q 'schema migrated' && ok "flamed migrate ran before serve (ExecStartPre)" || no "no 'schema migrated' in the unit's log"
+control_install "$CTL_REL" "$CTL_FLAGS" || { verdict 1; exit 1; }
+pgl=$(ctl_listeners "$PG_PORT")
+[ "$pgl" = "127.0.0.1:$PG_PORT " ] && ok "Postgres listens on loopback only ($pgl)" || no "Postgres listens on: $pgl"
 [ "$(ids_dev)" = "$DEV_BEFORE" ] && ok "the development containers are untouched so far" || no "the development containers changed"
 
 export FLAME_URL=$URL FLAME_API_TOKEN=$API
 NFLAME=$NODE_PREFIX/bin/flame
-# job_state ID: the state word of `flame job get` (its first line is "job <id>  <STATE> ...").
-job_state() { "$NFLAME" job get "$1" 2>/dev/null | head -1 | grep -oE 'PENDING|RUNNING|SUCCEEDED|FAILED|CANCELLED' | head -1; }
-# node_row VERSION: this run's node is listed ACTIVE with agent VERSION (flame node ls columns:
-# NAME NODE ARCH VERSION STATE ...).
-node_row() { "$NFLAME" node ls 2>/dev/null | awk -v n="demoinstall-$RUNID" -v v="$1" '$1==n && $4==v && $5=="ACTIVE" {f=1} END {exit !f}'; }
 
 step "4. install-node.sh: download or cache, verify, preflight, enable"
 mkdir -p "$CACHE"
 ( export FLAME_JOIN_TOKEN=$JOIN; "$W/rel/install-node.sh" --control-url "$URL" --runtime --name "$NODE_UNIT" \
-    --prefix "$NODE_PREFIX" --etc "$NODE_ETC" --cache "$CACHE" --node-name "demoinstall-$RUNID" \
+    --prefix "$NODE_PREFIX" --etc "$NODE_ETC" --cache "$CACHE" --node-name "$NN" \
     --set FLAME_VCPUS=2 --set FLAME_MEM_MIB=1024 ) > "$W/node-install.log" 2>&1; rc=$?
 sed 's/^/  | /' "$W/node-install.log"
 [ $rc = 0 ] && ok "install-node.sh exited 0" || { no "install-node.sh failed (exit $rc)"; verdict 1; exit 1; }
@@ -184,9 +147,9 @@ grep -q "INFO     layout .*installed release" "$W/node-install.log" && ok "prefl
 [ "$(stat -c %a "$NODE_ETC/agent.env")" = 600 ] && ok "agent.env is mode 0600" || no "agent.env mode $(stat -c %a "$NODE_ETC/agent.env")"
 systemctl is-active -q "$NODE_UNIT" && systemctl is-enabled "$NODE_UNIT" 2>/dev/null | grep -q runtime \
   && ok "$NODE_UNIT active and enabled (runtime)" || no "$NODE_UNIT: $(systemctl is-active "$NODE_UNIT") $(systemctl is-enabled "$NODE_UNIT" 2>&1)"
-for _ in $(seq 1 50); do node_row "$VERSION" && break; sleep 0.2; done
+for _ in $(seq 1 50); do node_row "$NN" "$VERSION" && break; sleep 0.2; done
 "$NFLAME" node ls 2>&1 | sed 's/^/  /'
-node_row "$VERSION" && ok "the node joined ACTIVE, agent $VERSION" || no "node not ACTIVE with version $VERSION"
+node_row "$NN" "$VERSION" && ok "the node joined ACTIVE, agent $VERSION" || no "node not ACTIVE with version $VERSION"
 
 step "5. one job through the jailed agent the shipped unit started"
 "$NFLAME" image push demo:v1 "$NODE_PREFIX/images/x86_64" 2>&1 | sed 's/^/  image /'
@@ -219,10 +182,6 @@ ctl_journal flamed.service | grep -q 'serve lock lost; exiting' && ok "flamed lo
 
 CSTACK="$CTL_HOME/.local/share/flamethrower/bin/flame-stack --env $CENV"
 CBIN=$CTL_HOME/.local/share/flamethrower/bin
-node_active() { # VERSION: wait until this run's node is ACTIVE with VERSION
-  for _ in $(seq 1 150); do node_row "$1" && return 0; sleep 0.2; done
-  return 1
-}
 
 step "6b. the store: how full it is (runbook, \"The store is full\")"
 ctl "$CSTACK store-status" | sed 's/^/  | /'
@@ -244,7 +203,7 @@ ctl "systemctl --user stop flamed.service && $CSTACK wait && (set -a; . $CENV; s
 for _ in $(seq 1 60); do curl -fsS -o /dev/null "$URL/v1/healthz" 2>/dev/null && break; sleep 1; done
 [ "$(job_state "$J1")" = SUCCEEDED ] && ok "job $J1 is SUCCEEDED again, from its result.json" || no "job $J1 after the rebuild: $("$NFLAME" job get "$J1" 2>&1 | head -1)"
 ctl "set -a; . $CENV; set +a; $CBIN/flame debug audit" > "$W/audit.log" 2>&1 && ok "flame debug audit passes after the rebuild: $(tail -1 "$W/audit.log")" || { no "audit after the rebuild"; tail -5 "$W/audit.log"; }
-node_active "$VERSION" && ok "the node re-registered in the new epoch (ACTIVE)" || no "node not ACTIVE after the rebuild"
+node_active "$NN" "$VERSION" && ok "the node re-registered in the new epoch (ACTIVE)" || no "node not ACTIVE after the rebuild"
 
 step "6d. rotate both tokens (install-control.sh --rotate), then give the node the new join token"
 OLD_API=$API
@@ -257,14 +216,13 @@ FLAME_API_TOKEN=$OLD_API expect_fail "the old API token is refused" 'auth|unauth
 ( export FLAME_JOIN_TOKEN=$JOIN2; "$W/rel/install-node.sh" --runtime --name "$NODE_UNIT" --prefix "$NODE_PREFIX" --etc "$NODE_ETC" --cache "$CACHE" ) \
   > "$W/node-rotate.log" 2>&1 && ok "install-node.sh rerun with the new join token exited 0" || { no "node rerun with the new join token"; tail -5 "$W/node-rotate.log"; }
 [ "$(sed -n 's/^FLAME_JOIN_TOKEN=//p' "$NODE_ETC/agent.env")" = "$JOIN2" ] && ok "agent.env holds the new join token" || no "agent.env join token not updated"
-node_active "$VERSION" && ok "the node is ACTIVE with the new join token" || no "node not ACTIVE after the rotation"
+node_active "$NN" "$VERSION" && ok "the node is ACTIVE with the new join token" || no "node not ACTIVE after the rotation"
 JOIN=$JOIN2
 
 step "7. upgrade in place to a rebuilt release ($V2)"
-DIST=$W/dist2 VERSION=$V2 scripts/build-release.sh 2>&1 | sed 's/^/  /'
-TGZ2=$W/dist2/flamethrower-$V2-linux-amd64.tar.gz
-mkdir -p "$W/rel2" && tar -xzf "$TGZ2" -C "$W/rel2" --strip-components=1
-ctl_copy "$TGZ2" rel2.tgz && ctl "mkdir -p rel2 && tar -xzf rel2.tgz -C rel2 --strip-components=1"
+release_build "$W/dist2" "$V2" "$W/rel2" || no "no second release"
+TGZ2=$TGZ
+ctl_put_release "$TGZ2" "$CTL_HOME/rel2" || no "could not copy the second release to the control host"
 if ctl "$CTL_HOME/rel2/install-control.sh --user" > "$W/ctl-upgrade.log" 2>&1; then ok "install-control.sh --user from $V2 exited 0 (settings and secrets kept)"; sed 's/^/  | /' "$W/ctl-upgrade.log"
 else no "control upgrade failed"; sed 's/^/  | /' "$W/ctl-upgrade.log"; verdict 1; exit 1; fi
 [ "$(ctl "sed -n 's/^FLAME_API_TOKEN=//p' $CENV")" = "$API" ] && ok "the API token survived the upgrade" || no "the upgrade changed the API token"
@@ -273,9 +231,9 @@ ctl_journal flamed.service | grep '"flamed serving"' | tail -1 | grep -q "\"vers
 ( export FLAME_JOIN_TOKEN=""; "$W/rel2/install-node.sh" --runtime --name "$NODE_UNIT" --prefix "$NODE_PREFIX" --etc "$NODE_ETC" --cache "$CACHE" ) \
   > "$W/node-upgrade.log" 2>&1 && ok "install-node.sh from $V2 exited 0 (join token and settings kept)" || no "node upgrade failed"
 grep -E 'restarting|VERDICT|enabled and running' "$W/node-upgrade.log" | sed 's/^/  | /'
-node_active "$V2"
+node_active "$NN" "$V2"
 "$NFLAME" node ls 2>&1 | sed 's/^/  /'
-node_row "$V2" && ok "the node is ACTIVE again with agent $V2 (flame node ls VERSION)" || no "node not ACTIVE on $V2"
+node_row "$NN" "$V2" && ok "the node is ACTIVE again with agent $V2 (flame node ls VERSION)" || no "node not ACTIVE on $V2"
 J2=$("$NFLAME" job submit --image demo:v1 -- sh -c 'echo upgraded > out/who' 2>&1 >/dev/null | sed -n 's/^job_id //p' | head -1)
 timeout 180 "$NFLAME" job wait "$J2" >/dev/null 2>&1
 "$NFLAME" job result "$J2" --extract "$W/out2" >/dev/null 2>&1
@@ -314,19 +272,15 @@ else neg_bad "failing preflight: exit $rc, unit state '$st', $(grep -E 'VERDICT|
 
 step "10. uninstall both"
 "$W/rel2/install-node.sh" --uninstall --prefix "$NODE_PREFIX" 2>&1 | sed 's/^/  | /'
-st=$("$W/rel2/bin/flame" node ls 2>/dev/null | awk -v n="demoinstall-$RUNID" '$1==n {print $5}' | head -1)
+st=$(NFLAME=$W/rel2/bin/flame node_state "$NN")
 ctl "$CTL_HOME/rel2/install-control.sh --user --uninstall --purge" 2>&1 | sed 's/^/  | /'
 UNINSTALLED=1
 left=()
 for p in "$NODE_PREFIX" "$NODE_ETC/agent.env" "$NODE_STATE" "/run/systemd/system/$NODE_UNIT.service" \
   "/run/systemd/system/multi-user.target.wants/$NODE_UNIT.service"; do [ -e "$p" ] && left+=("$p"); done
-for p in .local/share/flamethrower .config/flamethrower/control.env .config/systemd/user/flamed.service .config/systemd/user/flamed-stack.service; do
-  ctl "test -e $CTL_HOME/$p" && left+=("$CTL_HOME/$p")
-done
-nc=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | wc -l)
-nv=$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" | wc -l)
-[ ${#left[@]} = 0 ] && [ "$nc" = 0 ] && [ "$nv" = 0 ] && ok "nothing left: no file, unit, container ($nc) or volume ($nv) of the run" \
-  || no "left behind: ${left[*]} containers=$nc volumes=$nv"
+cleft=$(ctl_left "$CTL_HOME/.local/share/flamethrower" "$CTL_HOME/.config/flamethrower" "$PROJECT")
+[ ${#left[@]} = 0 ] && [ -z "$cleft" ] && ok "nothing left: no file, unit, container, volume or network of the run" \
+  || no "left behind: ${left[*]} $(tr '\n' ' ' <<<"$cleft")"
 [ "$st" = LEFT ] && ok "uninstalling the node drained and deregistered it first (LEFT)" || no "node state after uninstall: '$st'"
 mkdir -p "$NODE_PREFIX" && echo canary > "$NODE_PREFIX/canary"
 [ -e "$NODE_PREFIX" ] && neg_ok "a file planted in the uninstalled prefix is found by the same check" || neg_bad "the leftover check missed a planted file"

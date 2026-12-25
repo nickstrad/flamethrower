@@ -9,6 +9,7 @@ is on `main`. Planned work (PLAN.md section 13 items not yet built, slice 9) is 
 |---|---|---|
 | [context.md](context.md) | System context: the submitter and the operator, Flamethrower as one box, and the two things outside it that it drives (Firecracker with its jailer, and each node's Linux host) | `14582dd`, 2026-12-25 |
 | [containers.md](containers.md) | The four binaries, the attempt guard, the microVM, Postgres, the object store and a node's local state, with every connection: protocol, direction, who dials whom, which token or credential | `14582dd`, 2026-12-25 |
+| [deployment.md](deployment.md) | Deployment: the same containers on two hosts, as `make demo-cluster` installs them. The control plane as an unprivileged user on one host, agents as root on another, the two ports that cross the network between them, and what never does | `5ca19af` plus chunk n1, 2026-12-25 |
 | [operator-paths.md](operator-paths.md) | The four operator commands in `flame` that bypass `flamed`: preflight and the debug audit with `flamed`'s credentials, and VMs booted on the local host | `14582dd`, 2026-12-25 |
 | [flamed-components.md](flamed-components.md) | Inside `flamed`: the HTTP API, the use cases, the reaper, maintenance (rebuild, GC), the two store adapters and the metrics exporter | `14582dd`, 2026-12-25 |
 | [commit-rule.md](commit-rule.md) | A dynamic diagram: one `Complete`, numbered, through those components; intent in Postgres, commit in the bucket, confirm in Postgres (PLAN.md section 2.3) | `14582dd`, 2026-12-25 |

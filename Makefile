@@ -22,7 +22,7 @@ GOBUILD := CGO_ENABLED=0 $(GO) build -trimpath -buildvcs=false
 CMDS := flame flamed flame-agent flame-init
 
 .PHONY: all build cross test test-prop test-int test-seeds test-s3-restart test-vm deps-up deps-down vet fmt sqlc \
-        release images preflight demo-install demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
+        release images preflight demo-install demo-cluster demo-cluster-lab-agent demo-s0 demo-s1 demo-s2 demo-s3 demo-s4 demo-s5 demo-s6 demo-s7 demo-s8 probe-s8 gate clean
 
 all: build
 
@@ -97,6 +97,20 @@ release: images
 # a job, lose the lock, upgrade, uninstall (scripts/demo-install.sh; root; boots VMs).
 demo-install: build images
 	scripts/demo-install.sh
+
+# Flamethrower on two hosts (PLAN.md D40): the control plane installed on CLUSTER_CTL_SSH
+# as an unprivileged user, two agents installed on this host as root, everything across
+# CLUSTER_CTL_ADDR (scripts/demo-cluster.sh; root; boots VMs). It needs the second host, so
+# the gate and CI do not run it. demo-cluster-lab-agent is the staged leg, an agent on the
+# control host: it prints VERDICT: PENDING with the commands until that host gives its user
+# KVM and root for the node install.
+CLUSTER_CTL_SSH ?= nick@100.70.66.48
+CLUSTER_CTL_ADDR ?= 100.70.66.48
+demo-cluster: build images
+	DEMO_CTL_SSH='$(CLUSTER_CTL_SSH)' DEMO_CTL_ADDR='$(CLUSTER_CTL_ADDR)' scripts/demo-cluster.sh
+
+demo-cluster-lab-agent:
+	DEMO_CTL_SSH='$(CLUSTER_CTL_SSH)' DEMO_CTL_ADDR='$(CLUSTER_CTL_ADDR)' scripts/demo-cluster-lab-agent.sh
 
 preflight: build
 	$(BIN)/flame preflight

@@ -4,7 +4,8 @@ The processes and stores that make up Flamethrower, and every connection between
 [context.md](context.md) is the level above; [flamed-components.md](flamed-components.md)
 and [agent-components.md](agent-components.md) open the two services. The operator's tools
 that reach the stores directly, without `flamed`, are drawn apart in
-[operator-paths.md](operator-paths.md). Notation and upkeep: [README.md](README.md).
+[operator-paths.md](operator-paths.md). Which host each container runs on in an installed
+cluster, and what crosses the network between hosts, is in [deployment.md](deployment.md). Notation and upkeep: [README.md](README.md).
 
 Checked against the code at `14582dd` (2026-12-25).
 
