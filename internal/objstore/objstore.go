@@ -84,6 +84,9 @@ type Store interface {
 	PresignPut(ctx context.Context, key string, ttl time.Duration, createIfAbsent bool) (Signed, error)
 	// PresignGet signs a GET of key valid for ttl.
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (Signed, error)
+	// PresignHead signs a HEAD of key valid for ttl (the agent's check after a 412 on its
+	// own PUT, PLAN.md section 2.3).
+	PresignHead(ctx context.Context, key string, ttl time.Duration) (Signed, error)
 }
 
 // Sentinel errors. Each wraps one domain error kind.

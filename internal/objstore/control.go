@@ -54,3 +54,8 @@ func (f ForControl) PresignGet(ctx context.Context, key string, ttl time.Duratio
 	s, err := f.S.PresignGet(ctx, key, ttl)
 	return control.Signed{Method: s.Method, URL: s.URL, Headers: s.Headers}, err
 }
+
+func (f ForControl) PresignHead(ctx context.Context, key string, ttl time.Duration) (control.Signed, error) {
+	s, err := f.S.PresignHead(ctx, key, ttl)
+	return control.Signed{Method: s.Method, URL: s.URL, Headers: s.Headers}, err
+}

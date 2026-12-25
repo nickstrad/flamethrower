@@ -154,7 +154,12 @@ func (c *Client) Heartbeat(ctx context.Context, req agent.HeartbeatReq) (agent.H
 }
 
 func agentSigned(s SignedDTO) agent.SignedURL {
-	return agent.SignedURL{Method: s.Method, URL: s.URL, Headers: s.Headers}
+	u := agent.SignedURL{Method: s.Method, URL: s.URL, Headers: s.Headers}
+	if s.Head != nil {
+		h := agentSigned(*s.Head)
+		u.Head = &h
+	}
+	return u
 }
 
 func (c *Client) Claim(ctx context.Context, sid domain.SessionID, cid domain.ClaimID, free agent.Capacity) ([]agent.Grant, error) {

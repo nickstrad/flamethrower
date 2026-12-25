@@ -59,6 +59,7 @@ func RunWith(t *testing.T, opts Options, newStore func(t *testing.T) objstore.St
 	t.Run("LostResponseOwnBodyWon", c.lostResponseOwnWon)
 	t.Run("LostResponseReplace", c.lostResponseReplace)
 	t.Run("SignedGet", c.signedGet)
+	t.Run("SignedHead", c.signedHead)
 	t.Run("SignedConditionalPut", c.signedConditionalPut)
 	t.Run("SignedPutUnconditional", c.signedPutUnconditional)
 	t.Run("SignedURLBoundToKeyAndMethod", c.signedBound)
@@ -628,6 +629,54 @@ func (c *suite) signedGet(t *testing.T) {
 	}
 	if code, _ := send(t, miss, nil, nil); code != http.StatusNotFound {
 		t.Fatalf("signed GET of absent key = %d; want 404", code)
+	}
+}
+
+// A signed HEAD answers the object's size and nothing else (PLAN.md section 2.3: the
+// agent's check after a 412 on its own PUT), and is bound to its method.
+func (c *suite) signedHead(t *testing.T) {
+	ctx, st := ctxFor(t), c.newStore(t)
+	key := "jobs/j7/attempts/a1/output.tar"
+	if err := st.Put(ctx, key, []byte("twelve bytes")); err != nil {
+		t.Fatal(err)
+	}
+	s, err := st.PresignHead(ctx, key, time.Minute)
+	if err != nil {
+		t.Fatalf("PresignHead: %v", err)
+	}
+	if s.Method != http.MethodHead {
+		t.Fatalf("method %q; want HEAD", s.Method)
+	}
+	var length int64 = -1
+	code, b := send(t, s, nil, nil)
+	if code != http.StatusOK || len(b) != 0 {
+		t.Fatalf("signed HEAD = %d with %d body bytes; want 200 and no body", code, len(b))
+	}
+	req, err := http.NewRequest(s.Method, s.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range s.Headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		t.Fatalf("signed HEAD: %v", err)
+	}
+	length = resp.ContentLength
+	_ = resp.Body.Close()
+	if length != int64(len("twelve bytes")) {
+		t.Fatalf("signed HEAD Content-Length = %d; want %d", length, len("twelve bytes"))
+	}
+	if code, _ := send(t, objstore.Signed{Method: http.MethodGet, URL: s.URL, Headers: s.Headers}, nil, nil); code != http.StatusForbidden {
+		t.Fatalf("HEAD URL used for GET = %d; want 403", code)
+	}
+	miss, err := st.PresignHead(ctx, "jobs/j7/attempts/a1/absent", time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := send(t, miss, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("signed HEAD of absent key = %d; want 404", code)
 	}
 }
 

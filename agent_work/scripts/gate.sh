@@ -4,6 +4,8 @@
 # Usage: agent_work/scripts/gate.sh <base-ref>
 # Env: GATE_SKIP_INT=1 skips `make test-int` (reported as PENDING, the gate then fails
 #      unless GATE_ALLOW_PENDING=1).
+#      GATE_LOG_DIR=DIR keeps the gate's test logs (test-fast, test-int, seeds,
+#      s3-restart, selftest) in DIR when it exits; CI uploads them. Verdicts do not change.
 # Takes the host-wide lock /run/lock/flamethrower-gate.lock for its heavy parts so two
 # gates in different worktrees queue instead of colliding on vm-1's four vCPUs.
 set -u
@@ -17,7 +19,12 @@ step() { echo "== gate: $*"; }
 bad() { echo "GATE FAIL: $*"; FAIL=1; }
 
 TMPB=$(mktemp -d /tmp/flamethrower-gate.XXXXXX)
-trap 'rm -rf "$TMPB"' EXIT
+keep_logs() {
+  [ -n "${GATE_LOG_DIR:-}" ] || return 0
+  mkdir -p "$GATE_LOG_DIR" && cp "$TMPB"/*.log "$GATE_LOG_DIR"/ 2>/dev/null
+  return 0
+}
+trap 'keep_logs; rm -rf "$TMPB"' EXIT
 
 exec 9>/run/lock/flamethrower-gate.lock
 step "waiting for the host-wide gate lock"
@@ -30,7 +37,11 @@ go vet ./... || bad "go vet"
 step "go build"
 go build -o "$TMPB/" ./cmd/... || bad "go build"
 step "go test (fast budget)"
-go test ./... || bad "go test"
+# -v into a log so a test that skipped is named, not silent (the gate runs as root on vm-1
+# and in CI so the root-only tests run; a skip here says which did not).
+go test -v ./... > "$TMPB/test-fast.log" 2>&1 || { grep -E -- '^(FAIL|panic)|^\s+--- FAIL|^--- FAIL' "$TMPB/test-fast.log" | tail -60; bad "go test"; }
+grep -E -- '^(ok|FAIL)' "$TMPB/test-fast.log" | grep -c '^ok' | sed 's/^/gate: fast-budget packages ok: /'
+grep -E -- '^ *--- SKIP:' "$TMPB/test-fast.log" | sed 's/^ */gate: fast-budget skip: /'
 step "go test -race (changed packages)"
 CHANGED=$(git diff --name-only "$BASE" -- '*.go' | xargs -r -n1 dirname | sort -u | sed 's#^#./#')
 if [ -n "$CHANGED" ]; then

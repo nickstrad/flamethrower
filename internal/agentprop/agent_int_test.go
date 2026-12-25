@@ -22,8 +22,9 @@
 //     and the agent that comes back is told to drain and leaves the same way;
 //   - evict / session expiry: the agent kills its VMs, keeps running and registers a new
 //     session; superseded: Run returns ErrSuperseded and every VM is dead;
-//   - a restart (kill -9) or a crash at agent.after_session_file registers again at
-//     once; a crash at agent.after_register registers again within the session TTL;
+//   - a restart (kill -9) or a crash at agent.after_session_file or agent.after_register
+//     registers again at once (the session file is written before Register, PLAN.md
+//     section 13.1);
 //
 // and after the repair phase (faults stop, the agent is up): every job is terminal with
 // a result, no attempt is live and no VM runs, so every grant ended as Complete, a stop
@@ -407,6 +408,17 @@ func (t trWrap) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size in
 		return errTrFault
 	}
 	return err
+}
+
+func (t trWrap) Head(ctx context.Context, u agent.SignedURL) (int64, error) {
+	w := t.in.w
+	if t.in.dead.Load() {
+		return 0, errDead
+	}
+	w.inflight.Add(1)
+	w.act.Add(1)
+	defer func() { w.inflight.Add(-1); w.act.Add(1) }()
+	return w.xfer.Head(ctx, u)
 }
 
 // runWrap records every VM: which instance ran it and when it started and ended.
@@ -1183,11 +1195,12 @@ func (w *world) restart(rt *rapid.T) {
 }
 
 // crashRegister crashes a starting agent at one of the register crash points, then
-// starts it again. After agent.after_session_file the file names the new session and the
-// next start supersedes it at once. After agent.after_register the file still names the
-// previous session, so flamed answers node_busy until the crashed session's TTL runs
-// out: review minor a6, deferred (agent_work/questions/2026-12-23-deferred-review-minors.md).
-// The oracle holds today's bound: registration recovers within the session TTL.
+// starts it again. The session file is written before Register and names the new
+// session and the one live before it (PLAN.md section 13.1). After
+// agent.after_session_file flamed still holds the previous session and the next start
+// supersedes it; after agent.after_register flamed holds the new one and the next start
+// supersedes that. Either way it registers at once: no node_busy until the session TTL
+// (review minor a6, fixed by chunk n5-agent).
 func (w *world) crashRegister(rt *rapid.T) {
 	if !w.budget() {
 		return
@@ -1208,11 +1221,7 @@ func (w *world) crashRegisterAt(rt *rapid.T, point string) {
 	if in.crashAt != point {
 		rt.Fatalf("crash at %s: the instance ended otherwise (returned=%v err=%v)", point, in.returned, in.err)
 	}
-	bound := tick
-	if point == "agent.after_register" {
-		bound = sessionTTL + reaperTick + hbEvery + 2*tick
-	}
-	w.ensureLive(bound, "registration after a crash at "+point)
+	w.ensureLive(tick, "registration after a crash at "+point)
 }
 
 // crashRun arms one of the attempt crash points; the next attempt to reach it kills the

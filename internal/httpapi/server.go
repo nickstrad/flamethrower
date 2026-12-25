@@ -237,7 +237,12 @@ func pathNode(r *http.Request) (domain.NodeID, error) {
 }
 
 func signedDTO(s control.Signed) SignedDTO {
-	return SignedDTO{Method: s.Method, URL: s.URL, Headers: s.Headers}
+	d := SignedDTO{Method: s.Method, URL: s.URL, Headers: s.Headers}
+	if s.Head != nil {
+		h := signedDTO(*s.Head)
+		d.Head = &h
+	}
+	return d
 }
 
 // ---- CLI routes ----

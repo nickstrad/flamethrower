@@ -117,6 +117,8 @@ type SignedDTO struct {
 	Method  string            `json:"method"`
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// Head, in an UploadsResponse, is a signed HEAD of the same key (PLAN.md 2.3, D32).
+	Head *SignedDTO `json:"head,omitempty"`
 }
 
 // ResultResponse is GET /v1/jobs/{id}/result.

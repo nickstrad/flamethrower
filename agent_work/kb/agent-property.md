@@ -79,11 +79,18 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   The coverage verdict requires it. The agent re-registers inside one `Run` (fence
   reason `expired`), so the instance that was stalled is the one that leaves. The answered
   question is `agent_work/questions/answered/2026-12-23-drain-of-lost-node.md`.
-- *Bounds hold today's design, including two deferred minors.* The drain bound allows
-  one Complete backoff past the deadline (a4) and registration after a crash at
-  `agent.after_register` is allowed the session TTL (a6); both point at
-  `agent_work/questions/2026-12-23-deferred-review-minors.md`. Tighten them when those
-  are fixed.
+- *Bounds hold today's design, including one deferred minor.* The drain bound allows
+  one Complete backoff past the deadline (a4, the `fable/drain-deadline` chain).
+  Registration after a crash at `agent.after_register` was allowed the session TTL (a6)
+  until chunk n5-agent wrote the session file before Register (PLAN.md 13.1); both
+  register crash points now have the bound `tick` (`crashRegisterAt`). Green at that
+  change: `MODEL COVERAGE TestAgentAgainstControlPlane: 15/15`, about 100 s.
+- *Reasons since D32 (chunk n5-agent).* A `failGet` fault consumed by a staging fetch now
+  ends the attempt `stage_failed`, not `stage_timeout`; only the `hangGet` hold reaches
+  `stage_timeout`, and only `hangPut` reaches `stopped:collect_timeout` (the coverage list
+  is unchanged and still requires both). `losePut` (the write landed, the reply was lost)
+  now exercises the agent's HEAD after the retried PUT's 412 through the in-memory
+  store's signed HEAD; same size, so it is still done.
 - *Cost.* About 6 to 15 s of real time per case (the scenario actions plus 14 random
   actions, `maxActions`; rapid's Repeat draws about 30 steps and the rest are no-ops).
   Default 2 cases per subtest (`caseBudget`), about 55 to 70 s in all; `-rapid.checks=N`

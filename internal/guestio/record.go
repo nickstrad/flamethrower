@@ -16,6 +16,17 @@ const BlockSize = 4096
 // a record carries no payload: PayloadLen and EntryCount are 0 and PayloadSHA256 is zero.
 const FlagOverflow uint32 = 1
 
+// FlagInvalid marks a record committed because /work/out broke the tar rules (a link,
+// device, FIFO, socket or other special file, or a tree past the limits): the guest
+// refuses to pack it and says so instead of committing nothing (PLAN.md D32). Like an
+// overflow record it carries no payload. A reader that predates this flag rejects the
+// record as an unknown flag (ErrBadRecord), which the agent also classifies
+// output_invalid, so the format version does not change.
+const FlagInvalid uint32 = 2
+
+// knownFlags is every flag bit this package reads and writes.
+const knownFlags = FlagOverflow | FlagInvalid
+
 // FormatVersion is the only record format version this package reads and writes.
 const FormatVersion uint32 = 1
 
@@ -80,6 +91,13 @@ type Record struct {
 // Overflow reports whether the record carries FlagOverflow.
 func (r Record) Overflow() bool { return r.Flags&FlagOverflow != 0 }
 
+// Invalid reports whether the record carries FlagInvalid.
+func (r Record) Invalid() bool { return r.Flags&FlagInvalid != 0 }
+
+// NoPayload reports whether the record is one of the payload-less kinds (overflow or
+// invalid).
+func (r Record) NoPayload() bool { return r.Flags&knownFlags != 0 }
+
 // parseAttemptID turns 32 lowercase hex digits into 16 raw bytes.
 func parseAttemptID(s string) ([16]byte, error) {
 	var out [16]byte
@@ -100,18 +118,21 @@ func parseAttemptID(s string) ([16]byte, error) {
 
 // check enforces the field rules shared by EncodeRecord and DecodeRecord.
 func (r Record) check() error {
-	if r.Flags&^FlagOverflow != 0 {
-		return fmt.Errorf("unknown flag bits %#x", r.Flags&^FlagOverflow)
+	if r.Flags&^knownFlags != 0 {
+		return fmt.Errorf("unknown flag bits %#x", r.Flags&^knownFlags)
 	}
-	if r.Overflow() && (r.PayloadLen != 0 || r.EntryCount != 0 || r.PayloadSHA256 != [32]byte{}) {
-		return errors.New("overflow record must have no payload, no entries and a zero digest")
+	if r.Overflow() && r.Invalid() {
+		return errors.New("a record is overflow or invalid, not both")
+	}
+	if r.NoPayload() && (r.PayloadLen != 0 || r.EntryCount != 0 || r.PayloadSHA256 != [32]byte{}) {
+		return errors.New("an overflow or invalid record must have no payload, no entries and a zero digest")
 	}
 	return nil
 }
 
 // EncodeRecord returns the BlockSize-byte block 0 for r. It fails with ErrBadRecord if
-// the attempt ID is malformed, a flag bit is unknown, or an overflow record declares a
-// payload.
+// the attempt ID is malformed, a flag bit is unknown, both flags are set, or an overflow
+// or invalid record declares a payload.
 func EncodeRecord(r Record) ([]byte, error) {
 	id, err := parseAttemptID(r.AttemptID)
 	if err != nil {

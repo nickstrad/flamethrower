@@ -75,7 +75,8 @@ const (
 )
 
 var completionReasons = []string{domain.ReasonOK, domain.ReasonRunTimeout, domain.ReasonStageTimeout,
-	domain.ReasonCollectTimeout, domain.ReasonBlobCorrupt, domain.ReasonGuestCrashed, domain.ReasonOutputInvalid,
+	domain.ReasonCollectTimeout, domain.ReasonStageFailed, domain.ReasonCollectFailed, domain.ReasonArtifactConflict,
+	domain.ReasonBlobCorrupt, domain.ReasonGuestCrashed, domain.ReasonOutputInvalid,
 	domain.ReasonOutputTooLarge, domain.ReasonExitNonzero, completionLost, completionOther}
 
 func completionReason(r string) string {

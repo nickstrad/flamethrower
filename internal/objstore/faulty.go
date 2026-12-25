@@ -27,6 +27,7 @@ const (
 	OpDelete         Op = "Delete"
 	OpPresignPut     Op = "PresignPut"
 	OpPresignGet     Op = "PresignGet"
+	OpPresignHead    Op = "PresignHead"
 )
 
 // Point names a boundary around the inner call.
@@ -323,6 +324,19 @@ func (f *Faulty) PresignPut(ctx context.Context, key string, ttl time.Duration, 
 	var s Signed
 	err := f.around(ctx, OpPresignPut, key, func() (err error) {
 		s, err = f.inner.PresignPut(ctx, key, ttl, createIfAbsent)
+		return err
+	})
+	if err != nil {
+		return Signed{}, err
+	}
+	return s, nil
+}
+
+// PresignHead implements Store.
+func (f *Faulty) PresignHead(ctx context.Context, key string, ttl time.Duration) (Signed, error) {
+	var s Signed
+	err := f.around(ctx, OpPresignHead, key, func() (err error) {
+		s, err = f.inner.PresignHead(ctx, key, ttl)
 		return err
 	})
 	if err != nil {

@@ -63,6 +63,7 @@ var notModelledOps = map[objstore.Op]string{
 	objstore.OpReplaceIfMatch: "PutTag moving a tag (submit family)",
 	objstore.OpDelete:         "GC only: rebuild_int_test.go",
 	objstore.OpPresignPut:     "Uploads, which the model does not call (the fake agent writes directly)",
+	objstore.OpPresignHead:    "Uploads (the HEAD an agent sends after a 412 on its own PUT, D32), which the model does not call",
 }
 
 // disruptCall is one call the disrupt action can disturb: the store operations it can

@@ -3,7 +3,8 @@
 // What these tests prove: a tree written with WriteDriveEntries or WriteDrive reads back
 // through ReadDrive to the same record and payload and extracts to the same tree (I9,
 // I13); an output larger than the device commits an overflow record that reads back with
-// no payload; an all-zero device, a crash at any write or sync before the record lands
+// no payload; a tree breaking a tar rule or limit commits an invalid record that reads
+// back with no payload (D32); an all-zero device, a crash at any write or sync before the record lands
 // (even over a drive that held an earlier commit), a short payload, a truncated device,
 // a flipped payload or record byte, a wrong attempt, a declared length past the device
 // and over-limit contents are each rejected with their typed error; ReadDrive never reads
@@ -23,6 +24,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"pgregory.net/rapid"
@@ -530,23 +532,86 @@ func TestWriteDriveRefusesInvalidTreeWithoutCommitting(t *testing.T) {
 			t.Errorf("%s: drive reads %v, want ErrNotCommitted", name, err)
 		}
 	}
-	src := t.TempDir()
-	if err := os.Symlink("/etc/passwd", filepath.Join(src, "link")); err != nil {
-		t.Fatal(err)
-	}
 	f := newDrive(t, dir, DriveSizeFor(1<<20))
-	if _, err := WriteDrive(f, attempt, 0, src, DriveSizeFor(1<<20), DefaultLimits()); !errors.Is(err, ErrTarInvalid) {
-		t.Errorf("symlink in output: got %v, want ErrTarInvalid", err)
-	}
-	_ = f.Close()
-	if _, _, err := readDriveFile(t, f.Name(), attempt, DefaultLimits()); !errors.Is(err, ErrNotCommitted) {
-		t.Errorf("symlink in output: drive reads %v, want ErrNotCommitted", err)
-	}
 	for _, bad := range []string{"", "ABCDEF0123456789abcdef0123456789"} {
 		if _, err := WriteDriveEntries(f, bad, 0, nil, DriveSizeFor(1<<20), DefaultLimits()); !errors.Is(err, ErrBadRecord) {
 			t.Errorf("attempt %q: got %v, want ErrBadRecord", bad, err)
 		}
 	}
+}
+
+// Pins: I9, D32. A tree that breaks a tar rule or a limit (a symlink, a FIFO, too many
+// entries) is committed as an invalid record with no payload, over a drive that may hold
+// an earlier commit and a partly written payload; it reads back as that record, and the
+// error names the cause.
+func TestWriteDriveCommitsInvalidForABadTree(t *testing.T) {
+	parent := t.TempDir()
+	attempt := "0123456789abcdef0123456789abcdef"
+	rapid.Check(t, func(t *rapid.T) {
+		src, done := scratch(t, parent, "src")
+		defer done()
+		entries := genTree().Draw(t, "tree")
+		for _, e := range entries {
+			p := filepath.Join(src, filepath.FromSlash(e.Name))
+			if e.Dir {
+				if err := os.MkdirAll(p, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(p, e.Data, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		lim := DefaultLimits()
+		bad := rapid.SampledFrom([]string{"symlink", "fifo", "dangling", "limit"}).Draw(t, "bad")
+		var want error = ErrTarInvalid
+		switch bad {
+		case "symlink":
+			if err := os.Symlink("/etc/passwd", filepath.Join(src, "ZZ-link")); err != nil {
+				t.Fatal(err)
+			}
+		case "dangling":
+			if err := os.Symlink("nowhere", filepath.Join(src, "AA-link")); err != nil {
+				t.Fatal(err)
+			}
+		case "fifo":
+			if err := syscall.Mkfifo(filepath.Join(src, "M-fifo"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		case "limit":
+			if err := os.WriteFile(filepath.Join(src, "EXTRA"), []byte("x"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lim.MaxEntries = len(entries) // one fewer than the tree now holds
+			want = ErrLimit
+		}
+		dir, ddone := scratch(t, parent, "drv")
+		defer ddone()
+		size := DriveSizeFor(1 << 20)
+		f := newDrive(t, dir, size)
+		// An earlier commit on the same drive must not survive.
+		if _, err := WriteDriveEntries(f, attempt, 9, []Entry{{Name: "old", Data: []byte("old")}}, size, DefaultLimits()); err != nil {
+			t.Fatal(err)
+		}
+		exit := rapid.Int32().Draw(t, "exit")
+		rec, err := WriteDrive(f, attempt, exit, src, size, lim)
+		_ = f.Close()
+		if !errors.Is(err, ErrOutputRejected) || !errors.Is(err, want) {
+			t.Fatalf("%s: got %v, want ErrOutputRejected wrapping %v", bad, err, want)
+		}
+		wantRec := Record{AttemptID: attempt, Flags: FlagInvalid, ExitCode: exit}
+		if rec != wantRec {
+			t.Fatalf("%s: wrote %+v, want %+v", bad, rec, wantRec)
+		}
+		got, payload, err := readDriveFile(t, f.Name(), attempt, DefaultLimits())
+		if err != nil || payload != nil || got != wantRec || !got.Invalid() {
+			t.Fatalf("%s: read back %+v payload=%v err=%v; want %+v and no payload", bad, got, payload != nil, err, wantRec)
+		}
+	})
 }
 
 func TestWriteOverflowAndEmptyOutput(t *testing.T) {

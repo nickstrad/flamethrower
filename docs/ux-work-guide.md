@@ -70,7 +70,7 @@ that result never changes afterwards.
 |---|---|
 | `/work` | The working directory your command starts in. A RAM-backed filesystem of `--scratch-mib` MiB. |
 | `/work/in/<name>` | Each input file, under the name you gave it. |
-| `/work/out/` | Everything you leave here, including subdirectories, becomes the job's output. |
+| `/work/out/` | Everything you leave here, including subdirectories, becomes the job's output. Regular files and directories only: a symlink, device, FIFO or socket anywhere in it fails the attempt as `output_invalid` (the console log names the file). |
 | `/work/tmp/` | Scratch space; not kept. |
 | stdout and stderr | Both go to the console log. |
 | Network | None. The VM has no network device. |
@@ -159,7 +159,10 @@ Two more time limits exist that you cannot set. Each node has **2 minutes** to f
 image and inputs and prepare the VM (the *stage* budget), and **2 minutes** after the VM
 stops to verify and upload the output (the *collect* budget). Running out of either fails
 the attempt as `stage_timeout` or `collect_timeout`, which is charged and retried like any
-other failure. In practice only very large inputs on a slow link come near them.
+other failure. In practice only very large inputs on a slow link come near them. A stage
+or collect step that fails before its budget runs out (the store refuses a download or an
+upload, a drive cannot be written) is `stage_failed` or `collect_failed` instead, charged
+and retried the same way.
 
 The sizing rules are checked when you submit, and a job that breaks them is refused at
 once (see section 4). A job that is valid but larger than every node currently in the
@@ -251,7 +254,7 @@ result: attempts_exhausted exit=7
 | Attempt ends as | Why | Charged? | What you see |
 |---|---|---|---|
 | `SUCCEEDED` (`ok`) | exit 0, output verified | n/a | the job succeeds |
-| `FAILED` | `exit_nonzero`, `guest_crashed` (VM died, often out of memory), `output_too_large`, `output_invalid`, `stage_timeout`, `collect_timeout`, `blob_corrupt` | yes | retried while attempts remain |
+| `FAILED` | `exit_nonzero`, `guest_crashed` (VM died, often out of memory), `output_too_large`, `output_invalid` (`out/` held a link or special file, or a bad record), `stage_timeout` / `collect_timeout` (a budget ran out), `stage_failed` / `collect_failed` (a step failed before its budget did), `blob_corrupt`, `artifact_conflict` (the attempt's own key in the store held a different object) | yes | retried while attempts remain |
 | `TIMED_OUT` (`run_timeout`) | ran past `--timeout` | yes | retried while attempts remain |
 | `LOST` | the node stopped answering (crashed, lost power, cut off) or stopped the VM itself | yes, even if your command never started | retried on another node |
 | `ABANDONED` | the node was drained and handed the job back | no | retried, not counted |

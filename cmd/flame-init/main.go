@@ -6,7 +6,9 @@
 // every child as PID 1; when the command exits, kills whatever remains; packs /work/out
 // onto the output drive (/dev/vdc), payload first and commit record last, each flushed;
 // then powers off. If anything fails before the command runs it powers off without
-// committing, which the host classifies as guest_crashed.
+// committing, which the host classifies as guest_crashed. If /work/out holds a link or
+// special file (or breaks a tar limit) it commits a record with the invalid flag and no
+// payload, which the host classifies as output_invalid (PLAN.md D32).
 //
 // Imports: the standard library, golang.org/x/sys and internal/guestio only (enforced by
 // agent_work/scripts/check-imports.sh).
@@ -134,6 +136,9 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("input drive: %w", err)
 	}
+	if inRec.Flags != 0 {
+		return fmt.Errorf("input drive: record carries flags %#x; an input has a payload", inRec.Flags)
+	}
 	_ = in.Close()
 	if err := guestio.ExtractTar(payload, inRec.EntryCount, work, lim); err != nil {
 		return fmt.Errorf("unpack input: %w", err)
@@ -169,7 +174,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("output drive size: %w", err)
 	}
-	if _, err := guestio.WriteDrive(out, attempt, int32(code), work+"/out", osize, lim); err != nil {
+	if _, err := guestio.WriteDrive(out, attempt, int32(code), work+"/out", osize, lim); errors.Is(err, guestio.ErrOutputRejected) {
+		// Committed with the invalid flag: say why on the console, where the user reads it.
+		console(fmt.Sprintf("flame-init: /work/out not published: %v", err))
+	} else if err != nil {
 		return fmt.Errorf("commit output: %w", err)
 	}
 	return out.Close()

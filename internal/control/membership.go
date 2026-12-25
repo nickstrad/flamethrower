@@ -183,7 +183,8 @@ func (s *Service) Claim(ctx context.Context, sid domain.SessionID, cid domain.Cl
 }
 
 // Uploads returns signed create-if-absent PUT URLs for files under one attempt's prefix:
-// "outcome.json", "output.tar", or "log/NNNNNN.log".
+// "outcome.json", "output.tar", or "log/NNNNNN.log", each with a signed HEAD of the same
+// key for the check that follows a 412 (PLAN.md section 2.3, D32).
 func (s *Service) Uploads(ctx context.Context, sid domain.SessionID, aid domain.AttemptID, names []string) (map[string]Signed, error) {
 	if len(names) > 64 {
 		return nil, errf(domain.ErrValidation, "too many names")
@@ -217,6 +218,11 @@ func (s *Service) Uploads(ctx context.Context, sid domain.SessionID, aid domain.
 		if err != nil {
 			return nil, err
 		}
+		head, err := s.obj.PresignHead(ctx, k.String(), s.cfg.SignedTTL)
+		if err != nil {
+			return nil, err
+		}
+		sg.Head = &head
 		out[n] = sg
 	}
 	return out, nil

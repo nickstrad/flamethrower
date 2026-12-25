@@ -16,18 +16,21 @@ const (
 
 // Reasons an attempt ends, as recorded in outcome.json.
 const (
-	ReasonOK             = "ok"
-	ReasonRunTimeout     = "run_timeout"
-	ReasonStageTimeout   = "stage_timeout"
-	ReasonCollectTimeout = "collect_timeout"
-	ReasonBlobCorrupt    = "blob_corrupt"
-	ReasonGuestCrashed   = "guest_crashed"
-	ReasonOutputInvalid  = "output_invalid"
-	ReasonOutputTooLarge = "output_too_large"
-	ReasonExitNonzero    = "exit_nonzero"
-	ReasonRunnerFailed   = "runner_failed"
-	ReasonStopped        = "stopped"
-	ReasonSelfFenced     = "self_fenced"
+	ReasonOK               = "ok"
+	ReasonRunTimeout       = "run_timeout"
+	ReasonStageTimeout     = "stage_timeout"     // the stage budget ran out (D32: and nothing else)
+	ReasonCollectTimeout   = "collect_timeout"   // the collect budget ran out (D32: and nothing else)
+	ReasonStageFailed      = "stage_failed"      // a stage step failed before its budget ended (D32)
+	ReasonCollectFailed    = "collect_failed"    // a collect step failed before its budget ended (D32)
+	ReasonArtifactConflict = "artifact_conflict" // the attempt's own key holds a different object (D32)
+	ReasonBlobCorrupt      = "blob_corrupt"
+	ReasonGuestCrashed     = "guest_crashed"
+	ReasonOutputInvalid    = "output_invalid"
+	ReasonOutputTooLarge   = "output_too_large"
+	ReasonExitNonzero      = "exit_nonzero"
+	ReasonRunnerFailed     = "runner_failed"
+	ReasonStopped          = "stopped"
+	ReasonSelfFenced       = "self_fenced"
 )
 
 // HostEvent is what the agent did to (or saw of) the attempt before reading the output
@@ -42,6 +45,8 @@ const (
 	HostStageTimeout                     // stage budget ran out (VM may never have started)
 	HostCollectTimeout                   // collect budget ran out
 	HostBlobCorrupt                      // a fetched blob failed its digest
+	HostStageFailed                      // a stage step failed before the stage budget ended (D32)
+	HostCollectFailed                    // a collect step failed before the collect budget ended (D32)
 )
 
 // DriveStatus is what verifying the output drive found.
@@ -79,6 +84,10 @@ func Classify(ev HostEvent, drive DriveStatus, exitCode int) Classification {
 		return Classification{State: AttemptFailed, Reason: ReasonCollectTimeout}
 	case HostBlobCorrupt:
 		return Classification{State: AttemptFailed, Reason: ReasonBlobCorrupt}
+	case HostStageFailed:
+		return Classification{State: AttemptFailed, Reason: ReasonStageFailed}
+	case HostCollectFailed:
+		return Classification{State: AttemptFailed, Reason: ReasonCollectFailed}
 	}
 	switch drive {
 	case DriveNotCommitted:

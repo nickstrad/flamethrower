@@ -42,14 +42,28 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `TestAgentAgainstControlPlane`. Since chunk c4 (2026-12-25) it also runs
   `check-diagrams.py`. Last run: vm-1, 2026-12-23, Fable's review of
   `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
+  Since the CI chunk (2026-12-25) the fast budget runs `go test -v` into a log and prints
+  each test that skipped (`gate: fast-budget skip:`), and `GATE_LOG_DIR=DIR` keeps the
+  gate's logs in DIR. It also runs in GitHub Actions on pushes to `main` and on pull
+  requests (`.github/workflows/gate.yml`, as root on the hosted runner; differences:
+  `agent_work/kb/ci-runner-vs-vm1.md`). Last run: vm-1, 2026-12-25, chunk n5-agent at 1b6901c:
+  `GATE: PASS` on the first run (31/31, 15/15, 15/15).
   Added by Opus 5.5, build, 2026-12-23.
+- `gate-test-list.sh LOG...` — the tests a `go test -v` log ran, one sorted
+  `STATUS name` line each (PASS, FAIL, SKIP; subtests included). Diff two to compare what
+  two gate runs exercised: before and after a change, or vm-1 against the CI runner (the
+  workflow uploads the gate's logs as the artifact `gate-logs`; `gh run download <id>`).
+  Last run: 2026-12-25, CI chunk: vm-1's `test-int` at 14582dd (309 lines) against the
+  runner's; see the chunk report. Added by Opus 5.5, CI chunk, 2026-12-25.
 - `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
   one after another from an emptied demo bucket, one log per
   target in OUTDIR and `summary.txt` with each target's exit code and last `VERDICT:`
   line; exit 0 only if every verdict is PASS or PENDING. Run it detached with an exit file;
   it boots VMs, so not beside a gate or another demo. Last run: vm-1, 2026-12-23, Fable's
   review of `opus/arm-removal` at d000ed7, with `probe-s8` named as an extra target: ten
-  of ten `VERDICT: PASS`, about 20 minutes. Added by Opus 5.5, strengthening repair round, 2026-12-23.
+  of ten `VERDICT: PASS`, about 20 minutes. Since then: vm-1, 2026-12-25, chunk n5-agent at 1b6901c:
+  nine of ten PASS, demo-s5 FAIL at `docker compose up` while another session had just
+  recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry
@@ -95,6 +109,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   PNGs. About 15 s a page. Last run: vm-1, 2026-12-25, chunk c4, all six
   `docs/diagram/*.md` files on `completeness/c4`: one rendered SVG diagram each, PNGs
   inspected. Added by Opus 5.5, chunk c4, 2026-12-25.
+- `cli-diff.sh OLD_FLAME NEW_FLAME [ARGS-FILE]` — runs two `flame` binaries with the same
+  argument lists (help, usage errors, unknown commands and flags; nothing that needs a
+  control plane) and diffs stdout, stderr and exit status per list; exit 0 only when all
+  are identical. For a CLI dependency bump or a command-tree refactor. No services, no
+  VMs; under a second. Last run: vm-1, 2026-12-25, chunk n5-agent, cobra v1.0.0 against
+  v1.10.2: 21 invocations, one difference, in cobra's hidden `__complete` directive (the
+  default `completion` command is switched off). Added by Opus 5.5, chunk n5-agent,
+  2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.

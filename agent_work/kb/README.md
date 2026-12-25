@@ -30,3 +30,6 @@ win.
   lost-reply proxy, a VM-free real agent, and the facts these tests rely on.
 - [diagrams.md](diagrams.md) — building and checking the C4 diagrams in `docs/diagram/`: the
   three places a picture lives, grid-drawing slips, crossings, citations, GitHub rendering.
+- [ci-runner-vs-vm1.md](ci-runner-vs-vm1.md) — the GitHub Actions runner against vm-1:
+  root, KVM, kernel 7.0, no Firecracker pair; the same tests run; timing differences it
+  exposed; how to read a run's logs and probe the runner.

@@ -22,6 +22,9 @@ type Signed struct {
 	Method  string            `json:"method"`
 	URL     string            `json:"url"`
 	Headers map[string]string `json:"headers,omitempty"`
+	// Head is set by Uploads on each create-if-absent PUT: a signed HEAD of the same key,
+	// which the agent sends after a 412 (PLAN.md section 2.3, D32).
+	Head *Signed `json:"head,omitempty"`
 }
 
 // ObjectInfo describes one stored object.
@@ -43,6 +46,7 @@ type Objects interface {
 	List(ctx context.Context, prefix, startAfter string, limit int) ([]ObjectInfo, string, error)
 	PresignPut(ctx context.Context, key string, ttl time.Duration, createIfAbsent bool) (Signed, error)
 	PresignGet(ctx context.Context, key string, ttl time.Duration) (Signed, error)
+	PresignHead(ctx context.Context, key string, ttl time.Duration) (Signed, error)
 }
 
 // Config holds the control plane's timing and limits (PLAN.md section 2.4 defaults).
