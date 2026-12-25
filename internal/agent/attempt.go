@@ -138,6 +138,17 @@ func BuildInputDrive(plan AttemptPlan, path string) error {
 	return f.Close()
 }
 
+// ErrStageFailed wraps an error RunAttempt met while staging the attempt's drives, log
+// spool or directory, before the runner started: the attempt is FAILED stage_failed
+// (PLAN.md D32). ErrCollectFailed wraps an error met reading the output drive back after
+// the VM ended: FAILED collect_failed. Any other error is the runner's.
+var (
+	ErrStageFailed   = errors.New("stage failed")
+	ErrCollectFailed = errors.New("collect failed")
+)
+
+func stageErr(err error) error { return fmt.Errorf("%w: %w", ErrStageFailed, err) }
+
 // RunAttempt stages, boots, watches and collects one attempt (PLAN.md section 4, steps
 // 3–8, without the control plane). ctx cancellation with a *vmm.KillError cause kills the
 // VM for that reason. The attempt directory is left in place for the caller to upload
@@ -148,29 +159,29 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 	for _, p := range []*string{&plan.Dir, &plan.Image.Kernel, &plan.Image.Rootfs} {
 		abs, err := filepath.Abs(*p)
 		if err != nil {
-			return rep, err
+			return rep, stageErr(err)
 		}
 		*p = abs
 	}
 	if err := os.MkdirAll(plan.Dir, 0o700); err != nil {
-		return rep, err
+		return rep, stageErr(err)
 	}
 	in := filepath.Join(plan.Dir, "input.drive")
 	if err := BuildInputDrive(plan, in); err != nil {
-		return rep, err
+		return rep, stageErr(err)
 	}
 	out := filepath.Join(plan.Dir, "output.drive")
 	outSize := guestio.DriveSizeFor(int64(plan.Resources.OutputMiB) << 20)
 	f, err := os.OpenFile(out, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
-		return rep, err
+		return rep, stageErr(err)
 	}
 	if err := f.Truncate(outSize); err != nil { // sparse: reads as zeros = not committed
 		f.Close()
-		return rep, err
+		return rep, stageErr(err)
 	}
 	if err := f.Close(); err != nil {
-		return rep, err
+		return rep, stageErr(err)
 	}
 	logCap := int64(plan.Resources.LogMiB) << 20
 	if plan.LogCapBytes > 0 {
@@ -178,7 +189,7 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 	}
 	spool, err := NewLogSpool(filepath.Join(plan.Dir, "log"), logCap, plan.LogSegmentSize)
 	if err != nil {
-		return rep, err
+		return rep, stageErr(err)
 	}
 	stopFlush := func() {}
 	if plan.OnSegment != nil {
@@ -240,7 +251,7 @@ func RunAttempt(ctx context.Context, runner vmm.Runner, plan AttemptPlan) (Attem
 	}
 	status, code, err := collect(plan, out, outSize, &rep)
 	if err != nil {
-		return rep, err
+		return rep, fmt.Errorf("%w: %w", ErrCollectFailed, err)
 	}
 	rep.Class = domain.Classify(ev, status, int(code))
 	return rep, nil

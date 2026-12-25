@@ -561,7 +561,7 @@ How the agent classifies an attempt, in this order of precedence:
 |---|---|---|
 | 1 | The agent killed the VM for a stop request or self-fence | no outcome; reported `stopped` |
 | 2 | The agent killed the VM at the run deadline | `TIMED_OUT` (even if a commit record is present) |
-| 3 | Stage or collect budget ran out, or a blob failed its digest | `FAILED` `stage_timeout` / `collect_timeout` / `blob_corrupt` |
+| 3 | Stage or collect budget ran out; a stage or collect step failed for another reason before its budget ended (D32); a blob failed its digest; the attempt's own upload key holds a different object (section 2.3) | `FAILED` `stage_timeout` / `collect_timeout`; `stage_failed` / `collect_failed`; `blob_corrupt`; `artifact_conflict`. A collect that cannot write `outcome.json` is reported in the heartbeat's `stopped` list with the same reason and charged through the loss path |
 | 4 | The VM exited; block 0 is all zero | `FAILED` `guest_crashed` (covers guest OOM: the kernel panics and the VM exits) |
 | 5 | Block 0 or the payload fails any check above, or a valid record with the `invalid` flag (D32) | `FAILED` `output_invalid` |
 | 6 | Valid record with the `overflow` flag | `FAILED` `output_too_large` |

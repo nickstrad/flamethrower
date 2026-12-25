@@ -587,9 +587,12 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 	var stageErr error
 	img := Image{BootArgs: g.BootArgs}
 	var inputs []InputFile
+	stageBudgetOut := false
 	for _, b := range g.Blobs {
 		if err := n.cache.Acquire(sctx, b); err != nil {
 			stageErr = err
+			// Read before scancel: only the budget's own end is a timeout (D32).
+			stageBudgetOut = errors.Is(context.Cause(sctx), context.DeadlineExceeded)
 			break
 		}
 		pinned = append(pinned, b.Digest)
@@ -611,11 +614,14 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			n.reportStopped(g.AttemptID, cause)
 			return
 		}
-		ev := domain.HostStageTimeout
-		if errors.Is(stageErr, ErrBlobCorrupt) {
+		ev := domain.HostStageFailed
+		switch {
+		case errors.Is(stageErr, ErrBlobCorrupt):
 			ev = domain.HostBlobCorrupt
+		case stageBudgetOut:
+			ev = domain.HostStageTimeout
 		}
-		log.Warn("stage failed", "err", stageErr)
+		log.Warn("stage failed", "err", stageErr, "budget_out", stageBudgetOut)
 		rep.Class = domain.Classify(ev, domain.DriveNotCommitted, 0)
 	} else {
 		n.mu.Lock()
@@ -632,12 +638,30 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		var err error
 		rep, err = RunAttempt(ctx, n.runner, plan)
 		liveDone = live.finish()
-		if err != nil {
+		switch {
+		case errors.Is(err, ErrStageFailed), errors.Is(err, ErrCollectFailed):
+			// The drives could not be staged, or the output drive could not be read back
+			// (D32): the attempt fails with an outcome, charged like any failure.
+			log.Warn("attempt step failed", "err", err)
+			ev := domain.HostStageFailed
+			if errors.Is(err, ErrCollectFailed) {
+				ev = domain.HostCollectFailed
+			}
+			stageFailed := ev == domain.HostStageFailed
+			rep = AttemptReport{Class: domain.Classify(ev, domain.DriveNotCommitted, 0), Started: rep.Started, Ended: rep.Ended,
+				LogRecorded: rep.LogRecorded, LogDropped: rep.LogDropped, LogSegments: rep.LogSegments, LogTruncated: rep.LogTruncated}
+			if stageFailed {
+				stageErr = err // the command never started
+				rep.LogSegments, rep.LogRecorded = 0, 0
+			}
+		case err != nil:
 			log.Warn("runner failed", "err", err)
 			n.reportStoppedReason(g.AttemptID, domain.ReasonRunnerFailed)
 			return
 		}
-		started, ended = rep.Started, rep.Ended
+		if !rep.Started.IsZero() {
+			started, ended = rep.Started, rep.Ended
+		}
 		if rep.Class.Stopped {
 			n.reportStoppedReason(g.AttemptID, rep.Class.Reason)
 			return
@@ -660,8 +684,17 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 			n.reportStopped(g.AttemptID, cause)
 			return
 		}
-		log.Warn("collect failed", "err", err)
-		n.reportStoppedReason(g.AttemptID, domain.ReasonCollectTimeout)
+		// D32: collect_timeout only when the collect budget ran out; artifact_conflict
+		// when the attempt's own outcome.json key holds a different object.
+		reason := domain.ReasonCollectFailed
+		switch {
+		case errors.Is(err, errArtifactConflict):
+			reason = domain.ReasonArtifactConflict
+		case errors.Is(context.Cause(cctx), context.DeadlineExceeded):
+			reason = domain.ReasonCollectTimeout
+		}
+		log.Warn("collect failed", "err", err, "reason", reason)
+		n.reportStoppedReason(g.AttemptID, reason)
 		return
 	}
 	n.crash("agent.before_complete")
@@ -716,10 +749,17 @@ func (n *Node) reportStoppedReason(id domain.AttemptID, reason string) {
 	n.mu.Unlock()
 }
 
+// errArtifactConflict: a create-if-absent PUT of the attempt's own key found a
+// different object there (PLAN.md section 2.3, D32).
+var errArtifactConflict = errors.New("artifact_conflict")
+
 // upload writes output.tar, the log segments, then outcome.json (last), each
-// create-if-absent through a signed URL. A 412 means an earlier try of the same write
-// landed: attempt IDs are never reused and only this attempt's agent gets URLs for its
-// prefix; flamed re-verifies output.tar against the outcome at Complete.
+// create-if-absent through a signed URL. A 412 is followed by a HEAD (PLAN.md section
+// 2.3): the same size is an earlier try of the same write that landed; a different size
+// is artifact_conflict. A conflict on output.tar or a log segment turns the outcome into
+// FAILED artifact_conflict with no output; a conflict on outcome.json itself returns
+// errArtifactConflict (no outcome of this attempt can be written). flamed re-verifies
+// output.tar against the outcome at Complete.
 func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir string, rep AttemptReport, o domain.Outcome, done map[string]bool) error {
 	var names []string
 	if rep.OutputPath != "" {
@@ -754,6 +794,7 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 		}
 		for try := 0; ; try++ {
 			var err error
+			var size int64
 			if path != "" {
 				var f *os.File
 				f, err = os.Open(path)
@@ -761,15 +802,20 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 					var st os.FileInfo
 					st, err = f.Stat()
 					if err == nil {
-						err = n.tr.Put(ctx, u, f, st.Size())
+						size = st.Size()
+						err = n.tr.Put(ctx, u, f, size)
 					}
 					f.Close()
 				}
 			} else {
-				err = n.tr.Put(ctx, u, bytes.NewReader(body), int64(len(body)))
+				size = int64(len(body))
+				err = n.tr.Put(ctx, u, bytes.NewReader(body), size)
 			}
-			if err == nil || errors.Is(err, domain.ErrConflict) {
-				return nil
+			if errors.Is(err, domain.ErrConflict) {
+				err = n.sameObject(ctx, name, u, size)
+			}
+			if err == nil || errors.Is(err, errArtifactConflict) {
+				return err
 			}
 			if try >= 6 || ctx.Err() != nil {
 				return fmt.Errorf("upload %s: %w", name, err)
@@ -777,8 +823,15 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 			n.sleepCtx(ctx, backoffDelay(try))
 		}
 	}
+	conflict := func(name string) {
+		n.log.Warn("artifact conflict: the attempt's key holds a different object", "attempt_id", g.AttemptID.String(), "name", name)
+		o.State, o.Reason = domain.AttemptFailed, domain.ReasonArtifactConflict
+		o.OutputDigest, o.OutputLen, o.Entries = nil, 0, 0
+	}
 	if rep.OutputPath != "" {
-		if err := put("output.tar", rep.OutputPath, nil); err != nil {
+		if err := put("output.tar", rep.OutputPath, nil); errors.Is(err, errArtifactConflict) {
+			conflict("output.tar")
+		} else if err != nil {
 			return err
 		}
 	}
@@ -787,12 +840,33 @@ func (n *Node) upload(ctx context.Context, sid domain.SessionID, g Grant, dir st
 		if done[name] {
 			continue
 		}
-		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); err != nil {
+		if err := put(name, filepath.Join(dir, "log", fmt.Sprintf("%06d.log", i)), nil); errors.Is(err, errArtifactConflict) {
+			conflict(name)
+		} else if err != nil {
 			return err
 		}
 	}
 	n.crash("agent.before_outcome")
 	return put("outcome.json", "", domain.Encode(o))
+}
+
+// sameObject decides a 412 on the PUT of name (size bytes): nil when the object there
+// has the same size (this agent's own earlier write), errArtifactConflict when it does
+// not, another error when the HEAD failed (the caller retries the PUT, which gives 412
+// again and comes back here). Without a signed HEAD (a flamed that predates it) the 412
+// is taken as the agent's own write, as before D32.
+func (n *Node) sameObject(ctx context.Context, name string, u SignedURL, size int64) error {
+	if u.Head == nil {
+		return nil
+	}
+	got, err := n.tr.Head(ctx, *u.Head)
+	if err != nil {
+		return fmt.Errorf("head %s after 412: %w", name, err)
+	}
+	if got != size {
+		return fmt.Errorf("%w: %s holds %d bytes, this attempt wrote %d", errArtifactConflict, name, got, size)
+	}
+	return nil
 }
 
 // liveLogFlush is how often a running attempt's console is sealed into a segment and
@@ -872,11 +946,9 @@ func (l *liveLogs) put(ctx context.Context, name, path string) error {
 	if err != nil {
 		return err
 	}
-	err = l.n.tr.Put(ctx, u, f, st.Size())
-	if errors.Is(err, domain.ErrConflict) {
-		return nil // an earlier try landed
-	}
-	return err
+	// A 412 is not confirmed here: the final upload sends the segment again and decides
+	// the 412 with a HEAD (same size: an earlier try landed; different: conflict).
+	return l.n.tr.Put(ctx, u, f, st.Size())
 }
 
 // finish waits for queued uploads and returns the segments that are in the bucket.
