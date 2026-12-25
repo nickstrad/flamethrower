@@ -7,7 +7,9 @@
 // client, on real Postgres, with the scripted runner and one manual clock for both
 // sides, after every generated action:
 //   - self-fence: no VM runs more than SelfFence (plus two 250 ms watch ticks) of clock
-//     time past the last heartbeat its agent instance had accepted (Fable review a2);
+//     time past the last heartbeat its agent instance had accepted (Fable review a2); a
+//     VM that started while the agent was fenced gets one more clock step, not one more
+//     call of the oracle (fenceAllowance);
 //   - I2: no job has two live attempts in Postgres;
 //   - no VM of a dead or exited agent instance is running;
 //   - the stage and collect budgets: a staging fetch or outcome upload held by a drawn
@@ -117,8 +119,8 @@ const (
 	//
 	// fenceLook: the fence scenario holds the stall until this long after the last
 	// accepted heartbeat. checkSelfFence reports a VM it finds past SelfFence + 2 ticks at
-	// two steps in a row, the second at most SelfFence + 4 ticks after that heartbeat,
-	// which is never later than the scenario's start.
+	// two clock steps in a row (fenceAllowance), the second at most SelfFence + 4 ticks
+	// after that heartbeat, which is never later than the scenario's start.
 	fenceLook = selfFence + 6*tick
 	// drainBound: how long after Service.Drain the agent's Run may take to return. An
 	// agent that hears of the drain and ignores flamed's deadline waits for its guests, so
@@ -149,7 +151,7 @@ const (
 // world is one case: one control plane, one node identity (one state directory) and the
 // agent instances that have run on it.
 type world struct {
-	lateBefore map[string]bool // VMs past the self-fence bound at the previous clock step
+	fenceLate fenceAllowance // checkSelfFence's memory between calls
 
 	rt       *rapid.T
 	ctx      context.Context
@@ -736,29 +738,51 @@ func (w *world) checkSelfFence() {
 		return out
 	}
 	if len(late()) == 0 || eventually(func() bool { return len(late()) == 0 }, 3*time.Second) {
-		w.lateBefore = nil
+		w.fenceLate.observe(w.clk.Now(), nil)
 		return
 	}
-	// A VM is reported once it is past the bound at two clock steps in a row. The watch
-	// kills at its ticks; its "attempts started since" branch kills a VM that started
-	// while fenced (a grant staged before a stall) at the next tick, and the real-time
-	// wait above does not move the clock, so such a VM is given that one tick.
-	now := late()
-	var bad []string
-	for id, msg := range now {
-		if w.lateBefore[id] {
-			bad = append(bad, msg)
-		}
-	}
-	if len(bad) > 0 {
-		sort.Strings(bad)
+	if bad := w.fenceLate.observe(w.clk.Now(), late()); len(bad) > 0 {
 		w.rt.Fatalf("self-fence (PLAN.md 2.4, review a2): %s", strings.Join(bad, "; "))
 	}
-	w.lateBefore = map[string]bool{}
-	for id := range now {
-		w.lateBefore[id] = true
-	}
 	w.stats.add("self-fence: a VM started while fenced is given one more watch tick")
+}
+
+// fenceAllowance is checkSelfFence's allowance for a VM that started while the agent was
+// fenced (a grant staged before a stall): the watch's "attempts started since" branch kills
+// it at its next tick, and the real-time wait in checkSelfFence does not move the clock, so
+// such a VM is given that one tick. A VM is reported once it is past the bound at two
+// distinct clock times. The allowance is per clock step, not per call: checkSelfFence runs
+// after every step of advance and again after every action, so the second call at one
+// clock time has had no watch tick since the first and must not count as a second look
+// (Actions run 51859208543 failed healthy code that way, "8.75s after the last accepted
+// heartbeat"; TestSelfFenceOracleSecondCallAtOneClockTime is the witness).
+type fenceAllowance struct {
+	at   time.Time       // the clock time of the last call that found a VM late
+	late map[string]bool // the VMs late at that clock time
+}
+
+// observe takes the VMs found past the bound at clock time now (nil: none) and returns
+// the messages of those that were also late at an earlier clock time, sorted. A call at
+// the clock time of the last one reports nothing and keeps the allowance.
+func (a *fenceAllowance) observe(now time.Time, late map[string]string) []string {
+	if len(late) == 0 {
+		*a = fenceAllowance{}
+		return nil
+	}
+	var bad []string
+	if a.late != nil && now.After(a.at) {
+		for id, msg := range late {
+			if a.late[id] {
+				bad = append(bad, msg)
+			}
+		}
+	}
+	sort.Strings(bad)
+	a.at, a.late = now, map[string]bool{}
+	for id := range late {
+		a.late[id] = true
+	}
+	return bad
 }
 
 // checkBudgets: a held transfer of the live instance ends within its budget of clock

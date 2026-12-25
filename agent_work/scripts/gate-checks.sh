@@ -23,15 +23,18 @@ gate_skip_check() {
 # gate_ran_tests LOG: a -v test log that ran no test is not a pass.
 gate_ran_tests() { [ "$(grep -c -- '^=== RUN' "$1")" -gt 0 ]; }
 
-# GATE_SEED_TESTS: the tests `make test-seeds` replays a pinned seed on, one per seed.
-GATE_SEED_TESTS="TestRebuildAndGCProperty_I10_I14 TestAgentAgainstControlPlane/drain"
+# GATE_SEED_TESTS: the tests `make test-seeds` replays a pinned seed on, one per seed (a
+# test named twice has two seeds and must pass twice).
+GATE_SEED_TESTS="TestRebuildAndGCProperty_I10_I14 TestAgentAgainstControlPlane/drain TestAgentAgainstControlPlane/drain"
 
-# gate_seed_check LOG: every pinned regression seed's test must have run and passed.
-# Prints the ones that did not.
+# gate_seed_check LOG: every pinned regression seed's test must have run and passed, as
+# many times as it has seeds. Prints the ones that did not.
 gate_seed_check() {
-  local t rc=0
-  for t in $GATE_SEED_TESTS; do
-    grep -q -- "^ *--- PASS: $t " "$1" || { echo "  pinned seed: no PASS line for $t"; rc=1; }
+  local t rc=0 want have
+  for t in $(printf '%s\n' $GATE_SEED_TESTS | sort -u); do
+    want=$(printf '%s\n' $GATE_SEED_TESTS | grep -c -x -- "$t")
+    have=$(grep -c -- "^ *--- PASS: $t " "$1")
+    [ "$have" -ge "$want" ] || { echo "  pinned seed ($have of $want passed): no PASS line for $t"; rc=1; }
   done
   return $rc
 }

@@ -88,8 +88,8 @@ else
   step "pinned regression seeds"
   # Seeds that once failed, rerun on the generator that found them (the named test
   # TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 replays the same case; the
-  # agent property's seed 13808450454844790303 replays its drain group). The Makefile
-  # target holds the seeds, GATE_SEED_TESTS in gate-checks.sh the tests that must pass.
+  # agent property's seeds 13808450454844790303 and 16375349014140196050 replay its drain
+  # group). The Makefile target holds the seeds, GATE_SEED_TESTS in gate-checks.sh the tests that must pass.
   make -s test-seeds > "$TMPB/seeds.log" 2>&1 && gate_seed_check "$TMPB/seeds.log" \
     || { gate_seed_check "$TMPB/seeds.log"; gate_show_failures "$TMPB/seeds.log"; tail -5 "$TMPB/seeds.log"
          bad "make test-seeds (a pinned regression seed failed or did not run)"; }

@@ -54,12 +54,17 @@ test-int:
 # The package comes first: go test hands everything after an unknown flag such as
 # -rapid.seed to the test binary.
 # The agent property's seed replays one of its groups (its coverage verdict judges only a
-# run of all three); the scenario's job waited behind a queue deeper than its 90 s deadline.
+# run of all three). 13808450454844790303: the scenario's job waited behind a queue deeper
+# than its 90 s deadline. 16375349014140196050: a VM granted while fenced on an action's
+# last clock step, which the self-fence oracle once reported at the post-action check
+# (a seed replays the draws, not the timing that made it fail in Actions).
 test-seeds:
 	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/control/ \
 	  -run '^TestRebuildAndGCProperty_I10_I14$$' -rapid.seed=9700381385910583831
 	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/agentprop/ \
 	  -run '^TestAgentAgainstControlPlane$$/^drain$$' -rapid.seed=13808450454844790303 -rapid.nofailfile
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/agentprop/ \
+	  -run '^TestAgentAgainstControlPlane$$/^drain$$' -rapid.seed=16375349014140196050 -rapid.nofailfile
 
 # The acknowledged-write-survives-a-restart contract (slice 2). Restarts the shared
 # SeaweedFS container, so it is not part of test-int; the gate runs it.
