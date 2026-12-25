@@ -29,6 +29,7 @@ flowchart TB
   class firecracker,host external
 ```
 
+<!-- c4-text: diagrams/context.py -->
 ```text
 ┌──────────────────────────────────┐          ┌──────────────────────────────────┐
 │ Submitter                        │          │ Operator                         │

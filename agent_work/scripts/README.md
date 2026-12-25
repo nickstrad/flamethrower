@@ -70,21 +70,31 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
-  run: vm-1, 2026-12-25, chunk c4: `VERDICT: PASS` (35 cases; c4 added five for the
-  `## Diagrams` work-log rule and eight for `check-diagrams.py`). Before that, 2026-12-23:
+  run: vm-1, 2026-12-25, chunk c4: `VERDICT: PASS` (38 cases; c4 added five for the
+  `## Diagrams` work-log rule and eleven for `check-diagrams.py`). Before that, 2026-12-23:
   22 cases, the coverage-list case added in the strengthening repair round. Added by Sonnet 5.6, strengthen step 5,
   2026-12-23.
-- `check-diagrams.py [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
+- `check-diagrams.py [--update] [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
   file the arrow numbers `(N)` of the Mermaid block, the text block and the Arrows table
   are one set; every bold box in the Boxes table appears in both drawings; every
   backticked repository path exists, every `path:Symbol` names a Go func, type, method,
   const, var or field there, every `METHOD /route` is registered in `internal/httpapi` or
-  `cmd`; text blocks fit 100 columns; the commit-rule Mermaid block equals its `.mmd`
+  `cmd`; text blocks fit 100 columns; a block under `<!-- c4-text: SCRIPT -->` is exactly
+  what that drawing script in `docs/diagram/diagrams/` prints (`--update` rewrites it);
+  the commit-rule Mermaid block equals its `.mmd`
   source and, where the `draw-visual` renderer is installed, its rendered embed is fresh;
   the index links every file. It cannot tell whether a picture is right. The gate runs it;
   about 0.1 s. Last run: vm-1, 2026-12-25, chunk c4: `check-diagrams: OK (6 diagrams)`;
   its first run found two citations naming the wrong file (`Store.GetAttempt`,
   `Store.JobAttempts` live in `pgstore.go`). Added by Opus 5.5, chunk c4, 2026-12-25.
+- `github-render-shot.py BRANCH OUTDIR FILE.md...` — after a push, opens each file's page
+  on github.com in headless Chromium (web-tools' Playwright on vm-1; the repository is
+  public), waits for GitHub's Mermaid iframes, prints each iframe's SVG count and the
+  start of its text, and saves one PNG per iframe; exit 1 when a page has no Mermaid
+  iframe or one drew nothing. The evidence that a diagram renders on GitHub; look at the
+  PNGs. About 15 s a page. Last run: vm-1, 2026-12-25, chunk c4, all six
+  `docs/diagram/*.md` files on `completeness/c4`: one rendered SVG diagram each, PNGs
+  inspected. Added by Opus 5.5, chunk c4, 2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.

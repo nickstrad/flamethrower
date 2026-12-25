@@ -51,6 +51,7 @@ flowchart TB
   class pg,s3 store
 ```
 
+<!-- c4-text: diagrams/flamed-components.py -->
 ```text
 ┌────────────────────────┐    ┌────────────────────┐    ┌──────────────────────┐
 │ Operator               │    │ flame              │    │ flame-agent          │

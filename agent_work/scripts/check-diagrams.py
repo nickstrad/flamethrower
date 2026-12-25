@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """check-diagrams.py — hold docs/diagram/ to the code (AGENTS.md section 5).
 
-Usage: agent_work/scripts/check-diagrams.py [REPO_ROOT]
+Usage: agent_work/scripts/check-diagrams.py [--update] [REPO_ROOT]
 
 For every diagram file docs/diagram/*.md other than README.md:
 
@@ -20,7 +20,10 @@ For every diagram file docs/diagram/*.md other than README.md:
        `path:Type.Method`    a Go file with a method Method on Type;
        `METHOD /route`       a route registered with that exact pattern in a Go file
                              under internal/httpapi or cmd.
-  5. A text block under a draw-visual marker <!-- draw-visual: SRC --> comes from SRC,
+  5. A text block under a marker <!-- c4-text: SCRIPT --> is exactly what SCRIPT (a
+     drawing script in docs/diagram/diagrams/) prints. --update rewrites those blocks
+     from their scripts first.
+  6. A text block under a draw-visual marker <!-- draw-visual: SRC --> comes from SRC,
      and the mermaid block holds SRC's text exactly (one source for both renderings).
      If the draw-visual renderer is installed (DRAW_VISUAL_RENDER, default
      ~/.agents/skills/draw-visual/scripts/render.py), the embed must also be fresh.
@@ -35,7 +38,9 @@ import re
 import subprocess
 import sys
 
-ROOT = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else
+ARGS = [a for a in sys.argv[1:] if not a.startswith("--")]
+UPDATE = "--update" in sys.argv[1:]
+ROOT = os.path.abspath(ARGS[0] if ARGS else
                        subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
                                       text=True, check=True).stdout.strip())
 DIR = os.path.join(ROOT, "docs", "diagram")
@@ -50,7 +55,7 @@ def err(path, msg):
 def blocks(text):
     """Fenced blocks as (lang, body, start offset, preceding text)."""
     out = []
-    for m in re.finditer(r"^```([a-z]*)\n(.*?)^```\s*$", text, re.S | re.M):
+    for m in re.finditer(r"^```([a-z]*)\n(.*?)^```[ \t]*$", text, re.S | re.M):
         out.append((m.group(1), m.group(2), m.start(), text[:m.start()]))
     return out
 
@@ -127,9 +132,39 @@ def check_ref(path, tok):
             err(path, f"`{tok}`: {ident} is not defined in {p}")
 
 
+C4TEXT = re.compile(r"^<!-- c4-text: (\S+) -->\n```text\n(.*?)^```[ \t]*$", re.S | re.M)
+
+
+def drawn(path, rel):
+    """What the drawing script rel (relative to the diagram file) prints, or None."""
+    script = os.path.join(os.path.dirname(path), rel)
+    if not os.path.exists(script):
+        err(path, f"c4-text script {rel} does not exist")
+        return None
+    r = subprocess.run([sys.executable, "-I", script], capture_output=True, text=True)
+    if r.returncode != 0:
+        err(path, f"c4-text script {rel} failed: {r.stderr.strip()[-300:]}")
+        return None
+    return r.stdout.rstrip("\n") + "\n"
+
+
 def check_file(path):
     with open(path, encoding="utf-8") as f:
         text = f.read()
+    if UPDATE:
+        def repl(m):
+            out = drawn(path, m.group(1))
+            return m.group(0) if out is None else f"<!-- c4-text: {m.group(1)} -->\n```text\n{out}```"
+        new = C4TEXT.sub(repl, text)
+        if new != text:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(new)
+            print(f"check-diagrams: {os.path.relpath(path, ROOT)}: text drawing updated")
+            text = new
+    for m in C4TEXT.finditer(text):
+        out = drawn(path, m.group(1))
+        if out is not None and out != m.group(2):
+            err(path, f"text block differs from what {m.group(1)} prints (run with --update)")
     bs = blocks(text)
     mer = [b for b in bs if b[0] == "mermaid"]
     if len(mer) != 1:

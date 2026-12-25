@@ -21,7 +21,7 @@ flowchart TB
     cache["<b>Blob cache</b><br/>[agent: BlobCache]<br/>verified by digest, pinned while in use"]
     worker["<b>Attempt worker</b><br/>[agent: runGrant, RunAttempt]<br/>one goroutine per attempt: stage, run,<br/>collect, upload, live logs, Complete"]
     cg["<b>cgroups</b><br/>[vmm/cgroup]<br/>attempt cgroups, sweep, attempt guards"]
-    runner["<b>Runner</b><br/>[vmm/firecracker]<br/>boots one VM, holds a slot, optional jailer"]
+    runner["<b>Runner</b><br/>[vmm/firecracker]<br/>boots one VM, takes a slot; jailer optional"]
   end
   guard["<b>attempt guard</b><br/>[Container: /bin/sh]"]
   vm["<b>microVM</b><br/>[Container]"]
@@ -52,6 +52,7 @@ flowchart TB
   class s3 store
 ```
 
+<!-- c4-text: diagrams/agent-components.py -->
 ```text
           ┌──────────────────────┐                                ┌──────────────────────────┐
           │ flamed               │                                │ Object store             │
@@ -91,8 +92,8 @@ flowchart TB
 ║ ┌────────────────────────┐      ┌────────────────────────────┐                                   ║
 ║ │ cgroups                │ (15) │ Runner                     │                                   ║
 ║ │ [vmm/cgroup]           │◀─────┤ [vmm/firecracker]          │                                   ║
-║ │ attempt cgroups, sweep,│      │ boots one VM, holds a slot,│                                   ║
-║ │ attempt guards         │      │ optional jailer            │                                   ║
+║ │ attempt cgroups,       │      │ boots one VM, takes a      │                                   ║
+║ │ sweep, attempt guards  │      │ slot; jailer optional      │                                   ║
 ║ └───────────┬────────────┘      └─────────────┬──────────────┘                                   ║
 ╚═════════════╪═════════════════════════════════╪══════════════════════════════════════════════════╝
               │(17) start                       │(16) exec, console
@@ -131,11 +132,11 @@ flowchart TB
 | Arrow | From → to | What it carries | Carried by |
 |---|---|---|---|
 | (1) | Session → Claim loop | starts it after registering; stops it on SIGTERM, a drain request or a fence | `internal/agent/node.go:Node.Run` |
-| (2) | Session → Attempt worker | cancels an attempt `flamed` named in a heartbeat reply (stop), or every attempt when no heartbeat has been accepted for the self-fence time; on drain waits for them, then kills and releases the rest | `internal/agent/node.go:Node.beat`, `internal/agent/node.go:Node.selfFenceWatch`, `internal/agent/node.go:Node.drain`, `internal/agent/node.go:Node.killAll` |
+| (2) | Session → Attempt worker | cancels an attempt `flamed` named in a heartbeat reply (stop), or every attempt when no heartbeat has been accepted for the self-fence time; on drain waits for them up to the deadline, then kills the rest, each of which hands itself back (arrow (6)) | `internal/agent/node.go:Node.beat`, `internal/agent/node.go:Node.selfFenceWatch`, `internal/agent/node.go:Node.drain`, `internal/agent/node.go:Node.killAll` |
 | (3) | Claim loop → Attempt worker | one goroutine per grant | `internal/agent/node.go:Node.start` |
-| (4) | Session → ControlPlane client | Register, Heartbeat, Release (drain), Deregister | `internal/httpapi/client.go:Client.Register`, `internal/httpapi/client.go:Client.Heartbeat`, `internal/httpapi/client.go:Client.Release`, `internal/httpapi/client.go:Client.Deregister` |
+| (4) | Session → ControlPlane client | Register, Heartbeat, Deregister | `internal/httpapi/client.go:Client.Register`, `internal/httpapi/client.go:Client.Heartbeat`, `internal/httpapi/client.go:Client.Deregister` |
 | (5) | Claim loop → ControlPlane client | Claim | `internal/httpapi/client.go:Client.Claim` |
-| (6) | Attempt worker → ControlPlane client | Uploads (signed PUT URLs for its own prefix), Complete | `internal/httpapi/client.go:Client.Uploads`, `internal/httpapi/client.go:Client.Complete` |
+| (6) | Attempt worker → ControlPlane client | Uploads (signed PUT URLs for its own prefix), Complete; Release when it was stopped during a drain | `internal/httpapi/client.go:Client.Uploads`, `internal/httpapi/client.go:Client.Complete`, `internal/httpapi/client.go:Client.Release`, `internal/agent/node.go:Node.reportStoppedReason` |
 | (7) | Attempt worker → Transfer | create-if-absent PUTs: `output.tar`, log segments, `outcome.json` last | `internal/agent/node.go:Node.upload`, `internal/httpapi/transfer.go:Transfer.Put` |
 | (8) | Blob cache → Transfer | GETs of kernel, rootfs and input blobs | `internal/agent/cache.go:BlobCache.Acquire`, `internal/httpapi/transfer.go:Transfer.Get` |
 | (9) | ControlPlane client → flamed | HTTP/JSON with the join token; the agent dials ([containers.md](containers.md) arrow (6)) | `internal/httpapi/client.go:Client` |

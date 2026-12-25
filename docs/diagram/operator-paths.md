@@ -34,6 +34,7 @@ flowchart LR
   class pg,s3 store
 ```
 
+<!-- c4-text: diagrams/operator-paths.py -->
 ```text
 ┌────────────────────────────────┐                    ┌────────────────────────────┐
 │ Operator                       │           (2) SQL  │ Postgres                   │

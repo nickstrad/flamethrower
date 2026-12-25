@@ -136,7 +136,15 @@ diagram 'A ──(1)──▶ A' '`POST /v1/x`'
 rejects "a route that is not registered" 'is not registered' cd3
 diagram "A ──(1)──▶ A$(printf '%*s' 100 x)" '`GET /v1/x`'
 rejects "a text block wider than 100 columns" 'columns wide' cd3
+mkdir -p "$R3/docs/diagram/diagrams"
+printf 'print("A ──(1)──▶ A")\n' > "$R3/docs/diagram/diagrams/d.py"
 diagram 'A ──(1)──▶ A' '`GET /v1/x`'
+sed -i 's|^```text$|<!-- c4-text: diagrams/d.py -->\n```text|' "$R3/docs/diagram/d.md"
+accepts "a text block that is what its drawing script prints" cd3
+printf 'print("A ──(1)───▶ A")\n' > "$R3/docs/diagram/diagrams/d.py"
+rejects "a text block its drawing script no longer prints" 'differs from what diagrams/d.py prints' cd3
+python3 "$REPO/agent_work/scripts/check-diagrams.py" --update "$R3" >/dev/null
+accepts "the same block after --update" cd3
 printf '# d\n' > "$R3/docs/diagram/README.md"
 rejects "an index that does not link a diagram" 'does not link d.md' cd3
 

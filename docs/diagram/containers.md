@@ -50,6 +50,7 @@ flowchart TB
   class pg,s3,local store
 ```
 
+<!-- c4-text: diagrams/containers.py -->
 ```text
 ┌─────────────────────────────┐               ┌─────────────────────────────┐
 │ Submitter                   │               │ Operator                    │

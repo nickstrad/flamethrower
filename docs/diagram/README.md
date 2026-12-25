@@ -26,7 +26,7 @@ Each file holds the same picture twice, then two tables.
   colours: people dark blue, containers blue, components light blue, stores (drawn as
   cylinders) mid blue, external systems grey. A subgraph is a boundary.
 - **A text block** for a terminal or an editor, in Unicode box characters, at most 100
-  columns. A double line is a boundary.
+  columns, printed by a script in [diagrams/](diagrams/). A double line is a boundary.
 - **Boxes.** Every box: what it stands for and the package, binary, file or Compose
   service it is (`path`, or `path:Symbol` for a function, type or method).
 - **Arrows.** Every arrow, numbered `(N)` in both drawings: what it carries (protocol,
@@ -47,9 +47,13 @@ updates the affected diagram and its tables in the same change, and the work log
 
 1. Change the Mermaid block, the text block and the tables together. Keep the arrow
    numbers the same in all three; renumber in reading order when you add one.
-2. Text blocks of box diagrams are drawn by hand. Keep within 100 columns, attach every
-   arrow to a box edge with a junction (`┬ ┴ ├ ┤`), and avoid crossings (`┼`, and `╪`
-   where an arrow crosses a boundary).
+2. The text block of each box diagram is printed by a small script in
+   [diagrams/](diagrams/) named in the marker above it (`<!-- c4-text: diagrams/NAME.py
+   -->`); [diagrams/canvas.py](diagrams/canvas.py) says how coordinates work. Edit the
+   script, not the text, then run `agent_work/scripts/check-diagrams.py --update` to
+   rewrite the block. Keep within 100 columns, attach every arrow to a box edge with a
+   junction (`┬ ┴ ├ ┤`), mark a boundary crossing with `╪`, and avoid line crossings
+   (`┼`); flamed-components has two, both on the `GET /v1/gc` lane.
 3. [commit-rule.md](commit-rule.md) is different: its source is
    [diagrams/commit-rule.mmd](diagrams/commit-rule.mmd), the Mermaid block is a copy of
    that file, and the text block is rendered from it by the `draw-visual` skill
