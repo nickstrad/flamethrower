@@ -9,3 +9,6 @@ and its source.
 
 - Owner questions raised by the plan are listed in [PLAN.md](../../PLAN.md) section 11 and
   are not repeated here. File a question here when work turns up a new one.
+- [2026-12-25-stop-report-lost-when-session-ends-first.md](2026-12-25-stop-report-lost-when-session-ends-first.md)
+  (`planner`): a stop report queued for the next heartbeat is dropped when the agent shuts
+  down or its session ends first; the attempt is settled the same, only its reason differs.

@@ -35,8 +35,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   and runs `make test-seeds` and `make test-s3-restart`. It requires full coverage lines
   (`MODEL COVERAGE <test>: N/N`) from `TestModelControlPlane`,
   `TestModelControlPlane_Disruptions` and, since the strengthening repair round,
-  `TestAgentAgainstControlPlane`. Last run: vm-1, 2026-12-23, Fable's review of
-  `opus/arm-removal` at d000ed7: `GATE: PASS` on the first run (31/31, 15/15, 15/15), about 6 minutes.
+  `TestAgentAgainstControlPlane`. Since chunk n5-flake (Fable 5.2, 2026-12-25) a failing
+  integration, seed or restart test has its output printed (`gate_show_failures`), a
+  failed gate keeps its full test logs under `/tmp/flamethrower-gate-failed/<UTC>-<sha>/`
+  (`GATE_KEEP_DIR` overrides) and prints the path, and `make test-seeds` replays two
+  seeds. LAST-RUN-GATE
   Added by Opus 5.5, build, 2026-12-23.
 - `run-demos.sh OUTDIR [TARGET...]` — runs the slice demos (`make demo-s0` … `demo-s8`)
   one after another from an emptied demo bucket, one log per
@@ -59,15 +62,21 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `node.go:550`. Added by Opus 5.5, build, 2026-12-23; clock rule by Opus 5.5,
   strengthening step 3; budget rule by Opus 5.5, strengthening repair round.
 - `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
-  tests ran, pinned seed, SeaweedFS restart); `gate.sh` sources it, it is not run by itself.
-  Change a check here and add its negative case to `gate-selftest.sh`. Last run: 2026-12-23,
-  through `gate-selftest.sh`. Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
+  tests ran, pinned seeds, SeaweedFS restart, model coverage) and `gate_show_failures LOG
+  [MAX]`, which prints each failing test's output from a `go test -v` log (also a panic's
+  trace and a build error; long output is cut in the middle); `gate.sh` sources it, it is
+  not run by itself. `GATE_SEED_TESTS` lists the tests `make test-seeds` must pass: add a
+  seed to the Makefile target and its test there. Change a check here and add its negative
+  case to `gate-selftest.sh`. Last run: 2026-12-25, through `gate-selftest.sh`. Added by
+  Sonnet 5.6, strengthen step 5, 2026-12-23; seeds list and `gate_show_failures` by Fable
+  5.2, chunk n5-flake, 2026-12-25.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
-  run: vm-1, 2026-12-23, `VERDICT: PASS` (22 cases; the coverage-list case added in the
-  strengthening repair round). Added by Sonnet 5.6, strengthen step 5,
-  2026-12-23.
+  run: vm-1, 2026-12-25, `VERDICT: PASS` (37 cases; chunk n5-flake added the legs for the
+  second pinned seed and for `gate_show_failures`: a failing test's assertion text, a
+  failing parallel test, a panic, a build error and a long failure are shown, passing
+  tests' output is not). Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.
@@ -105,6 +114,18 @@ drivers live in `scripts/demo-sN.sh`, not here.
   the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
+- `agentprop-repeat.sh [--tree DIR] [--overlay FILE.json] [--run REGEX] [--seed N] RUNS
+  OUTDIR` — runs the agent property alone RUNS times with `-rapid.nofailfile` (each run
+  draws its own cases, unless `--seed` pins them), one run at a time under the host-wide
+  gate lock, and writes `OUTDIR/run-K.log` and `summary.txt` (exit status, the `MODEL
+  COVERAGE` lines, the first failure line and its seed per run), then `VERDICT: PASS
+  (N/N)` or `VERDICT: FAIL (k of N runs)`. A whole-test run passes only with full
+  coverage. `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
+  passes a `go test -overlay` file, which plants a forcing change or a new test file
+  without editing that tree; `--run` picks another test or one group. Needs the compose
+  Postgres. Run it detached with an exit file (twenty runs take half an hour or more when
+  gates queue on the lock) and do not edit it while it runs. LAST-RUN-REPEAT
+  Added by Fable 5.2, chunk n5-flake, 2026-12-25.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the

@@ -32,3 +32,18 @@ Fix wanted: make the collect-timeout scenario wait until the stop report is reco
 (advance until the attempt row shows the reason, as other scenarios wait for their
 region) before the next action; find why the `hangGet` hold was never taken at seed
 13808450454844790303 and pin it as a regression seed once fixed.
+
+Resolved: 1a8f853 (and 3658881 for the gate) — both failures were the harness's, reproduced
+and forced on the base before the change (completeness chunk n5-flake, Fable 5.2,
+2026-12-25; evidence under
+`/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-evidence/`).
+The coverage miss was as read above: the scenario returned with the stop report still
+queued for the next heartbeat, and an evict, takeover, restart or crash drawn next ended
+the session first (forced with the scenario followed at once by an evict: 2 of 3 runs
+14/15; the witness `TestCollectTimeoutIsRecordedWhateverComesNext` fails 4 of 4 on the
+base). The scenario now waits until flamed has recorded the reason. The `hangGet` failure
+at seed 13808450454844790303 was a fixed 90 s wait for a job that was queued behind hang
+jobs, each rerun to its 25 s timeout three times: granted 84.75 s after its submit, its
+held fetch was 5.5 s old at the deadline. The wait is now bounded by what the queue can
+hold, and the seed is pinned in `make test-seeds`. The gate also prints a failing test's
+output. See `agent_work/kb/agent-property.md`.

@@ -345,7 +345,11 @@ allowed imports), the `sqlc` regenerate-and-diff check, `CGO_ENABLED=0` builds f
 linux/amd64, `git diff --check`, and
 `agent_work/scripts/check-agent-work.sh <base-ref>`. It also prints each model
 property's `MODEL COVERAGE` line and fails unless every profile ran and reached all of
-its required events. Binaries go to a temporary directory.
+its required events, and reruns the pinned regression seeds (`make test-seeds`).
+Binaries go to a temporary directory. When an integration, seed or restart test fails,
+the gate prints what that test said and keeps the full logs under
+`/tmp/flamethrower-gate-failed/`, so a failure is read from the run that produced it. No
+gate failure is a known flake: a failure is diagnosed, not rerun until it passes.
 vm-1 has four shared vCPUs: the gate takes a host-wide lock for its resource-heavy parts,
 so two gates in different worktrees queue instead of colliding.
 

@@ -24,6 +24,56 @@ a new crash point is a coverage requirement at once (and one not written as a st
 literal fails the scan). The package holds only a `doc.go` and the test, so the test may import adapters
 that `internal/agent` must not (check-imports checks non-test imports only).
 
+**Scenarios wait for the fact they claim (chunk n5-flake, Fable 5.2, 2026-12-25).** A
+scenario action returns only when its region was reached, and fails the case if it was
+not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScenario`,
+`budgetScenario`), the witness `collect_timeout_int_test.go`, and the runs under
+`/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-evidence/`.
+
+- *A stop report is not at flamed when the agent queues it.* When the collect budget ends
+  an upload the agent puts `collect_timeout` in its `stopped` map; it reaches flamed in
+  the next heartbeat, up to 2 s of clock time later (PLAN.md section 2.4). If the session
+  ends first (evict, takeover, kill -9, a crash while registering) the report is never
+  sent and flamed records the attempt as `evicted`, `superseded` or `session_expired`.
+  The attempt is `LOST` and settled the same way under any of these reasons; only the
+  label differs. The collect-timeout scenario used to return when the hold ended, so
+  whether a run recorded `stopped:collect_timeout` depended on what its two evict-group
+  cases drew next: the gate's 14/15 flake, about one run in three. It now advances until
+  the attempt whose upload was held (`hangRec.url` names it) has that reason, bounded by
+  one heartbeat; the stage-timeout scenario waits for `stage_timeout` the same way.
+- *A scenario's job waits its turn.* Claim grants in submission order
+  (`PendingCandidates`: `ORDER BY accepted_at, job_id`) and the node has two slots. A hang
+  job runs to its 25 s run timeout and is charged and rerun until three attempts are
+  charged, so two hang jobs ahead can keep a new job waiting more than a minute. The
+  scenarios waited a fixed 90 s from their submit and failed when the queue was deeper
+  (seed 13808450454844790303: the fresh-image job was granted 84.75 s after its submit and
+  its held fetch was 5.5 s old at the deadline). They now wait `queueBound()`: 30 s plus,
+  for every job not yet terminal, its uncharged attempts times (stage budget + run
+  timeout + collect budget). It is a deadline for a stuck harness, not an oracle. The
+  oracle starts when the hold is taken: it must end within the budget, by the budget.
+  The repair phase's bound is the larger of four minutes and `queueBound()`.
+- *`prepVM(why, need)` holds a VM that outlasts the scenario.* Each VM record has
+  `endsBy`, when its scripted guest would end by itself (`runWrap` gives every VM its own
+  `vmmtest.Runner` so the script can write it). A VM already running is accepted only if
+  it has `need` left (SelfFence plus two ticks for the fence scenario, the drain grace
+  plus two heartbeats for a drain); otherwise `prepVM` submits a hang job and waits for
+  such a VM. The fence scenario then fails the case if no running VM was carried across
+  SelfFence, so the region is reached in every case. This replaces the entry below that
+  said it was reached only in every run. (The brief asked for "always start its own hang
+  job". Accepting a long-lived VM that is already there reaches the same region without
+  queueing one more 75 s hang job per scenario behind the others; the per-case check is
+  what holds it.)
+- *One group can run alone.* `-run '^TestAgentAgainstControlPlane$/^drain$'` passes or
+  fails on the property; the coverage verdict prints `not judged (1 of 3 groups ran)`,
+  which the gate does not read as coverage. `make test-seeds` replays the pinned seed
+  this way. `agent_work/scripts/agentprop-repeat.sh` runs the property N independent
+  times under the gate lock and counts.
+- *A coverage miss has no seed.* rapid prints a seed only when the property fails; the
+  cases of a run that passed and missed a region cannot be replayed
+  (`agent_work/pain-points/2026-12-25-coverage-miss-has-no-seed.md`). Force the order
+  instead: `go test -overlay` with a copy of the test in which the scenario is followed
+  at once by the suspect action (the forcing files are kept with the evidence above).
+
 **Gotchas.**
 
 - *It is not a simulator.* Goroutines are real. `advance` moves the clock one 250 ms
@@ -79,7 +129,8 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   `agent.after_register` is allowed the session TTL (a6); both point at
   `agent_work/questions/2026-12-23-deferred-review-minors.md`. Tighten them when those
   are fixed.
-- *Cost.* About 6 to 15 s of real time per case (the scenario actions plus 14 random
+- *Cost.* (Measured again 2026-12-25 with the waiting scenarios: 60 to 80 s for the
+  default six cases on a busy vm-1.) About 6 to 15 s of real time per case (the scenario actions plus 14 random
   actions, `maxActions`; rapid's Repeat draws about 30 steps and the rest are no-ops).
   Default 2 cases per subtest (`caseBudget`), about 55 to 70 s in all; `-rapid.checks=N`
   runs N per subtest. Set `FLAME_AGENTPROP_LOG=1` to see the agent's
@@ -93,7 +144,8 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   revert, the stage and collect budgets put back on the wall clock, and the watch reading
   the wall clock (which fences forever and fails a crash scenario's liveness bound, not the
   self-fence oracle).
-- *The fence scenario does not reach the region in every case, only in every run so far*
+- *Superseded 2026-12-25 (see "Scenarios wait for the fact they claim"): the fence scenario
+  did not reach the region in every case, only in every run so far*
   (Fable's confirm review, 2026-12-23). `prepVM` accepts any VM already running, so when
   an earlier random job's short VM is alive it submits no hang job, and that VM can end
   before SelfFence (read from the code, not traced). The green run at 3ba1607 counted the region in 4

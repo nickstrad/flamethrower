@@ -75,7 +75,8 @@ chroot, uid `--jail-uid`/`--jail-gid`, default 64000, Firecracker's seccomp filt
 (restarts the shared SeaweedFS: an acknowledged write survives it), `make test-vm` (boots
 VMs). Gate: `agent_work/scripts/gate.sh <base>`; it runs test-int, test-seeds and
 test-s3-restart and fails when an integration test skips outside
-`agent_work/scripts/gate-skip-allowlist.txt`. `agent_work/scripts/gate-selftest.sh` shows,
+`agent_work/scripts/gate-skip-allowlist.txt`. When one of those tests fails the gate
+prints that test's output and keeps the full logs under `/tmp/flamethrower-gate-failed/`. `agent_work/scripts/gate-selftest.sh` shows,
 in about a second, that the gate's log checks and `check-agent-work.sh` reject bad input.
 
 
