@@ -611,7 +611,7 @@ allows and get no interface and no fake.
 | Firecracker | `github.com/firecracker-microvm/firecracker-go-sdk`, only if it wins the slice 0 qualification (section 6.1) | `internal/vmm/firecracker` |
 | Property tests | `pgregory.net/rapid` v1.3.0 | `*_test.go`, and test-helper packages named `*test` (`objstoretest`, `runnertest`, `vmmtest`) that no binary links (enforced by `check-imports.sh`) |
 | Test diffs | `github.com/google/go-cmp` | `*_test.go` only |
-| CLI | `github.com/spf13/cobra` | `internal/cli`, `cmd/` |
+| CLI | `github.com/spf13/cobra` v1.10.2, the current release (moved from v1.0.0 by chunk n5-agent, PLAN.md 13.1): released 2025-12-03, Apache-2.0, repository active (last push 2026-12-19, 536 open issues and pull requests on 2026-12-25). Its default `completion` command is switched off so the command set stays the documented one | `internal/cli`, `cmd/` |
 | SDK logger | `github.com/sirupsen/logrus` v1.8.1, only because the Firecracker SDK's `WithLogger` takes a logrus entry (added in the repair round, 2026-12-23) | `internal/vmm/firecracker` (the SDK launcher only) |
 | IDs | `github.com/google/uuid` (UUIDv7) | `internal/domain` (the one exception to stdlib-only there) |
 | Concurrency | `golang.org/x/sync` (`errgroup`, `semaphore`, `singleflight`) | anywhere outside `internal/domain` |
