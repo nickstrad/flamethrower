@@ -418,7 +418,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 |---|---|
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
-| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status`, `/v1/images` | Read-only; lists paginate. `images` (N4) lists tags from the bucket's `images/` prefix with each manifest's digest, architectures and when the tag was last written, filtered by `name`, paged by `after` (the last `name:tag`) up to 500. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
+| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/jobs/{id}/attempts/{attempt_id}/files`, `/v1/nodes`, `/v1/status`, `/v1/images` | Read-only; lists paginate. `jobs` takes `state` (one job state, filtered in the query; N6), `after` and `limit` (up to 500). `images` (N4) lists tags from the bucket's `images/` prefix with each manifest's digest, architectures and when the tag was last written, filtered by `name`, paged by `after` (the last `name:tag`) up to 500. `result` carries signed GET URLs for the attempt the result keeps (the winner, or a failed job's final attempt, D41); for a job that exists and is not terminal it is `409` `not_terminal` (kind `conflict`), and `404` only for an unknown job (N6). `attempts/{attempt_id}/files` carries signed GETs for whichever of that attempt's files are stored (output, outcome, log segments), read from the bucket alone so it reaches an attempt with no row; `404` `no_attempt_files` when none are (N6). `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
@@ -447,8 +447,11 @@ images/<name>/<tag>.json                    image manifest: per-arch kernel and 
 jobs/<job_id>/spec.json                     the job as accepted. Create-if-absent. flamed.
 jobs/<job_id>/result.json                   the terminal record: state, reason, winning
                                             attempt ID, exit code, charged attempts,
-                                            executions, decided_at, epoch. Create-if-absent.
-                                            flamed. Exists ⇔ terminal.
+                                            executions, decided_at, epoch; for FAILED, the
+                                            final charged attempt (final_attempt_id) with
+                                            its reason and exit code (D41; additive, absent
+                                            from results written before it).
+                                            Create-if-absent. flamed. Exists ⇔ terminal.
 jobs/<job_id>/attempts/<attempt_id>/outcome.json   what the attempt did: job, attempt,
                                             node, session, state, reason, exit code,
                                             timings, output digest and length, file list,
@@ -494,7 +497,8 @@ hash, `accepted_at` and spec-derived columns; for every job with a `result.json`
 terminal state, reason, winning attempt ID, exit code and `decided_at`. Every other job is
 `PENDING` with zero counts. **What it does not reproduce, by design:** nodes and sessions,
 live attempts, rows of attempts that did not win, charged and dispatched counts,
-`job_events`. Rebuilding twice gives the same rows as rebuilding once.
+`job_events`. Rebuilding twice gives the same rows as rebuilding once. A failed job's final
+attempt (D41) needs no column: GC and the result route read it from `result.json`.
 
 ## 4. Firecracker lifecycle per attempt
 
@@ -982,8 +986,9 @@ contracts in section 2 are settled here; a builder who finds one wrong stops and
   every write to the bucket is either `flamed`'s or made through a URL `flamed` signed,
   that excludes submits, image pushes, staging uploads and completions. A grace period is
   not relied on. The deletion set: attempt directories that did not win, for terminal
-  jobs; attempt directories of earlier epochs; blobs unreachable from every spec and every
-  image manifest. Never: specs, results, manifests, winners.
+  jobs, except the attempt the result keeps (the winner, or a failed job's final attempt,
+  D41); attempt directories of earlier epochs; blobs unreachable from every spec and every
+  image manifest. Never: specs, results, manifests, winners, failed jobs' final attempts.
 - **Properties:** I10 from any state the model can reach, including with old agents alive,
   partial uploads, lost attempts with no objects and abandoned attempts. I14: the
   old-blob race (GC marks a blob, a submit reuses it) is attempted and the lock refuses it.
