@@ -33,7 +33,13 @@ layout c44f340, deploy and docs, then this agent_work commit).
 
 - Moved `agent_work/pain-points/resolved/2026-12-23-shared-seaweedfs-recreated-mid-test.md`
   to resolved, with the fix and its evidence.
-- No new file: the costly surprise of this chunk (the install manifest recorded before its
+- Added `agent_work/pain-points/2026-12-25-moving-a-pain-point-breaks-old-work-logs.md`:
+  the move above failed `check-agent-work` on the inherited n2-code work log, after the
+  rest of the gate had passed; that log's path is updated.
+- My own bugs, written up in `agent_work/kb/install-gotchas.md` rather than as pain
+  points: the system-mode check's first run caught the uninstall exiting 1 under
+  `pipefail` after it had done its work (fixed in 886b6ad).
+- The other costly surprise of this chunk (the install manifest recorded before its
   directory existed, `mkdir: File exists` on the first demo run) was my own bug, fixed in
   `install-lib.sh` and written up in `agent_work/kb/install-gotchas.md` for whoever
   touches the installers next. Waiting on the gate lock behind the orchestrator's gate cost
