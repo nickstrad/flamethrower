@@ -1,5 +1,7 @@
 # Flamethrower
 
+[![gate](https://github.com/nickstrad/flamethrower/actions/workflows/gate.yml/badge.svg?branch=main)](https://github.com/nickstrad/flamethrower/actions/workflows/gate.yml)
+
 A control plane that sends work to a cluster of Firecracker microVMs. Nodes join and leave
 while work runs. Object storage is the durable record; Postgres holds the live and cached
 data.
@@ -79,6 +81,18 @@ test-s3-restart and fails when an integration test skips outside
 `agent_work/scripts/gate-skip-allowlist.txt`. `agent_work/scripts/gate-selftest.sh` shows,
 in about a second, that the gate's log checks and `check-agent-work.sh` reject bad input.
 
+
+## CI
+
+One GitHub Actions workflow, [`.github/workflows/gate.yml`](.github/workflows/gate.yml),
+runs the gate (`agent_work/scripts/gate.sh`, CODING-APPROACH.md section 9) on every push
+to `main` and every pull request, on a hosted x86_64 Ubuntu runner, as root as on vm-1.
+The base is the pull request's base, or for a push the commit before it, so
+`check-agent-work.sh` judges what the push added: every push to `main` needs a new work
+log. The gate's logs are kept as the run's `gate-logs` artifact. The run does exactly the
+gate; like the gate on vm-1 it boots no microVM (`make test-vm`, the demos and
+`make test-prop` stay manual). What differs from vm-1:
+[agent_work/kb/ci-runner-vs-vm1.md](agent_work/kb/ci-runner-vs-vm1.md).
 
 ## Watching a cluster
 

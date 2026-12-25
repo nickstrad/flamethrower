@@ -1,0 +1,90 @@
+# The gate (agent_work/scripts/gate.sh, CODING-APPROACH.md section 9) on GitHub's hosted
+# x86_64 runner: pushes to main and pull requests, one job, no matrix (PLAN.md 13.4).
+# The gate runs as root, as it does on vm-1, so the root-only tests (cgroups, the jail
+# layout, the left-down agent) run here too. What differs from vm-1 is printed by the
+# "runner facts" step and listed in agent_work/kb/ci-runner-vs-vm1.md.
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push to a pull request cancels its older run; runs on main are never cancelled
+  # (each push to main has its own group).
+  group: gate-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('push-{0}', github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: base ref
+        id: base
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # Pull request: the PR's base. Push: the commit before the push, so
+          # check-agent-work.sh judges exactly what the push added.
+          if [ "$EVENT" = pull_request ]; then
+            base=$PR_BASE
+          elif [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+            # First push of the branch: there is no "before"; judge everything since the
+            # root commit.
+            base=$(git rev-list --max-parents=0 HEAD | tail -1)
+            echo "base ref: first push of ${GITHUB_REF}; using the root commit $base"
+          else
+            base=$BEFORE
+          fi
+          if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+            # A forced push: the old tip is no longer in the fetched history.
+            git fetch --no-tags origin "$base" || { echo "::error::base $base is not fetchable (forced push?)"; exit 1; }
+          fi
+          echo "base ref: $base"
+          echo "sha=$base" >> "$GITHUB_OUTPUT"
+
+      - name: runner facts (what differs from vm-1)
+        run: |
+          echo "runner: $(uname -srm), $(nproc) vCPUs, $(free -g | awk '/^Mem:/{print $2}') GiB"
+          if sudo test -r /dev/kvm -a -w /dev/kvm; then echo "runner: /dev/kvm present and usable as root"; else echo "runner: /dev/kvm NOT usable as root"; fi
+          echo "runner: cgroup fs $(stat -f -c %T /sys/fs/cgroup), root subtree_control: $(cat /sys/fs/cgroup/cgroup.subtree_control)"
+          echo "runner: /opt/lab-firecracker $( [ -d /opt/lab-firecracker ] && echo present || echo absent) (the gate does not use it on either host: TestFirecracker* and TestJailed* need FLAME_TEST_KVM=1, which only make test-vm sets)"
+          echo "runner: Postgres and SeaweedFS are this job's own compose services, not shared with other worktrees"
+          echo "runner: not run here or by the gate on vm-1: make test-vm, make test-prop, the demos (scripts/demo-sN.sh)"
+          docker compose version
+
+      - name: gate
+        env:
+          BASE: ${{ steps.base.outputs.sha }}
+        run: |
+          # Root, as on vm-1. safe.directory lets root's git (and Go's VCS stamping) read a
+          # checkout owned by the runner user.
+          sudo -E env "PATH=$PATH" \
+            GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$GITHUB_WORKSPACE" \
+            GATE_LOG_DIR="$RUNNER_TEMP/gate-logs" \
+            agent_work/scripts/gate.sh "$BASE"
+
+      - name: keep the gate's logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-logs
+          path: ${{ runner.temp }}/gate-logs/
+          if-no-files-found: warn
+          retention-days: 14

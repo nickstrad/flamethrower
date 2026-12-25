@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,12 +96,22 @@ func guardHelper() {
 	if mib, _ := strconv.Atoi(os.Getenv("GUARD_HOG_MIB")); mib > 0 {
 		// Ready only once the stand-in holds most of its memory: a kill before that would
 		// not exercise a slow exit.
+		deadline := time.Now().Add(20 * time.Second)
 		for rssMiB(vm.Process.Pid) < mib*9/10 {
+			if time.Now().After(deadline) {
+				fail(fmt.Errorf("the stand-in %d never reached %d MiB", vm.Process.Pid, mib))
+			}
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
 	fmt.Printf("ready %d %d\n", vm.Process.Pid, g.PID())
-	select {}
+	// Not `select {}`: with no goroutine runnable and no timer, the runtime ends this
+	// process ("all goroutines are asleep - deadlock!") right after "ready", so the owner
+	// died by itself, not by the test's SIGKILL, and its parent-death signal sometimes
+	// took the stand-in down before startOwner looked (CI chunk, 2026-12-25).
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 // hog touches mib MiB from several goroutines, so the memory is spread over threads that
@@ -127,7 +138,15 @@ func hog(mib string) {
 	for range workers {
 		<-done
 	}
-	select {}
+	// Block on a timer, not on `select {}`: with every goroutine parked and no timer
+	// pending, the runtime ends the process with "all goroutines are asleep - deadlock!"
+	// a moment after the memory is touched, so the stand-in died by itself instead of
+	// waiting for cgroup.kill. vm-1 usually finished a trial before that; GitHub's runner
+	// did not (the CI chunk, 2026-12-25).
+	for {
+		time.Sleep(time.Hour)
+		runtime.KeepAlive(bufs)
+	}
 }
 
 // rssMiB is a process's resident set in MiB (0 if it cannot be read).
@@ -176,6 +195,29 @@ func alive(pid int) bool {
 	return len(f) > 0 && f[0] != "Z"
 }
 
+// procState is pid's /proc stat line after the command name, or why it cannot be read.
+func procState(pid int) string {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return err.Error()
+	}
+	return "stat:" + string(b[strings.LastIndexByte(string(b), ')')+1:])
+}
+
+// exiting reports whether pid has PF_EXITING set (/proc/<pid>/stat field 9, flags).
+func exiting(pid int) bool {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
+	if err != nil {
+		return true // gone between the two reads
+	}
+	f := strings.Fields(string(b[strings.LastIndexByte(string(b), ')')+1:]))
+	if len(f) < 7 {
+		return false
+	}
+	flags, err := strconv.ParseUint(f[6], 10, 64)
+	return err == nil && flags&0x4 != 0 // PF_EXITING
+}
+
 func exists(p string) bool { _, err := os.Stat(p); return !errors.Is(err, os.ErrNotExist) }
 
 // startOwner starts the helper and returns it with the PIDs of its VMM stand-in and guard.
@@ -201,8 +243,9 @@ func startOwner(t *testing.T, r *Root, name, dir string, env ...string) (*exec.C
 	}
 	vm, _ := strconv.Atoi(f[1])
 	guard, _ := strconv.Atoi(f[2])
-	if !alive(vm) || !exists(filepath.Join(r.Path, name)) || !exists(filepath.Join(dir, "output.drive")) {
-		t.Fatalf("invalid trial: the attempt state is not all there before the kill")
+	if a, c, d := alive(vm), exists(filepath.Join(r.Path, name)), exists(filepath.Join(dir, "output.drive")); !a || !c || !d {
+		t.Fatalf("invalid trial: the attempt state is not all there before the kill (VMM %d alive %v, cgroup %v, directory %v; %s)",
+			vm, a, c, d, procState(vm))
 	}
 	return cmd, vm, guard
 }
@@ -264,8 +307,16 @@ func TestGuardRemovesCgroupOfASlowDyingVMM(t *testing.T) {
 		if exists(dir) {
 			t.Fatalf("trial %d: the guard exited and left the attempt directory", i)
 		}
+		// The cgroup is gone, so the kernel has detached every task from it; a stand-in
+		// still in /proc must be in its last steps of exiting (PF_EXITING). Newer
+		// kernels (GitHub's runner, 7.0) show that window; vm-1's 6.8 rarely did. A
+		// stand-in that is alive and not exiting escaped the kill: that fails at once.
 		if alive(vm) {
-			t.Fatalf("trial %d: the VMM stand-in %d is still alive", i, vm)
+			if !exiting(vm) {
+				t.Fatalf("trial %d: the VMM stand-in %d is still alive and not exiting", i, vm)
+			}
+			t.Logf("trial %d: the stand-in %d was still exiting when the guard finished", i, vm)
+			waitGone(t, "the exiting VMM stand-in", func() bool { return !alive(vm) })
 		}
 	}
 }
