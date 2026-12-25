@@ -6,6 +6,9 @@
 #      unless GATE_ALLOW_PENDING=1).
 # Takes the host-wide lock /run/lock/flamethrower-gate.lock for its heavy parts so two
 # gates in different worktrees queue instead of colliding on vm-1's four vCPUs.
+# A failing integration, seed or restart test has its output printed (gate_show_failures),
+# and a gate that fails keeps its full test logs under
+# ${GATE_KEEP_DIR:-/tmp/flamethrower-gate-failed}/<UTC time>-<commit>/ and prints the path.
 set -u
 cd "$(git rev-parse --show-toplevel)" || exit 2
 [ $# -eq 1 ] || { echo "usage: $0 <base-ref>" >&2; exit 2; }
@@ -18,6 +21,13 @@ bad() { echo "GATE FAIL: $*"; FAIL=1; }
 
 TMPB=$(mktemp -d /tmp/flamethrower-gate.XXXXXX)
 trap 'rm -rf "$TMPB"' EXIT
+# keep_logs: called once, when the gate has failed, before the scratch directory goes.
+keep_logs() {
+  ls "$TMPB"/*.log >/dev/null 2>&1 || return 0
+  local d
+  d=${GATE_KEEP_DIR:-/tmp/flamethrower-gate-failed}/$(date -u +%Y%m%dT%H%M%SZ)-$(git rev-parse --short HEAD)
+  mkdir -p "$d" && cp "$TMPB"/*.log "$d"/ && echo "gate: full test logs kept in $d"
+}
 
 exec 9>/run/lock/flamethrower-gate.lock
 step "waiting for the host-wide gate lock"
@@ -44,7 +54,8 @@ else
   docker compose up -d --wait >/dev/null 2>&1 || bad "compose up"
   make -s test-int TESTFLAGS=-v > "$TMPB/test-int.log" 2>&1; rc=$?
   grep -E -- '^(ok|FAIL|---|panic)|^\s+--- FAIL' "$TMPB/test-int.log" | grep -v -- '--- PASS' | tail -60
-  [ $rc -eq 0 ] || bad "make test-int"
+  # What each failing test said: without it a failure costs a second run to read.
+  [ $rc -eq 0 ] || { gate_show_failures "$TMPB/test-int.log"; bad "make test-int"; }
   # A required group that skipped is a failure (CODING-APPROACH.md section 8.2): every
   # skipped test must match agent_work/scripts/gate-skip-allowlist.txt.
   gate_skip_check "$TMPB/test-int.log" agent_work/scripts/gate-skip-allowlist.txt \
@@ -59,11 +70,15 @@ else
   done
   step "pinned regression seeds"
   # Seeds that once failed, rerun on the generator that found them (the named test
-  # TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 replays the same case).
+  # TestRebuildAndGCProperty_I10_I14_Seed9700381385910583831 replays the same case; the
+  # agent property's seed 13808450454844790303 replays its drain group). The Makefile
+  # target holds the seeds, GATE_SEED_TESTS in gate-checks.sh the tests that must pass.
   make -s test-seeds > "$TMPB/seeds.log" 2>&1 && gate_seed_check "$TMPB/seeds.log" \
-    || { tail -20 "$TMPB/seeds.log"; bad "make test-seeds (TestRebuildAndGCProperty_I10_I14 at seed 9700381385910583831)"; }
+    || { gate_seed_check "$TMPB/seeds.log"; gate_show_failures "$TMPB/seeds.log"; tail -5 "$TMPB/seeds.log"
+         bad "make test-seeds (a pinned regression seed failed or did not run)"; }
   step "SeaweedFS restart contract (make test-s3-restart)"
-  make -s test-s3-restart > "$TMPB/s3-restart.log" 2>&1 || { tail -20 "$TMPB/s3-restart.log"; bad "test-s3-restart"; }
+  make -s test-s3-restart > "$TMPB/s3-restart.log" 2>&1 \
+    || { gate_show_failures "$TMPB/s3-restart.log"; tail -5 "$TMPB/s3-restart.log"; bad "test-s3-restart"; }
   gate_restart_check "$TMPB/s3-restart.log" && grep -E 'restart' "$TMPB/s3-restart.log" | head -3 \
     || bad "TestS3WriteSurvivesRestart did not run and pass"
   # The restart leaves SeaweedFS starting up; later steps and demos need it answering.
@@ -88,7 +103,7 @@ tail -1 "$TMPB/selftest.log"
 step "agent_work"
 agent_work/scripts/check-agent-work.sh "$BASE" || bad "check-agent-work"
 
-if [ $FAIL -ne 0 ]; then echo "GATE: FAIL"; exit 1; fi
+if [ $FAIL -ne 0 ]; then keep_logs; echo "GATE: FAIL"; exit 1; fi
 if [ -n "$PENDING" ]; then
   echo "GATE: PENDING ($PENDING)"
   [ "${GATE_ALLOW_PENDING:-}" = 1 ] && exit 0 || exit 1

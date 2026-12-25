@@ -31,12 +31,53 @@ accepts "a log with a test run" gate_ran_tests "$T/ok.log"
 printf 'ok  \tpkg\t0.01s [no tests to run]\n' > "$T/none.log"
 rejects "a log where no test ran" '' gate_ran_tests "$T/none.log"
 
-echo "== gate-selftest: pinned seed"
-printf -- '--- PASS: TestRebuildAndGCProperty_I10_I14 (3.10s)\n' > "$T/seed.log"
-accepts "the seed test's PASS line" gate_seed_check "$T/seed.log"
-rejects "a log with no PASS line for it" '' gate_seed_check "$T/none.log"
-printf -- '--- SKIP: TestRebuildAndGCProperty_I10_I14 (0.00s)\n--- PASS: TestRebuildAndGCProperty_I10_I14_Seed1 (1.00s)\nok  pkg 1s\n' > "$T/seed-other.log"
-rejects "a skip of it beside another test's PASS" '' gate_seed_check "$T/seed-other.log"
+echo "== gate-selftest: pinned seeds"
+printf -- '--- PASS: TestRebuildAndGCProperty_I10_I14 (3.10s)\n--- PASS: TestAgentAgainstControlPlane (24.00s)\n    --- PASS: TestAgentAgainstControlPlane/drain (24.00s)\n' > "$T/seed.log"
+accepts "every seed test's PASS line" gate_seed_check "$T/seed.log"
+rejects "a log with no PASS line for them" 'no PASS line for TestRebuildAndGCProperty_I10_I14$' gate_seed_check "$T/none.log"
+printf -- '--- SKIP: TestRebuildAndGCProperty_I10_I14 (0.00s)\n--- PASS: TestRebuildAndGCProperty_I10_I14_Seed1 (1.00s)\n    --- PASS: TestAgentAgainstControlPlane/drain (24.00s)\nok  pkg 1s\n' > "$T/seed-other.log"
+rejects "a skip of one beside another test's PASS" 'no PASS line for TestRebuildAndGCProperty_I10_I14$' gate_seed_check "$T/seed-other.log"
+printf -- '--- PASS: TestRebuildAndGCProperty_I10_I14 (3.10s)\n--- FAIL: TestAgentAgainstControlPlane (24.00s)\n    --- FAIL: TestAgentAgainstControlPlane/drain (24.00s)\n' > "$T/seed-agent.log"
+rejects "the agent property's seed failing" 'no PASS line for TestAgentAgainstControlPlane/drain' gate_seed_check "$T/seed-agent.log"
+printf -- '--- PASS: TestRebuildAndGCProperty_I10_I14 (3.10s)\n--- PASS: TestAgentAgainstControlPlane (0.00s)\n' > "$T/seed-nogroup.log"
+rejects "the agent property passing without its drain group" 'TestAgentAgainstControlPlane/drain' gate_seed_check "$T/seed-nogroup.log"
+
+echo "== gate-selftest: a failing test's output is shown"
+has() { # DESC PATTERN FILE: PATTERN is in FILE
+  if grep -q -- "$2" "$3"; then echo "  PASS shows $1"; else echo "  FAIL does not show $1:"; sed 's/^/      /' "$3"; FAIL=1; fi
+}
+hasnot() {
+  if grep -q -- "$2" "$3"; then echo "  FAIL shows $1:"; sed 's/^/      /' "$3"; FAIL=1; else echo "  PASS leaves out $1"; fi
+}
+{
+  printf '=== RUN   TestQuiet\n    a_test.go:3: quiet chatter\n--- PASS: TestQuiet (0.00s)\n'
+  printf '=== RUN   TestLeftDown\n=== RUN   TestLeftDown/case\n    b_test.go:9: the dead node keeps attempt directory x\n'
+  printf -- '--- FAIL: TestLeftDown (1.00s)\n    --- FAIL: TestLeftDown/case (1.00s)\n'
+  printf '=== RUN   TestAfter\n    c_test.go:1: later chatter\n--- PASS: TestAfter (0.00s)\nFAIL\nFAIL\tpkg/a\t1.2s\n'
+  printf '=== RUN   TestP1\n=== PAUSE TestP1\n=== RUN   TestP2\n=== PAUSE TestP2\n=== CONT  TestP1\n    p_test.go:1: p1 said this\n'
+  printf '=== CONT  TestP2\n    p_test.go:2: p2 said that\n=== NAME  TestP1\n    p_test.go:3: p1 assertion text\n'
+  printf -- '--- PASS: TestP2 (0.00s)\n--- FAIL: TestP1 (0.00s)\nFAIL\nFAIL\tpkg/b\t0.1s\n'
+  printf '=== RUN   TestBoom\n    d_test.go:1: before the panic\npanic: test timed out after 30m0s\n\ngoroutine 7 [running]:\nmain.boom()\nFAIL\tpkg/c\t1800.0s\n'
+  printf '# pkg/d [pkg/d.test]\n./x_test.go:3:1: undefined: nope\nFAIL\tpkg/d [build failed]\n'
+  printf '=== RUN   TestFine\n    e_test.go:1: fine chatter\n--- PASS: TestFine (0.00s)\nPASS\nok  \tpkg/e\t0.1s\n'
+} > "$T/fail.log"
+gate_show_failures "$T/fail.log" > "$T/shown.txt"
+has "a failing test's assertion text" 'the dead node keeps attempt directory x' "$T/shown.txt"
+has "its failing subtest's result line" '    --- FAIL: TestLeftDown/case' "$T/shown.txt"
+has "a failing parallel test's assertion text" 'p1 assertion text' "$T/shown.txt"
+has "a panic and its trace" 'main.boom()' "$T/shown.txt"
+has "what the test said before the panic" 'before the panic' "$T/shown.txt"
+has "a build error" 'undefined: nope' "$T/shown.txt"
+hasnot "a passing test's output" 'chatter' "$T/shown.txt"
+hasnot "a passing parallel test's output" 'p2 said that' "$T/shown.txt"
+{ printf '=== RUN   TestLong\n'; for i in $(seq 1 500); do echo "    l_test.go:1: line $i"; done; printf -- '--- FAIL: TestLong (0.00s)\nFAIL\tpkg/l\t0.1s\n'; } > "$T/long.log"
+gate_show_failures "$T/long.log" > "$T/long.txt"
+has "the first lines of a long failure" 'line 1$' "$T/long.txt"
+has "the last lines of a long failure" 'line 500$' "$T/long.txt"
+has "a note of what was left out" 'lines left out' "$T/long.txt"
+hasnot "the middle of a long failure" 'line 250$' "$T/long.txt"
+gate_show_failures "$T/ok.log" > "$T/none.txt"
+[ -s "$T/none.txt" ] && { echo "  FAIL prints something for a log with no failure"; cat "$T/none.txt"; FAIL=1; } || echo "  PASS prints nothing for a log with no failure"
 
 echo "== gate-selftest: SeaweedFS restart contract"
 printf -- '--- PASS: TestS3WriteSurvivesRestart (9.00s)\n' > "$T/restart.log"

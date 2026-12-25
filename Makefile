@@ -53,9 +53,13 @@ test-int:
 # Seeds that once failed, rerun on the generator that found them (the gate runs this).
 # The package comes first: go test hands everything after an unknown flag such as
 # -rapid.seed to the test binary.
+# The agent property's seed replays one of its groups (its coverage verdict judges only a
+# run of all three); the scenario's job waited behind a queue deeper than its 90 s deadline.
 test-seeds:
 	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/control/ \
 	  -run '^TestRebuildAndGCProperty_I10_I14$$' -rapid.seed=9700381385910583831
+	$(INT_ENV) FLAME_TEST_INT=1 $(GO) test -count=1 -v ./internal/agentprop/ \
+	  -run '^TestAgentAgainstControlPlane$$/^drain$$' -rapid.seed=13808450454844790303 -rapid.nofailfile
 
 # The acknowledged-write-survives-a-restart contract (slice 2). Restarts the shared
 # SeaweedFS container, so it is not part of test-int; the gate runs it.
