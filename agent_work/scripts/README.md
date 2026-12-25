@@ -50,7 +50,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   integration budget, a pinned seed or the restart contract has its output printed
   (`gate_show_failures`); a gate that failed without `GATE_LOG_DIR` keeps its full test
   logs under `/tmp/flamethrower-gate-failed/<UTC>-<sha>/` (`GATE_KEEP_DIR` overrides) and
-  prints the path; and `make test-seeds` replays two seeds. LAST-RUN-GATE
+  prints the path; and `make test-seeds` replays two seeds. Last run: vm-1,
+  2026-12-25, chunk n5-flake, twice in a row on its final commit; verdicts and logs in
+  `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-report.md` (before
+  that: 2026-12-23, `opus/arm-removal` at d000ed7, `GATE: PASS` on the first run, 31/31,
+  15/15, 15/15, about 6 minutes).
   Added by Opus 5.5, build, 2026-12-23.
 - `gate-test-list.sh LOG...` — the tests a `go test -v` log ran, one sorted
   `STATUS name` line each (PASS, FAIL, SKIP; subtests included). Diff two to compare what
@@ -164,7 +168,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   coverage. `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
   passes a `go test -overlay` file, which plants a forcing change or a new test file
   without editing that tree; `--run` picks another test or one group. Needs the compose
-  Postgres. Run it detached with an exit file and do not edit it while it runs. LAST-RUN-REPEAT
+  Postgres. Run it detached with an exit file and do not edit it while it runs. Last run: vm-1, 2026-12-25, chunk n5-flake. On the base (14582dd, scratch
+  worktree): 1 of 8 independent runs missed `stopped:collect_timeout` (14/15), 2 of 3
+  with the scenario followed at once by an evict (`--overlay`), and seed
+  13808450454844790303 failed 3 of 3 on the drain group. On the branch: `VERDICT: PASS
+  (20/20)`, every run 15/15, `--hold 5`, four holds over about 90 minutes of queueing
+  behind other gates; the seed passed 3 of 3. The first attempt at twenty failed its
+  first run on a mistake in the branch's own stage-timeout wait (seed
+  15559785370407977450), fixed before the count started again.
   Added by Fable 5.2, chunk n5-flake, 2026-12-25.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
