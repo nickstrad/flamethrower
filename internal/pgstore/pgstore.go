@@ -358,7 +358,19 @@ func (s *Store) GetJob(ctx context.Context, id domain.JobID) (control.JobRow, er
 }
 
 func (s *Store) ListJobs(ctx context.Context, after string, limit int) ([]control.JobRow, error) {
-	js, err := db.New(s.pool).ListJobs(ctx, db.ListJobsParams{JobID: after, Limit: int32(limit)})
+	return s.ListJobsInState(ctx, "", after, limit)
+}
+
+// ListJobsInState pages through jobs in ID order; a non-empty state keeps only jobs in
+// that state, filtered in the query (N6).
+func (s *Store) ListJobsInState(ctx context.Context, state domain.JobState, after string, limit int) ([]control.JobRow, error) {
+	var js []db.Job
+	var err error
+	if state == "" {
+		js, err = db.New(s.pool).ListJobs(ctx, db.ListJobsParams{JobID: after, Limit: int32(limit)})
+	} else {
+		js, err = db.New(s.pool).ListJobsInState(ctx, db.ListJobsInStateParams{State: string(state), JobID: after, Limit: int32(limit)})
+	}
 	if err != nil {
 		return nil, wrap(err)
 	}

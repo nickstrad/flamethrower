@@ -231,6 +231,8 @@ type Store interface {
 
 	GetJob(ctx context.Context, id domain.JobID) (JobRow, error)
 	ListJobs(ctx context.Context, after string, limit int) ([]JobRow, error)
+	// ListJobsInState is ListJobs keeping only jobs in state ("" keeps every job).
+	ListJobsInState(ctx context.Context, state domain.JobState, after string, limit int) ([]JobRow, error)
 	JobAttempts(ctx context.Context, id domain.JobID) ([]AttemptRow, error)
 	Events(ctx context.Context, id domain.JobID, limit int) ([]Event, error)
 	GetAttempt(ctx context.Context, id domain.AttemptID) (AttemptRow, error)

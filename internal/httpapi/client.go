@@ -254,8 +254,26 @@ func (c *Client) Job(ctx context.Context, id domain.JobID) (JobDTO, error) {
 
 // Jobs pages through jobs.
 func (c *Client) Jobs(ctx context.Context, after string, limit int) (JobListResponse, error) {
+	return c.JobsInState(ctx, "", after, limit)
+}
+
+// JobsInState pages through jobs in one state ("" lists every job).
+func (c *Client) JobsInState(ctx context.Context, state, after string, limit int) (JobListResponse, error) {
 	var out JobListResponse
-	err := c.do(ctx, "GET", fmt.Sprintf("/v1/jobs?after=%s&limit=%d", after, limit), nil, &out)
+	q := url.Values{}
+	if state != "" {
+		q.Set("state", state)
+	}
+	q.Set("after", after)
+	q.Set("limit", strconv.Itoa(limit))
+	err := c.do(ctx, "GET", "/v1/jobs?"+q.Encode(), nil, &out)
+	return out, err
+}
+
+// AttemptFiles reads signed GETs for one attempt's stored files.
+func (c *Client) AttemptFiles(ctx context.Context, id domain.JobID, aid domain.AttemptID) (AttemptFilesResponse, error) {
+	var out AttemptFilesResponse
+	err := c.do(ctx, "GET", "/v1/jobs/"+id.String()+"/attempts/"+aid.String()+"/files", nil, &out)
 	return out, err
 }
 

@@ -350,10 +350,22 @@ func anyEligible(row JobRow, nodes []NodeRow) bool {
 
 // ListJobs pages through jobs by ID.
 func (s *Service) ListJobs(ctx context.Context, after string, limit int) ([]JobRow, error) {
+	return s.ListJobsInState(ctx, "", after, limit)
+}
+
+// ListJobsInState pages through jobs in one state ("" lists every job), up to limit
+// (1-500, default 100) after the given ID. An unknown state is a validation error.
+func (s *Service) ListJobsInState(ctx context.Context, state domain.JobState, after string, limit int) ([]JobRow, error) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
-	return s.store.ListJobs(ctx, after, limit)
+	switch state {
+	case "", domain.JobAdmitting, domain.JobPending, domain.JobRunning, domain.JobFinalizing,
+		domain.JobSucceeded, domain.JobFailed, domain.JobCancelled:
+	default:
+		return nil, coded(domain.ErrValidation, "bad_state", "unknown job state %q", state)
+	}
+	return s.store.ListJobsInState(ctx, state, after, limit)
 }
 
 // Events returns a job's history.
@@ -376,7 +388,16 @@ type ResultURLs struct {
 func (s *Service) Result(ctx context.Context, id domain.JobID) (ResultURLs, error) {
 	b, _, err := s.obj.Get(ctx, domain.ResultKey(id).String(), domain.MaxResultBytes)
 	if errors.Is(err, domain.ErrNotFound) {
-		return ResultURLs{}, coded(domain.ErrNotFound, "not_terminal", "job %s has no result yet", id)
+		// A job that exists and is not decided yet is a conflict with the request, not a
+		// missing job (N6, edge 8); only an unknown job is not found.
+		row, rerr := s.store.GetJob(ctx, id)
+		if errors.Is(rerr, domain.ErrNotFound) {
+			return ResultURLs{}, coded(domain.ErrNotFound, "not_found", "job %s not found", id)
+		}
+		if rerr != nil {
+			return ResultURLs{}, rerr
+		}
+		return ResultURLs{}, coded(domain.ErrConflict, "not_terminal", "job %s is %s and has no result yet", id, row.State)
 	}
 	if err != nil {
 		return ResultURLs{}, err
@@ -386,9 +407,9 @@ func (s *Service) Result(ctx context.Context, id domain.JobID) (ResultURLs, erro
 		return ResultURLs{}, err
 	}
 	out := ResultURLs{Result: res}
-	att := res.WinningAttempt
+	att := res.KeptAttempt()
 	if att == nil {
-		// For a failed job, show the last attempt's files.
+		// A failed result from before D41 names no attempt: show the last attempt's files.
 		atts, err := s.store.JobAttempts(ctx, id)
 		if err == nil && len(atts) > 0 {
 			a := atts[len(atts)-1].AttemptID
@@ -398,21 +419,49 @@ func (s *Service) Result(ctx context.Context, id domain.JobID) (ResultURLs, erro
 	if att == nil {
 		return out, nil
 	}
-	if _, err := s.obj.Head(ctx, domain.OutputKey(id, *att).String()); err == nil {
-		sg, err := s.obj.PresignGet(ctx, domain.OutputKey(id, *att).String(), s.cfg.SignedTTL)
+	f, err := s.AttemptFiles(ctx, id, *att)
+	if err != nil {
+		return out, err
+	}
+	out.Output, out.Outcome, out.Logs = f.Output, f.Outcome, f.Logs
+	return out, nil
+}
+
+// AttemptFiles are signed GETs for whichever of one attempt's files exist in the bucket.
+type AttemptFiles struct {
+	Output  *Signed
+	Outcome *Signed
+	Logs    []Signed
+}
+
+// Files reports whether any file was found.
+func (f AttemptFiles) Files() bool { return f.Output != nil || f.Outcome != nil || len(f.Logs) > 0 }
+
+// AttemptFiles returns signed GETs for the files of any attempt of a job, read from the
+// bucket alone, so it reaches an attempt with no row (an earlier epoch, or a rebuilt
+// database) as long as its files exist (N6, edges 6 and 25). An attempt with no files is
+// not found when the caller asked for it by name.
+func (s *Service) AttemptFiles(ctx context.Context, id domain.JobID, aid domain.AttemptID) (AttemptFiles, error) {
+	var out AttemptFiles
+	if _, err := s.obj.Head(ctx, domain.OutputKey(id, aid).String()); err == nil {
+		sg, err := s.obj.PresignGet(ctx, domain.OutputKey(id, aid).String(), s.cfg.SignedTTL)
 		if err != nil {
 			return out, err
 		}
 		out.Output = &sg
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return out, err
 	}
-	if _, err := s.obj.Head(ctx, domain.OutcomeKey(id, *att).String()); err == nil {
-		sg, err := s.obj.PresignGet(ctx, domain.OutcomeKey(id, *att).String(), s.cfg.SignedTTL)
+	if _, err := s.obj.Head(ctx, domain.OutcomeKey(id, aid).String()); err == nil {
+		sg, err := s.obj.PresignGet(ctx, domain.OutcomeKey(id, aid).String(), s.cfg.SignedTTL)
 		if err != nil {
 			return out, err
 		}
 		out.Outcome = &sg
+	} else if !errors.Is(err, domain.ErrNotFound) {
+		return out, err
 	}
-	logs, err := s.LogURLs(ctx, id, *att, 0)
+	logs, err := s.LogURLs(ctx, id, aid, 0)
 	if err != nil {
 		return out, err
 	}
