@@ -123,7 +123,7 @@ func (s *Service) Rebuild(ctx context.Context) (RebuildReport, error) {
 
 // GCPlan is what offline garbage collection would delete (PLAN.md slice 7, I14).
 type GCPlan struct {
-	LosingAttempts []string // attempt files of terminal jobs that did not win
+	LosingAttempts []string // attempt files of terminal jobs that the result does not keep
 	OldAttempts    []string // attempt files of unfinished jobs with no row in this epoch
 	Blobs          []string // blobs no spec or image manifest reaches
 	Bytes          int64
@@ -131,6 +131,7 @@ type GCPlan struct {
 	KeptResults    int
 	KeptManifests  int
 	KeptWinners    int
+	KeptFinal      int // final attempts of failed jobs, kept like winners (D41)
 	KeptBlobs      int
 }
 
@@ -141,8 +142,9 @@ func (p GCPlan) Keys() []string {
 	return out
 }
 
-// PlanGC computes the deletion set. Never: specs, results, manifests, winners, epoch
-// records, or blobs reachable from a spec or a manifest.
+// PlanGC computes the deletion set. Never: specs, results, manifests, winners, the final
+// attempt a failed result names (D41), epoch records, or blobs reachable from a spec or a
+// manifest.
 func (s *Service) PlanGC(ctx context.Context) (GCPlan, error) {
 	var p GCPlan
 	reach := map[string]bool{}
@@ -212,7 +214,8 @@ func (s *Service) PlanGC(ctx context.Context) (GCPlan, error) {
 				reach[domain.BlobKey(in.Digest).String()] = true
 			}
 		}
-		var winner *domain.AttemptID
+		var kept *domain.AttemptID
+		var won bool
 		if j.result {
 			p.KeptResults++
 			b, _, err := s.obj.Get(ctx, domain.ResultKey(id).String(), 1<<20)
@@ -223,7 +226,7 @@ func (s *Service) PlanGC(ctx context.Context) (GCPlan, error) {
 			if err != nil {
 				return p, fmt.Errorf("result of %s unreadable; refusing to plan GC: %w", id, err)
 			}
-			winner = r.WinningAttempt
+			kept, won = r.KeptAttempt(), r.WinningAttempt != nil
 		}
 		var live map[domain.AttemptID]bool
 		if !j.result {
@@ -238,8 +241,10 @@ func (s *Service) PlanGC(ctx context.Context) (GCPlan, error) {
 		}
 		for aid, files := range j.attempts {
 			switch {
-			case winner != nil && aid == *winner:
+			case kept != nil && aid == *kept && won:
 				p.KeptWinners++
+			case kept != nil && aid == *kept:
+				p.KeptFinal++
 			case j.result:
 				for _, f := range files {
 					p.LosingAttempts = append(p.LosingAttempts, f.Key)

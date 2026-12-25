@@ -209,6 +209,10 @@ type DecideProposal struct {
 	Attempt domain.AttemptID
 	Outcome *domain.Outcome // success: the verified outcome
 	Reason  string          // failure: attempts_exhausted / dispatch_limit
+	// Charged (failure) is the attempt whose charge spent the budget, when the proposer
+	// just charged one; the result names it as the final attempt (D41). Absent, the
+	// result names the job's last charged attempt, if it has one.
+	Charged *domain.AttemptID
 }
 
 // Store is the Postgres side of the control plane. Every method is one short transaction

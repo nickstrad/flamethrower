@@ -323,8 +323,8 @@ func gc(ctx context.Context, st *pgstore.Store, s3 *objstore.S3, svc *control.Se
 	if err != nil {
 		return err
 	}
-	fmt.Printf("flamed gc: kept specs %d, results %d, manifests %d, winners %d, blobs %d\n",
-		p.KeptSpecs, p.KeptResults, p.KeptManifests, p.KeptWinners, p.KeptBlobs)
+	fmt.Printf("flamed gc: kept specs %d, results %d, manifests %d, winners %d, failed jobs' final attempts %d, blobs %d\n",
+		p.KeptSpecs, p.KeptResults, p.KeptManifests, p.KeptWinners, p.KeptFinal, p.KeptBlobs)
 	fmt.Printf("flamed gc: deletable: %d losing-attempt files, %d old-epoch attempt files, %d unreachable blobs (%d bytes)\n",
 		len(p.LosingAttempts), len(p.OldAttempts), len(p.Blobs), p.Bytes)
 	if !del {

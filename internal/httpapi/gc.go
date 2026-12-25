@@ -16,6 +16,7 @@ type GCReport struct {
 	KeptResults    int      `json:"kept_results"`
 	KeptManifests  int      `json:"kept_manifests"`
 	KeptWinners    int      `json:"kept_winners"`
+	KeptFinal      int      `json:"kept_final_attempts"`
 	KeptBlobs      int      `json:"kept_blobs"`
 }
 
@@ -26,7 +27,7 @@ func (s *Server) gcReport(ctx context.Context, _ *http.Request) (any, error) {
 	}
 	return GCReport{LosingAttempts: nonNil(p.LosingAttempts), OldAttempts: nonNil(p.OldAttempts), Blobs: nonNil(p.Blobs),
 		Bytes: p.Bytes, KeptSpecs: p.KeptSpecs, KeptResults: p.KeptResults, KeptManifests: p.KeptManifests,
-		KeptWinners: p.KeptWinners, KeptBlobs: p.KeptBlobs}, nil
+		KeptWinners: p.KeptWinners, KeptFinal: p.KeptFinal, KeptBlobs: p.KeptBlobs}, nil
 }
 
 func nonNil(s []string) []string {
