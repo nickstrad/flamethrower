@@ -151,4 +151,3 @@ Evidence: `internal/control/review_findings_int_test.go`, `lockorder_int_test.go
   free text (`stopped:<reason>` from a heartbeat). The "already noted" marker for a late
   failure is the column `attempts.late_failure_noted` (migration 3), not a search of the
   reason.
-

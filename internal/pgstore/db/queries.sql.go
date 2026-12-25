@@ -2110,7 +2110,6 @@ type WinAttemptParams struct {
 	EndedAt   pgtype.Timestamptz
 }
 
-// A late success of a LOST attempt replaces any detail a late failure report left on it.
 func (q *Queries) WinAttempt(ctx context.Context, arg WinAttemptParams) (int64, error) {
 	result, err := q.db.Exec(ctx, winAttempt, arg.AttemptID, arg.EndedAt)
 	if err != nil {
