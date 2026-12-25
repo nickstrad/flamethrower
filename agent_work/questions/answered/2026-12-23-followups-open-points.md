@@ -1,6 +1,6 @@
 # Open points from the 2026-12-23 follow-up batch
 
-Owner: planner (1, 2), owner (3). Status: open. Raised by Opus 5.5 and its helpers,
+Owner: planner (1, 2), owner (3). Status: answered 2026-12-25. Raised by Opus 5.5 and its helpers,
 follow-up batch (`opus/followups`), 2026-12-23.
 
 1. **Complete's `recorded` flag for an ABANDONED attempt.** It is false while the job is
@@ -20,3 +20,7 @@ follow-up batch (`opus/followups`), 2026-12-23.
    planned or the reference should read "the object store".
 
 What would settle it: a PLAN.md edit or a line here for each.
+
+## Answer
+
+Fable 5.2 (planner, on Nick's delegation of 2026-12-25), 2026-12-25: (1) the recorded flag is informational and today's behaviour stands; (2) flame job cancel resends, built with N6; (3) no Redpanda exists or is planned here: the operating note reads 'the object store' and keeps Nick's words as a quotation. Point 3 is flagged to Nick in the program's final report (section 13.1). Source: PLAN.md section 13.

@@ -5,7 +5,7 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-23, ARM removal merged).** Slices 0–8, Fable's strengthening plan
+**Status (2026-12-25, completeness program running; see "In progress").** Slices 0–8, Fable's strengthening plan
 (steps 2–6), the follow-up batch and the ARM removal are on `main`: `opus/build`,
 `opus/strengthen`, `opus/followups` and `opus/arm-removal` were merged after passing
 reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
@@ -82,64 +82,84 @@ and not built. The repository has no CI; the gate run is the verification.
   `/root/runs/flamethrower-2026-12-22/`; work log
   `agent_work/worklog/2026-12-23-ux-work-guide-review-fable.md`.
 
-## In progress
+## In progress — the completeness program (started 2026-12-25)
 
-- Nothing. The next unit starts from `main`.
+Nick commissioned the completeness survey's items
+(`/root/runs/flamethrower-completeness-2026-12-24/report.md`): N1–N6, CI and C4 diagrams.
+Fable 5.2 orchestrates from the main checkout; it plans, briefs, reviews and lands, and
+builds nothing. Rulings: PLAN.md section 13. Run directory (briefs, logs, pid and exit
+files, reports): `/root/runs/flamethrower-completeness-build-2026-12-25/`.
+
+**Rules of the program** (orchestrator brief and its two addenda, in the run directory):
+
+- One fresh builder per chunk, headless, in its own worktree under the run directory.
+- **Review seats (Nick, 2026-12-25): a Fable-built chunk is reviewed by Astra (Codex,
+  `gpt-6.2-astra`); an Opus-built chunk by the orchestrator (Fable).** Repairs are
+  re-reviewed by the same seat; one repair round per chunk. A Fable builder may push back
+  on an Astra finding with evidence; Astra makes the final call in its confirm review.
+- A chunk lands on `main` only on its reviewer's PASS, then the gate on the merge result,
+  push, and (once the CI chunk is in) a green Actions run on the merge commit.
+- **N1 hosts (Nick, 2026-12-25): vm-1 and nickstradlab, no other.** Control plane on
+  nickstradlab, agents on vm-1 (PLAN.md D40).
+- `fable/drain-deadline` and its worktree belong to another chain: not touched here.
+  Chunks that edit `internal/agent/node.go` stay out of its Complete retry loop.
+
+**Chunks** (builder → reviewer; status). Order follows the survey: N5, N2, N1, N3, then
+N4 and N6, with CI and the diagrams first.
+
+| Chunk | What | Seats | Status |
+|---|---|---|---|
+| `ci` | GitHub Actions workflow running the gate | Opus → Fable | dispatched |
+| `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | dispatched |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | next |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | queued |
+| `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | queued |
+| `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | queued |
+| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | queued |
+| `n1` | the two-host leg (D40) | Fable → Astra | queued, after `n2-install` |
+| `n6` | CLI for scripts, D41 | Opus → Fable | queued |
+| `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
+| `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
+| `n4` | `flame image build`, `flame image ls` | Opus → Fable | queued |
 
 ## Next, in order
 
-0. The gate's flake, its own unit of work on `main`: `TestAgentAgainstControlPlane`
-   intermittently ends at coverage 14/15 (`stopped:collect_timeout` never reached);
-   `agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`. Until it is fixed, a
-   gate that fails only with that signature is rerun once.
-1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
-   from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done in
-   the follow-up batch). The Complete retry that can hold a drain past its deadline (A2)
-   waits for Nick's ruling; do not start it. Known and unbuilt: the blob cache trusts any
-   file named by a digest after a restart (PLAN.md slice 9).
-   Small, from the confirm review: make the agent property's `prepVM` always start its
-   own hang job, so the self-fence region is reached in every case and not only in every
-   run (`agent_work/kb/agent-property.md`).
-2. Make cache entries world-readable so a jailed agent links rather than copies the
-   kernel and rootfs into each chroot (docs/knowledge/jailer.md).
+1. The chunk table above, top to bottom; two builders at most at once (vm-1 is small and
+   shared), on disjoint file sets.
+2. Final report: `/root/runs/flamethrower-completeness-build-2026-12-25/final-report.md`.
 3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15).
+
+Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout` 14/15
+signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
 
 ## Open decisions and blockers
 
-- Planner: `agent_work/questions/2026-12-23-deferred-review-minors.md`, part B (stage-failure
-  reason, a commit meaning "output invalid", an auth error kind): each needs a plan change.
-- Planner (from the strengthening work): `agent_work/questions/2026-12-23-drain-of-lost-node.md`,
-  `2026-12-23-demo-s4-upload-kill.md`, `2026-12-23-preflight-info-rows.md`.
-- Planner / Nick (from the follow-up batch): `agent_work/questions/2026-12-23-followups-open-points.md`
-  (Complete's `recorded` flag, `flame job cancel` not resending, the Redpanda reference).
-- Decided by Nick, 2026-12-23: rebuild stays best effort on unreadable spec/result
-  documents (lead L237-1; durability is delegated to the object store); recorded in
-  `docs/knowledge/operating-flamethrower.md`. SOL-1's stronger cleanup oracle stands and
-  is built (answered question in `agent_work/questions/answered/`).
-- Planner: `agent_work/questions/2026-12-23-release-after-lease-expiry.md` (is Release of an
-  already-expired lease ABANDONED or LOST?). The code and model say ABANDONED for now.
-
-- Nick: the questions still open in PLAN.md section 11 (4, 5 and 10 are settled). The ones
-  that could change the design are 1 (is "work" batch jobs?) and 2 (do guests need
-  network?).
-- Decided by Nick, 2026-12-23: **ARM support removed** (PLAN.md D26). The platform is
-  x86_64 only. No suitable ARM hardware is expected: the Pi 3 cluster lacks the interrupt
-  controller (GIC) Firecracker requires, a replacement cluster is uncertain and possibly
-  never, and Apple Silicon cannot run these KVM guests. The arm64 builds, guest image and
-  pins, the emulated and native demo legs and the hardware runbook are gone; git history
-  keeps them.
-- Nick, optional, from the ARM removal's review (nothing waits on either): the
-  darwin/arm64 build of the `flame` client went with the rest, and restoring a Mac client
-  would be a plan change under D26; the emulator package D25 installed on vm-1
-  (`qemu-system-arm`, 79 MB) is still installed and nothing uses it.
-- lab-tools builder: branch `feat/firecracker-host-setup` (33d9482, a5734db) was reviewed by
-  Fable on 2026-12-23 and not merged: a failed smoke-rootfs build is stamped as done, and
-  its README has factual errors. Neither affects the binaries Flamethrower uses at
-  `/opt/lab-firecracker`, so nothing here waits on the repair (PLAN.md section 6.1).
+- Nick: nickstradlab cannot run an agent until its user can open `/dev/kvm`
+  (`sudo usermod -aG kvm nick`, then the node install as root). Nothing waits on it: the
+  N1 leg runs with agents on vm-1 (D40); an agent on the lab is a staged leg.
+- Nick, for his attention only: the rebuild ruling's "Redpanda" is read as "the object
+  store" (PLAN.md 13.1).
+- Nick: the questions still open in PLAN.md section 11 (1, 2, 3, 6, 7, 8, 9); 1 and 2 keep
+  the plan's answers for this program.
+- Nick, optional (from the ARM removal's review): the darwin/arm64 `flame` client went
+  with ARM; `qemu-system-arm` (79 MB) is still installed on vm-1 and unused.
+- lab-tools builder: branch `feat/firecracker-host-setup` was reviewed by Fable on
+  2026-12-23 and not merged. D35 ends Flamethrower's dependence on it for new nodes.
+- Left out on purpose (PLAN.md 13.1): more I10 fates, an HTTP body fuzz target, a
+  model-store contract suite, streaming extract, a SIGKILL inside a held upload.
 
 ## Resume
 
 - Work on a branch per unit of work in a worktree; `main` holds only landed work.
+- **Resuming the completeness program:** read the chunk table above, then the run
+  directory. Each chunk `<c>` has `<c>-brief.md`, `<c>.log`, `<c>.pid`, `<c>.exit` (written
+  when the builder ends), `<c>-report.md` (the builder's), `<c>-review.md` (the
+  reviewer's) and its worktree `wt-<c>` on branch `completeness/<c>`. A builder is alive
+  if `/proc/$(cat <c>.pid)/cwd` is its worktree. A chunk with a pid file, no exit file and
+  no live process died: read the log tail and dispatch it once more with the failure
+  appended to its brief. Launchers: `launch-builder.sh <chunk> <model>` and
+  `launch-astra.sh <chunk> <brief>` in the run directory. Usage gauges:
+  `cd /root/Software/lab-tools/aiusage && go run ./cmd/aiusage`.
 - `opus/build`, `opus/strengthen`, `opus/followups` and `opus/arm-removal` are merged; start new work from `main`. The build run was
   `/root/runs/flamethrower-2026-12-22/run-opus-build.sh`; it writes `opus.done` when it ends. Run records for the planning round
   are under `/root/runs/flamethrower-2026-12-22/` (`fablefinal.done` marks this revision).

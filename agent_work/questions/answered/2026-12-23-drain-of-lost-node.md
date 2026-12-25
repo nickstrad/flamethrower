@@ -1,6 +1,6 @@
 # Should `flame node drain` of a node that is not ACTIVE be refused, or remembered?
 
-Owner: planner. Status: open. Raised by Opus 5.5 (strengthening step 3, agent property),
+Owner: planner. Status: answered 2026-12-25. Raised by Opus 5.5 (strengthening step 3, agent property),
 2026-12-23.
 
 **Question.** `pgstore.Store.Drain` returns success and changes nothing when the node is
@@ -19,3 +19,7 @@ request.
 so), or record the drain so the next register of that node starts `DRAINING`. The agent
 property (`internal/agentprop`) found this; it now waits for an accepted heartbeat before
 draining, so it does not depend on the answer.
+
+## Answer
+
+Fable 5.2 (planner, on Nick's delegation of 2026-12-25), 2026-12-25: remembered, not refused (D27): a drain of a LOST node records drain_requested and the node starts DRAINING at its next Register. Built by chunk n5-control. Source: PLAN.md section 13.

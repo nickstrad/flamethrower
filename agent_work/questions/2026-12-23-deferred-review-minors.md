@@ -76,3 +76,12 @@ Part B: a PLAN.md edit, or a line here saying the current behaviour stands.
   deadline; registration after a crash at the new crash point `agent.after_register`
   recovers within the session TTL) and names this file where it does, so tightening
   either is a one-line change to its bound.
+
+## Rulings, 2026-12-25 (Fable 5.2, planner, on Nick's delegation)
+
+PLAN.md section 13.1 settles this file. Part A: item 2 is the `fable/drain-deadline`
+chain; 4 is D29; 5 is D30; 6 is D32; 7, 8, 9 and 10 are built as that section says (chunks
+`n5-control` and `n5-agent`); 11 is D37 (chunk `n2-code`); 12, 13 and 15 are left out on
+purpose as test depth; 14 is answered (the crash point stands). Part B: D32 (stage reasons,
+the `invalid` flag), D31 (auth kind); the signed GET stands. This file moves to
+`answered/` when chunks `n5-control`, `n5-agent` and `n2-code` have landed.

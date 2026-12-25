@@ -753,7 +753,7 @@ The invariants, named once and referenced by slice:
 | I11 | One `job_id` has at most one spec. A submit with the same request hash returns the original job and pinned image; one with a different hash is a conflict and writes nothing. |
 | I12 | A terminal decision was eligible, by the rules in section 2.3, at the instant it was recorded, and the published result is the recorded decision byte for byte. An acknowledged cancel is in the bucket. |
 | I13 | Success is published only from a verified commit record; the stored `output.tar` hashes to the digest in the winning `outcome.json`. |
-| I14 | GC deletes nothing while `flamed` can publish, and never deletes a spec, a result, an image manifest, a winning attempt's files, or a blob reachable from a spec or manifest. |
+| I14 | *(Amended 2026-12-25, D33 and D34; section 13.3.)* Nothing is ever deleted from the bucket except by offline GC, online GC or retention. None of them deletes a spec, a result, a kept attempt's files (the winner, or a failed job's final attempt) of a job that has not expired, an image manifest, or a blob reachable from an image manifest or from the spec of a job that has not expired. Offline GC deletes nothing while `flamed` can publish. Online GC deletes a blob only after condemning it, and no submit or tag write that names a condemned blob is accepted. Retention deletes a job's objects only after the job has been terminal for the retention age, and deletes the spec first. |
 | I15 | Whatever a node's state directory holds when the agent starts (any files, any bytes), the agent starts and registers, and every kernel, rootfs and input it gives a VM hashes to the digest the spec names. Damage found on disk costs a re-fetch or a fresh identity, never a charged attempt and never a published result. |
 
 ### Power loss (question 4, D24)
@@ -1055,7 +1055,7 @@ is refused at submit.
 | D19 | Every terminal proposal goes through `Decide`; cancel is a terminal decision, acknowledged after `result.json` is written. | One rule for cancel, expiry, failure and late success. |
 | D20 | Only `flamed` holds bucket credentials; everyone else gets signed URLs for single keys. | Writer authority from the first distributed slice, and what makes offline GC enforceable. |
 | D21 | One `output.tar` per attempt, not a file tree. | One write commits the output; one hash verifies every winning byte. |
-| D22 | Destructive GC runs only with `flamed` stopped; `flame gc` reports. | A grace period cannot make concurrent GC safe. |
+| D22 | Destructive GC runs only with `flamed` stopped; `flame gc` reports. *Amended 2026-12-25 by D34: the offline form stays; an online form is added that does not rest on a grace period.* | A grace period cannot make concurrent GC safe. |
 | D23 | Placement is oldest-first per node, stopping at the first job that does not fit. | Makes the progress guarantee true. |
 | D24 | No simulation is added for power loss, though Nick allowed it. A node trusts nothing on its disk after a restart (I15), and a cut is tested by freezing and killing the node's cgroup (slice 9). | A test over any bytes on disk is stronger than a simulated crash model, and holds on storage that breaks the model. |
 | D25 | *Withdrawn 2026-12-23 by D26.* | The leg it served was removed. |
@@ -1121,3 +1121,141 @@ Fable's dispositions; the full reasons are in
 | N1 | Accepted | I9 |
 | N2 | Accepted; priority removed from v1 | 2.1, 3.2 |
 | N3 | Accepted | 4, slice 0, 9 |
+
+## 13. Completeness program: rulings of 2026-12-25
+
+Nick commissioned the completeness survey's "needed" items (N1–N6, plus CI and C4
+diagrams) on 2026-12-25 and delegated the open planner questions and the plan changes
+they need to Fable. This section is the record of those rulings. Each chunk that builds
+one edits the sections above to match, in the same commit as the code; where this section
+and an earlier section disagree before that chunk lands, this section is the newer text.
+Questions 1 and 2 of section 11 keep the plan's answers (batch work; no guest network).
+
+### 13.1 Contract questions (survey item N5)
+
+| # | Ruling | Reason |
+|---|---|---|
+| D27 | **A drain of a `LOST` node is remembered.** `Drain` of an `ACTIVE` node is as before; of a `DRAINING` or `LEFT` node it is an idempotent no-op; of a `LOST` node it records `drain_requested` on the node row, and the next Register of that node starts it `DRAINING` (the agent then drains and deregisters as for any drain). An unknown node is 404. The reply names the state the node was found in and whether the drain is pending, and the CLI says so. `evict` stays the immediate override. | The operator asked for the node to leave. Refusing makes them poll for its return; forgetting (today) reports a success that never happens. |
+| D28 | **Release of an attempt whose lease has expired is not a release.** `Release` abandons only an attempt with `lease_expires_at > now`; otherwise the attempt goes through the loss path and is charged as `LOST`, whether or not the reaper has swept it. | Section 2.3: the server's clock alone decides whether a grant is still live. The reaper's tick must not decide between charged and uncharged for the same history. |
+| D29 | **Lock order is job, then attempt, everywhere**, including Heartbeat. | One order; the retried deadlock goes away. |
+| D30 | **A late failure report for an attempt already `LOST` leaves it `LOST`.** `FinishAttempt` records the reported reason and exit code as detail only; state and charge do not change (section 2.2 has no `LOST → FAILED` edge and gains none). | Charged once either way; the lifecycle stays as drawn. |
+| D31 | **Error kind `auth`** is added to section 2.5: a missing or wrong API or join token is `401` with `kind: "auth"`, `code: "unauthorized"`, not retryable. | A script must tell a bad token from a bad request. |
+| D32 | **Attempt failure reasons say what failed.** `stage_timeout` and `collect_timeout` mean the budget ran out and nothing else. A stage or collect step that fails for another reason before its budget ends is `FAILED` `stage_failed` or `collect_failed`, charged the same. A 412 on an agent's own PUT is followed by a `HEAD`: same size is done, a different size fails the attempt `artifact_conflict` (the row section 2.3 already has). `/work/out` holding a link or special file is committed by the guest as a record with the new `invalid` flag and no payload, and classified `FAILED` `output_invalid` (section 4.1, row 5), not `guest_crashed`. The flag is an addition to the commit record's flag field: a reader that meets a flag it does not know already rejects the record as `output_invalid`, so the format version and `init_contract` do not change. | Each was a label that named the wrong cause. |
+
+Also ruled, each a line:
+
+- `Complete`'s `recorded` flag is informational: true when the job has a decision once the
+  call returns. Agents do not branch on it. Today's behaviour stands.
+- `flame job cancel` resends on an infrastructure error, as submit does (built with N6).
+- `flame preflight` may print `INFO` rows; they carry facts, are not checks and do not
+  enter the verdict (slice 0's oracle).
+- `demo-s4`'s "kill during upload" is the crash point `agent.before_outcome`. A SIGKILL
+  timed inside a held transfer is not built.
+- `POST /v1/blobs/uploads` returning a signed GET for a stored digest stands.
+- The rebuild ruling's mention of Redpanda: no such component exists or is planned here;
+  the operating note reads "the object store" and keeps Nick's words as a quotation.
+- The disk gate subtracts drives already staged (section 4, step 3, as written). The
+  session file is written before Register, and Register ignores a `supersedes` that names
+  no live session. `/v1/nodes` paginates; the node rows of `/v1/status` and the listing of
+  `GET /v1/gc` are bounded at 500 with a `truncated` flag. `cobra` moves to its current
+  release.
+- Left out on purpose (test depth, survey section 3): more I10 fates, an HTTP body fuzz
+  target, a model-store contract suite, streaming extract in the CLI.
+
+### 13.2 Installable control plane and node (N2), and the cluster leg (N1)
+
+| # | Ruling | Reason |
+|---|---|---|
+| D35 | **Flamethrower installs its own Firecracker.** A node bootstrap script installs the pinned Firecracker and jailer release and the guest kernel under `/opt/flamethrower`, each checked against `images/pins.env`, which is shipped with the release artifacts so `preflight` needs no checkout. `/opt/lab-firecracker` on vm-1 stays what the tests and demos use and is still never modified; the pins are the same. | A node must be installable without another project's unmerged branch. |
+| D36 | **The jailer is on by default.** `flame-agent` runs every VMM under the jailer unless told `--jailer=off` (or the environment equivalent), and refuses to start when the jailer is on and it cannot be used (not root, binary missing). Tests and demos that mean to run unjailed say so. Cache entries are readable by the jail's user so a jailed attempt links its kernel and rootfs instead of copying them. | Safe by default; the copy was the cost of leaving it on. |
+| D37 | **No tokens, no service.** `flamed serve` refuses to start with an empty API or join token unless `--dev-no-auth` is given; `flame-agent` likewise without a join token. | An unauthenticated control plane should be asked for, not defaulted to. |
+| D38 | **Versions are visible and the protocol is checked.** Every binary answers `--version` (version, commit, protocol number). Register carries the agent's version and protocol number; `flamed` records the version (shown by `flame node ls` and `/v1/status`) and refuses a different protocol number with `409 protocol_mismatch`. The protocol number is 1 and rises only when an agent and a `flamed` on either side of the change cannot work together. | A mixed cluster can be seen; an incompatible one is refused. |
+| D39 | **Two supported layouts for the control plane.** `flamed` runs under a systemd unit that restarts it (it exits on losing its advisory lock, by design) and migrates before serving: a system unit, and a user unit (`systemctl --user`, with lingering) for a host where the operator has no root. Postgres and SeaweedFS run from a production Compose file with credentials from an environment file, explicit bind addresses and persistent volumes. The runbook holds the procedures: install, upgrade, database lost, store full, lock lost, retention and GC. | The lab host gives its user Docker and a user systemd, not root. |
+| D40 | **The cluster leg (N1) runs with the control plane on nickstradlab and agents on vm-1** (Nick, 2026-12-25: those are the two hosts). nickstradlab's user has no root and is not in the `kvm` group, so it cannot run an agent without a change only Nick can make (`sudo usermod -aG kvm nick`, then the node install as root); it has Docker, a user systemd with lingering, 12 cores and 47 GiB free, which is what Postgres and the store want. vm-1 has root and KVM, which is what agents want. Everything crosses the tailnet: the advertised URL and the advertised S3 endpoint are nickstradlab's tailnet address. An agent on nickstradlab is a staged leg, named in the harness as `PENDING`. | Each machine does what its access allows; nothing on the lab is changed beyond what joining needs. |
+
+### 13.3 Retention and online collection (N3)
+
+**D33 — terminal jobs expire.** `FLAME_JOB_RETENTION` (a duration; `0`, the default,
+keeps everything forever; otherwise at least one hour) is the age, counted from
+`decided_at`, after which a terminal job is removed entirely: its spec, its result, its
+attempts' files, its row, its attempt rows and its events.
+
+- The order is fixed and is the commit rule run backwards. Intent: the row is marked
+  expiring in one transaction. Then the bucket: **`spec.json` first**, then everything
+  under `attempts/`, then `result.json` last. Then the row is deleted. A crash at any
+  point leaves a state the next sweep finishes.
+- Rebuild never resurrects an expiring job: a `jobs/<id>/` prefix with no `spec.json` is
+  debris, whatever else it holds. Rebuild skips it, the audit reports it, and both GC forms
+  delete it. Because the spec goes first, a job whose expiry was interrupted can only be
+  finished off, never rerun.
+- An expired `job_id` cannot come back as a new job. With retention on, a submit that
+  would **create** a job is refused (`400 job_id_too_old`) when the time inside its
+  UUIDv7 is older than `FLAME_JOB_ID_MAX_AGE` (default 24 h) or more than five minutes
+  ahead of `flamed`'s clock; `flamed` refuses to start unless retention is at least twice
+  that age. A resend of a job that still exists is answered as always. So "one job per
+  submission" holds: by the time a job can have expired, its ID is too old to create one.
+- The guarantee in section 1 is restated: the result never changes **while it exists**,
+  and it exists for at least the retention age after the decision.
+- Expiry runs in the reaper, in bounded batches, while `flamed` serves. It needs no
+  exclusion: nothing writes a terminal job's spec or result, and a late upload under its
+  `attempts/` (possible for one signed-URL lifetime) only leaves debris for GC.
+- `FLAME_NODE_RETENTION` (default 7 days, `0` keeps): the reaper deletes `LEFT` and `LOST`
+  node rows, with their ended sessions, once they have been in that state that long and no
+  attempt row names them.
+
+**D34 — online garbage collection.** `flamed` collects garbage while it serves, on
+request (`flame gc run`, `POST /v1/gc/runs`) and on `FLAME_GC_INTERVAL` when set. Offline
+`flamed gc --delete` stays as it is. What makes the online form safe is not a grace
+period: it is that there is one `flamed` (D12), every reference to a blob is created by
+`flamed` (a spec or a manifest), and a blob is condemned in Postgres before it is deleted.
+
+- **Attempt files.** Deletable: the files of an attempt that is not kept (kept = the
+  winner, or the final charged attempt of a job that failed, which the result names; see
+  D41), for a job terminal for longer than the signed-URL lifetime; attempt prefixes of an
+  earlier epoch, once this epoch is older than the signed-URL lifetime; prefixes with no
+  spec. `flamed` signs no upload URL for an attempt that is closed or whose job is
+  terminal. A write that still lands late creates debris nothing reads, collected next run.
+- **Blobs.** Candidates are blobs unreachable from every manifest and every spec, and
+  older than `FLAME_GC_MIN_BLOB_AGE` (default 24 h, so an upload is not collected before
+  its submit; a convenience, not the safety argument). Then, in order: (1) one transaction
+  writes the candidates to a `gc_condemned` table; (2) GC waits until every
+  reference-creating request that began before that commit has ended (`flamed` counts
+  them: submit from its blob check to its spec write, a tag write from its check to its
+  write); (3) it recomputes reachability for the condemned digests against every spec
+  accepted and every manifest written since the mark began, and reprieves any now
+  reachable; (4) it deletes the rest; (5) it removes the rows. While a digest is
+  condemned, a submit or tag write naming it and an upload request for it are refused
+  with a retryable `409 blob_being_collected`; the CLI retries, uploading again if the
+  blob is gone. A `flamed` that starts finds no run in progress (one run at a time, under
+  its own advisory lock) and clears the table, which is always safe: it only makes blobs
+  usable again.
+- Properties owed: the old-blob race (a submit reuses a blob GC has marked) as a
+  concurrent family held at barriers on both sides of the condemn commit and of the
+  delete, passing only if the accepted job's blobs all exist afterwards; expiry against
+  resubmit of the same ID; rebuild after an interrupted expiry at each step.
+
+**D41 — a failed result says why and where.** `result.json` for a `FAILED` job names its
+final charged attempt (`final_attempt_id`), that attempt's reason and exit code, next to
+the job-level reason (`attempts_exhausted`, `dispatch_limit`). GC and retention treat that
+attempt's files as kept, like a winner's, so a failed job's last log and output stay
+readable. The field is additive; results written before it are read as before.
+
+### 13.4 Images (N4), the CLI (N6), CI and diagrams
+
+- **N4.** `flame image build` turns a root filesystem (a directory, a tar, or an OCI image
+  exported by `docker export` or read from an OCI layout) into an ext4 image with
+  `flame-init` injected, sized to fit, built with `mkfs.ext4 -d` and never executing guest
+  code; `--push` pushes it. `flame image ls` lists names and tags (`GET /v1/images`,
+  paginated). `docs/knowledge/guest-contract.md` is the contract; nothing in it changes.
+- **N6.** Exit codes: `wait`, `result` and `submit --wait` exit 0 only for `SUCCEEDED`;
+  `FAILED` is 1, `CANCELLED` is 3, a timeout of the wait itself is 4, usage and
+  infrastructure errors keep their codes. A job that is not terminal yet is
+  `409 not_terminal`, not `not_found`. `job ls --state`; `job logs --attempt` and
+  `job result --attempt` reach any attempt whose files exist; `node` commands accept a
+  unique ID prefix or the node name; `submit --wait` waits until the job is terminal unless
+  `--wait-timeout` is given; `node drain --wait` returns when the node has left.
+- **CI.** One GitHub Actions workflow runs `agent_work/scripts/gate.sh` on pushes to
+  `main` and on pull requests. No matrix.
+- **Diagrams.** `docs/diagram/` holds C4 diagrams (context, container, component where it
+  earns its place) drawn from the code. AGENTS.md makes keeping them current a standing
+  rule.
