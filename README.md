@@ -34,6 +34,7 @@ where things stand.
 | Slice 8 (part): the jailer | Opt-in `--jailer` / `FLAME_JAILER`: both launchers pass the runner contract jailed; a SIGKILLed launcher leaves no jailed VMM; `flame preflight --jailed` | `FLAME_TEST_KVM=1 go test -p 1 ./internal/vmm/...`, `FLAME_JAILER=/opt/lab-firecracker/bin/jailer scripts/demo-s1.sh` |
 | Slice 7: rebuild and offline GC | Drop Postgres mid-workload, `flamed rebuild` twice, old agents fenced, work reruns; `flamed gc --delete` offline under the maintenance lock; blob-by-blob verification | `make demo-s7` |
 | Slice 8: hardening | Every agent jailed (VMM checked: uid 64000, no capabilities, NoNewPrivs, seccomp 2, own mount namespace); disk filled to the reserve gets no work; memory bomb and fork bomb contained in their VMs; a 400-submit flood answered with fast 429s (admission bounds, `FLAME_MAX_SUBMITS` and friends) while long jobs finish; refused submits leave no row and no spec | `make demo-s8` (root: mounts a tmpfs; `DEMO_JAILER=` runs unjailed and ends `PENDING (jailer)`) |
+| Images a user can make (N4) | `flame image build` from a directory (the Alpine minirootfs), a `docker export` tar and a `docker save` archive (curlimages/curl, already on the host: nothing is pulled), each pushed; one job per image on a real VM using the image's own tool, output digests equal to the fixtures; `flame image ls` shows the three tags once each with the digests `image get` returns, paged one at a time and filtered by name; `--verify` boots one; three hostile archives (a path out of the root, a device node, a link out of the tree) refused with no output, no tag and nothing in the scratch directory | `make demo-image` (`PENDING (docker legs)` when `curlimages/curl:latest` is not on the host; `DEMO_IMAGE_DOCKER=` names another) |
 | Slice 8 probe: exact boundaries | x86_64, unjailed, one agent. Admission with burst 2 and a token every 2 s: of three simultaneous submits two are admitted; three sent 0.2 s before the refill are all refused, three sent 0.2 s after it admit exactly one, a refused ID resent later is admitted, and admissions never pass 2 + 0.5 per second; refused IDs leave no row and no spec; a long job runs through it on one attempt. Disk reserve to the 4 KiB block on a private tmpfs: one block under the reserve the node sends no claim at all; one block under reserve + the job's disk it keeps claiming and is granted nothing; one block over it is granted, with the right output | `make probe-s8` (root: mounts a tmpfs; boots VMs, not part of the gate; about 1.5 minutes; on a non-x86_64 host it fails at once) |
 
 What each demo checks, against the plan's own sentences, and where a check is weaker than
@@ -62,6 +63,20 @@ bin/flame node ls; bin/flame node drain <node_id>; bin/flame job cancel <job_id>
 
 Operating details (every variable, crash point and route): [docs/knowledge/operating-flamethrower.md](docs/knowledge/operating-flamethrower.md).
 Systemd packaging for nodes: `deploy/systemd/`.
+
+Build your own image from a root filesystem (no root needed, nothing from it is run;
+`docs/knowledge/guest-contract.md` says what the build adds and checks):
+
+```sh
+docker save python:3.12-alpine -o py.tar         # or: docker create … && docker export …, or a directory
+bin/flame image build py.tar --out /tmp/py-img --verify   # image.json, vmlinux, rootfs.ext4
+bin/flame image build py.tar --push py:3.12               # build and push in one step
+bin/flame image ls [NAME]                                 # tags, manifest digests, archs, when written
+```
+
+Flags: `--format auto|dir|tar|docker-save|oci`, `--size`, `--headroom`, `--kernel` (default:
+the pinned kernel from `--pins`), `--init` (default: `flame-init` beside `flame`),
+`--drop-special`, `--verify [--verify-cmd ARG]...`, `--expect`, `--scratch`, `--json`.
 
 Run a command in a microVM yourself (as root, after `make build images`):
 

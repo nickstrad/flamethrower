@@ -443,7 +443,7 @@ func (s *S3) List(ctx context.Context, prefix, startAfter string, limit int) ([]
 			if !strings.HasPrefix(k, s.root+prefix) {
 				return infra("list", prefix, fmt.Errorf("store returned key %q outside the prefix", k))
 			}
-			items = append(items, Info{Key: strings.TrimPrefix(k, s.root), Size: aws.ToInt64(o.Size), ETag: aws.ToString(o.ETag)})
+			items = append(items, Info{Key: strings.TrimPrefix(k, s.root), Size: aws.ToInt64(o.Size), ETag: aws.ToString(o.ETag), Modified: aws.ToTime(o.LastModified)})
 		}
 		if len(items) > limit {
 			return infra("list", prefix, fmt.Errorf("store returned %d keys for a limit of %d", len(items), limit))

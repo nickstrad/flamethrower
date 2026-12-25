@@ -15,7 +15,8 @@ is on `main`. Planned work (PLAN.md section 13 items not yet built, slice 9) is 
 | [agent-components.md](agent-components.md) | Inside `flame-agent`: the session and claim loops, the attempt worker, the blob cache, the runner, cgroups and guards, and the ports to `flamed` and the bucket | `14582dd`, 2026-12-25 |
 
 There is no component diagram of `flame` (a command per file in `internal/cli`, each
-calling the typed client), `flame-init` (one file, `cmd/flame-init/main.go`) or the
+calling the typed client; `flame image build` calls `internal/imagebuild`, which runs
+`mkfs.ext4` and `debugfs` on local files and talks to nothing else), `flame-init` (one file, `cmd/flame-init/main.go`) or the
 stores: one would only restate the directory listing.
 
 ## Reading a diagram

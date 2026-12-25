@@ -41,8 +41,9 @@ type Memory struct {
 }
 
 type memObject struct {
-	body []byte
-	etag string
+	body     []byte
+	etag     string
+	modified time.Time
 }
 
 // NewMemory returns an empty in-memory store under root prefix prefix.
@@ -91,7 +92,7 @@ func (m *Memory) Put(ctx context.Context, key string, body []byte) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.objects[m.root+key] = memObject{body: clone(body), etag: memETag(body)}
+	m.objects[m.root+key] = memObject{body: clone(body), etag: memETag(body), modified: m.now()}
 	return nil
 }
 
@@ -126,7 +127,7 @@ func (m *Memory) CreateIfAbsent(ctx context.Context, key string, body []byte) er
 	if _, ok := m.objects[m.root+key]; ok {
 		return fmt.Errorf("objstore: create %q: %w", key, ErrExists)
 	}
-	m.objects[m.root+key] = memObject{body: clone(body), etag: memETag(body)}
+	m.objects[m.root+key] = memObject{body: clone(body), etag: memETag(body), modified: m.now()}
 	return nil
 }
 
@@ -145,7 +146,7 @@ func (m *Memory) ReplaceIfMatch(ctx context.Context, key string, body []byte, et
 	if !ok || cur.etag != etag {
 		return "", fmt.Errorf("objstore: replace %q: %w", key, ErrPrecondition)
 	}
-	o := memObject{body: clone(body), etag: memETag(body)}
+	o := memObject{body: clone(body), etag: memETag(body), modified: m.now()}
 	m.objects[m.root+key] = o
 	return o.etag, nil
 }
@@ -238,7 +239,7 @@ func (m *Memory) List(ctx context.Context, prefix, startAfter string, limit int)
 	items := make([]Info, 0, len(keys))
 	for _, k := range keys {
 		o := m.objects[k]
-		items = append(items, Info{Key: strings.TrimPrefix(k, m.root), Size: int64(len(o.body)), ETag: o.etag})
+		items = append(items, Info{Key: strings.TrimPrefix(k, m.root), Size: int64(len(o.body)), ETag: o.etag, Modified: o.modified})
 	}
 	m.mu.Unlock()
 	next := ""
@@ -389,6 +390,7 @@ func (m *Memory) serveSigned(w http.ResponseWriter, r *http.Request) {
 		}
 		o := memObject{body: body, etag: memETag(body)}
 		m.mu.Lock()
+		o.modified = m.now()
 		if _, exists := m.objects[full]; cond && exists {
 			m.mu.Unlock()
 			http.Error(w, "PreconditionFailed", http.StatusPreconditionFailed)

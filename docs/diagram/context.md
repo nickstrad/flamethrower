@@ -90,7 +90,7 @@ the side that opens the connection.
 - The tailnet between hosts (PLAN.md section 4.2): it gives reachability, not authority,
   and no code names it. The addresses involved are configuration (`FLAME_URL`,
   `FLAME_S3_ADVERTISED_ENDPOINT`).
-- Building the guest image (`images/build-images.sh`): a build step, not a runtime
-  dependency.
+- Building a guest image (`images/build-images.sh` for the base image, `flame image build`
+  for a user's, N4): a build step on the builder's own disk, not a runtime dependency.
 - Postgres and the object store sit inside the system box: they are Flamethrower's own
   stores, run from its `compose.yaml`, and only `flamed` holds their credentials.

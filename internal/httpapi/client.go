@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -306,6 +308,27 @@ func (c *Client) PutTag(ctx context.Context, name, tag string, req PutTagRequest
 func (c *Client) GetTag(ctx context.Context, name, tag string) (PutTagResponse, error) {
 	var out PutTagResponse
 	err := c.do(ctx, "GET", "/v1/images/"+name+"/tags/"+tag, nil, &out)
+	return out, err
+}
+
+// Images reads one page of GET /v1/images (name "" lists every image).
+func (c *Client) Images(ctx context.Context, name, after string, limit int) (ImageListResponse, error) {
+	var out ImageListResponse
+	q := url.Values{}
+	if name != "" {
+		q.Set("name", name)
+	}
+	if after != "" {
+		q.Set("after", after)
+	}
+	if limit > 0 {
+		q.Set("limit", strconv.Itoa(limit))
+	}
+	path := "/v1/images"
+	if len(q) > 0 {
+		path += "?" + q.Encode()
+	}
+	err := c.do(ctx, "GET", path, nil, &out)
 	return out, err
 }
 

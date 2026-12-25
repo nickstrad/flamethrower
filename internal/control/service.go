@@ -32,6 +32,8 @@ type ObjectInfo struct {
 	Key  string
 	Size int64
 	ETag string
+	// Modified is when the object was last written; set by List (zero if unknown).
+	Modified time.Time
 }
 
 // Objects is the bucket as the control plane needs it. Errors wrap the domain kinds;

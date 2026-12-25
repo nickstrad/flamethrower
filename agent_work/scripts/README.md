@@ -64,6 +64,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   of ten `VERDICT: PASS`, about 20 minutes. Since then: vm-1, 2026-12-25, chunk n5-agent at 1b6901c:
   nine of ten PASS, demo-s5 FAIL at `docker compose up` while another session had just
   recreated the shared SeaweedFS container; demo-s5 rerun alone under the gate lock: PASS. Added by Opus 5.5, strengthening repair round, 2026-12-23.
+- `mutate.sh FILE OLD NEW [go test args...]` — runs `go test` against one textual
+  mutation of one file through `go test -overlay` (the tree is not touched, so it is safe
+  beside other runs); prints `MUTANT CAUGHT` (tests failed, exit 0) or `MUTANT SURVIVED`
+  (exit 1). OLD must occur exactly once. Last run: vm-1, 2026-12-25, chunk n4 (Opus 5.5):
+  20 mutants of `internal/imagebuild` and `control/images.go`, results in the n4 work log.
+  Added by Opus 5.5, chunk n4, 2026-12-25.
 - `check-imports.sh` — package boundary check: `internal/domain`, `control`, `agent`,
   `guestio` import no adapter, driver or SDK; `cmd/flame-init` imports only stdlib,
   `guestio` and `x/sys`; rapid only in tests and `*test` helper packages; OpenTelemetry

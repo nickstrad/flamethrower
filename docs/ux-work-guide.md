@@ -109,6 +109,34 @@ filesystem with Flamethrower's init. Pushing uploads about 110 MB the first time
 same contents to a tag again is harmless. Pointing an existing tag at different contents is
 refused (`tag_moved`) unless you pass `--expect <current digest>`.
 
+`flame image ls` lists the tags the cluster has, with each manifest's digest (the one
+`flame image get` prints), its architectures and when the tag was last written;
+`flame image ls NAME` lists one image's tags. It shows 100 tags at a time (`--limit`, at
+most 500) and prints the `--after NAME:TAG` for the next page on stderr.
+
+### Bringing your own tools: building an image
+
+The VM has no network, so everything your command runs must already be in the image.
+The default image is a bare Alpine. To run anything else, build an image from a root
+filesystem you already have and push it:
+
+```sh
+$ docker save python:3.12-alpine -o py.tar     # any linux/amd64 image you pulled
+$ flame image build py.tar --push py:3.12
+```
+
+`flame image build` reads a directory, a tar of a root filesystem (`docker export`
+writes one, from a container you `docker create` and never start), a `docker save`
+archive or an OCI layout, and writes an ext4 image with Flamethrower's init added.
+`--push NAME:TAG` uploads it; `--out DIR` keeps the image directory instead (it is what
+`flame image push` and `flame run-local --image` take), and `--verify` boots it once on
+your machine first (needs `/dev/kvm`). It needs no root and runs nothing from the
+archive. It refuses an archive that tries to write outside its own tree, links out of
+it or holds device nodes (`--drop-special` drops those instead), and tells you which
+entry and why. It pulls nothing itself: `docker pull` first. What the image must contain
+and what the build checks: [docs/knowledge/guest-contract.md](knowledge/guest-contract.md).
+Section 9 ends with a complete example.
+
 ### What a job looks like
 
 There is no job file to write. A job is described entirely by the flags of
@@ -553,6 +581,45 @@ fc9c9df815f252ebb178356495ea239047c8ce852f65e1b5458505e29804b0f7  a.txt
 
 For a long-running job, add `flame job logs -f $J` in another terminal, as
 `scripts/demo-s6.sh` does with a job that prints one line a second for a minute.
+
+### With your own image: curl, from a Docker image
+
+The same cluster, with a tool the default image does not have. `curlimages/curl` was
+already on the machine (`docker pull curlimages/curl` otherwise). The job prints curl's
+version and copies the input through a `file://` URL, so both output files exist only if
+curl ran inside the VM (run on vm-1 on 2026-12-25; IDs and digests will differ).
+
+```text
+$ docker save curlimages/curl:latest -o curl.tar
+
+$ flame image build curl.tar --push tools:curl
+image build: docker-save input, 627 entries, 24235293 bytes of files; image 39 MiB, 662 inodes
+image build: guest contract checked without booting: /sbin/flame-init static x86_64, identical to --init; /proc, /sys, /dev, /work are directories
+flame: built image (rootfs sha256:d6dcccb2a48f6ab2f3631067267bb6895f78d29d8e88b46fd02563456e95f664, 39 MiB)
+tools:curl sha256:b3e98c8fa7769ab848dbe997dfbc81e21376d105205ed5f82fe129ed9e8b4971
+
+$ flame image ls
+NAME   TAG   DIGEST                                                                   ARCHS  WRITTEN
+tools  curl  sha256:b3e98c8fa7769ab848dbe997dfbc81e21376d105205ed5f82fe129ed9e8b4971  amd64  0s ago
+
+$ printf 'hello from the host\n' > note.txt
+$ J=$(flame job submit --image tools:curl --input note.txt=note.txt -- \
+      sh -c 'curl --version | head -1 > out/version.txt; curl -sS file:///work/in/note.txt -o out/copy.txt')
+$ flame job wait $J
+01a2ae778598728d8f25be7a137e4d94 SUCCEEDED reason=succeeded exit=0 attempts=1
+
+$ flame job result $J --extract ./out
+01a2ae778598728d8f25be7a137e4d94 SUCCEEDED reason=succeeded exit=0 charged=0 executions=1
+extracted 2 entries to ./out (sha256 verified)
+
+$ cat out/version.txt out/copy.txt
+curl 8.23.0 (x86_64-pc-linux-musl) libcurl/8.23.0 OpenSSL/3.5.9 zlib/1.3.2 brotli/1.2.1 zstd/1.5.7 libidn2/2.3.8 libpsl/0.21.5 libssh2/1.11.1 nghttp2/1.70.0 mit-krb5/1.22.2
+hello from the host
+```
+
+The image keeps the archive's owners (curl's `curl_user` and its home directory are
+there), but the command runs as root. `make demo-image` repeats this with three inputs
+(a directory, `docker export`, `docker save`) and checks every output digest.
 
 ## 10. Rough edges
 
