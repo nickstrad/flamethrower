@@ -71,6 +71,7 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	s.handle("POST /v1/blobs/uploads", api, s.blobUploads, s.clientAdm)
 	s.handle("PUT /v1/images/{name}/tags/{tag}", api, s.putTag, s.clientAdm)
 	s.handle("GET /v1/images/{name}/tags/{tag}", api, s.getTag, s.clientAdm)
+	s.handle("GET /v1/images", api, s.listImages, s.clientAdm)
 	s.handle("PUT /v1/nodes/{node_id}/sessions/{session_id}", agent, s.register)
 	s.handle("POST /v1/sessions/{session_id}/heartbeats", agent, s.heartbeat)
 	s.handle("PUT /v1/sessions/{session_id}/claims/{claim_id}", agent, s.claim)
@@ -465,6 +466,23 @@ func (s *Server) getTag(ctx context.Context, r *http.Request) (any, error) {
 	}
 	b := domain.Encode(m)
 	return PutTagResponse{Digest: domain.DigestOf(b).String(), Manifest: b}, nil
+}
+
+// listImages pages through tags: ?name= (optional), ?after=name:tag, ?limit= (1-500,
+// default 100).
+func (s *Server) listImages(ctx context.Context, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	tags, next, err := s.svc.ListImages(ctx, q.Get("name"), q.Get("after"), limit)
+	if err != nil {
+		return nil, err
+	}
+	out := ImageListResponse{Images: []ImageTagDTO{}, Next: next}
+	for _, t := range tags {
+		out.Images = append(out.Images, ImageTagDTO{Name: t.Ref.Name, Tag: t.Ref.Tag, Digest: t.Digest.String(),
+			Archs: t.Archs, Written: t.Written.UTC()})
+	}
+	return out, nil
 }
 
 // ---- agent routes ----

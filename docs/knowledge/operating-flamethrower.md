@@ -100,6 +100,11 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   (API token); `flame job logs -f` polls it.
 - `GET /v1/status` (API token) → snapshot for `flame top`.
 - `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`).
+- `GET /v1/images?name=&after=NAME:TAG&limit=` (API token) → `{images:[{name, tag, digest,
+  archs, written}], next}` (`flame image ls [NAME]`, N4): the bucket's `images/` prefix in
+  key order; `digest` is the manifest's, as `GET /v1/images/{name}/tags/{tag}` reports it;
+  `written` is the tag object's last write from the store's listing. `limit` 1–500, default
+  100; a bad name or cursor is 400.
 - `GET /metrics` on its own listener (no token; bind it to loopback).
 
 ## CLI behaviour worth knowing

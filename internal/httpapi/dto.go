@@ -192,6 +192,21 @@ type PutTagRequest struct {
 	Archs        map[string]ArchImageDTO `json:"archs"`
 }
 
+// ImageTagDTO is one tag in GET /v1/images.
+type ImageTagDTO struct {
+	Name    string    `json:"name"`
+	Tag     string    `json:"tag"`
+	Digest  string    `json:"digest"` // the manifest's, as GET .../tags/{tag} reports it
+	Archs   []string  `json:"archs"`
+	Written time.Time `json:"written"` // when the tag was last written
+}
+
+// ImageListResponse is a page of tags; next is the "after" for the following page.
+type ImageListResponse struct {
+	Images []ImageTagDTO `json:"images"`
+	Next   string        `json:"next,omitempty"`
+}
+
 // PutTagResponse returns the manifest digest.
 type PutTagResponse struct {
 	Digest   string          `json:"digest"`

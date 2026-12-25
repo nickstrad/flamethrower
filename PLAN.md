@@ -96,7 +96,9 @@ Four binaries, one Go module (`github.com/nickstrad/flamethrower`):
 - **`flame-agent`** — one per node. Registers, pulls work, runs each attempt in a microVM,
   uploads what it produced through URLs `flamed` signs for that attempt, reports. It opens
   connections; nothing ever dials it.
-- **`flame`** — the CLI: submit, cancel, list, logs, results, node list, drain, image push.
+- **`flame`** — the CLI: submit, cancel, list, logs, results, node list, drain, image build,
+  push and list (`flame image build` turns a root filesystem into an image on the local
+  disk with `mkfs.ext4 -d`, never running anything from it; N4, section 13.4).
 - **`flame-init`** — a small static binary that is PID 1 inside the guest. Unpacks the
   input, runs the command, packs the output, commits it, powers off.
 
@@ -416,7 +418,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 |---|---|
 | `PUT /v1/jobs/{job_id}` | Same request hash → same 200 body. Different → 409. |
 | `POST /v1/jobs/{job_id}/cancel` | Returns the published result, whatever it is. |
-| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status` | Read-only; lists paginate. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
+| `GET /v1/jobs`, `/v1/jobs/{id}`, `/v1/jobs/{id}/events`, `/v1/jobs/{id}/result`, `/v1/nodes`, `/v1/status`, `/v1/images` | Read-only; lists paginate. `images` (N4) lists tags from the bucket's `images/` prefix with each manifest's digest, architectures and when the tag was last written, filtered by `name`, paged by `after` (the last `name:tag`) up to 500. `result` carries signed GET URLs. `status` is the control snapshot and node rows behind `flame top`, listing at most 500 live attempts. |
 | `POST /v1/blobs/uploads` | Returns signed PUT URLs for named digests not yet stored, and a signed GET for each one stored (`flame preflight --remote` reads its probe back with it); repeatable. |
 | `PUT /v1/images/{name}/tags/{tag}` | Body says what the tag is expected to be now (absent, or a manifest digest); repeatable. |
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
@@ -440,6 +442,8 @@ blobs/sha256/<aa>/<64-hex>                  content-addressed: kernels, rootfs i
 images/<name>/<tag>.json                    image manifest: per-arch kernel and rootfs
                                             digests, boot args, init contract version.
                                             The one mutable kind: replaced with If-Match.
+                                            Listed by GET /v1/images; the listing's
+                                            LastModified is "when the tag was written".
 jobs/<job_id>/spec.json                     the job as accepted. Create-if-absent. flamed.
 jobs/<job_id>/result.json                   the terminal record: state, reason, winning
                                             attempt ID, exit code, charged attempts,
