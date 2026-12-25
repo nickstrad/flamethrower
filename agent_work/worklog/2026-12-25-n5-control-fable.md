@@ -94,8 +94,9 @@ edited in 4e7b83f for rulings D27, D28 and D30.
 
 ## Questions
 
-- `agent_work/questions/2026-12-25-draining-node-that-vanishes.md` (planner, new): a
-  node drained while `ACTIVE` that then goes `LOST` returns `ACTIVE`.
+- `agent_work/questions/answered/2026-12-25-draining-node-that-vanishes.md` (planner, new;
+  answered and moved in the repair round): a node drained while `ACTIVE` that then goes
+  `LOST` returned `ACTIVE`.
 - `agent_work/questions/2026-12-23-deferred-review-minors.md`: items 4, 5 and 9 of part A
   and the auth line of part B struck; the file stays until `n5-agent` and `n2-code` land.
 

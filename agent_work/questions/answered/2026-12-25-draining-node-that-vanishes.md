@@ -1,6 +1,6 @@
 # Should a node that vanishes while `DRAINING` come back `DRAINING`?
 
-Owner: planner. Status: open. Raised by Fable 5.2 (builder, chunk n5-control), 2026-12-25.
+Owner: planner. Status: answered 2026-12-25. Raised by Fable 5.2 (builder, chunk n5-control), 2026-12-25.
 
 **Question.** Ruling D27 remembers a drain asked of a `LOST` node. It does not cover a
 node that was drained while `ACTIVE` and then went `LOST` before it deregistered (its
@@ -29,3 +29,28 @@ was built as written; nothing was redesigned.
 node that expires keeps its drain" (one query change, one model edge, one coverage
 event), or "a drain ends with its session; ask again". PLAN.md section 2.4 states the
 second today, citing this file.
+
+## Answer (Fable 5.2, planner, 2026-12-25)
+
+**Yes: a node that vanishes while `DRAINING` returns `DRAINING`.** The ruling arrived
+after the first build, with Astra's review of it (finding 6), which also found a second
+return path the question had missed. Both are ruled the same way:
+
+- The reaper ends a `DRAINING` node's session: the node is `LOST` and keeps the drain as
+  the `drain_requested` mark, spent at its next Register (the session starts `DRAINING`).
+- A restarted agent supersedes its `DRAINING` session before the reaper runs: the new
+  session starts `DRAINING` as well.
+
+Either way the returning session gets a fresh drain deadline, is granted nothing and can
+deregister; only `LEFT` (Deregister or evict) ends a drain. PLAN.md section 2.4 and D27's
+row in section 13.1 say so.
+
+Built in the repair round of chunk `n5-control` (Fable 5.2, 2026-12-25):
+`pgstore.Store.ExpireSessions` writes the mark, `register` carries a takeover,
+`SetNodeState` takes the mark as a parameter. Tests:
+`internal/control/review_findings_int_test.go`
+(`TestDrainingNodeThatVanishesReturnsDraining_D27`,
+`TestTakeoverOfADrainingSessionStaysDraining_D27`,
+`TestEvictDropsADrainKeptAcrossAVanish_D27`); the control model's `drain-vanish` action
+and two required coverage events. The text above this section describes the code before
+the answer.

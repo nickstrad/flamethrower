@@ -117,3 +117,38 @@ runs on vm-1 (base 9a5ec0a against the branch).
   `ACTIVE` capable node, about 11 times in 30 cases. At 3 a run a required event is
   missed about one run in twenty, which would be a gate flake. Weight 6 and a success
   outcome in 3 draws of 5 gave 12 to 24 and 10 to 31 over three runs.
+
+## After Astra's review of the rulings (Fable 5.2, chunk n5-control repair, 2026-12-25)
+
+Evidence: `internal/control/review_findings_int_test.go`, `lockorder_int_test.go`,
+`model_int_test.go`, and their runs on vm-1 before and after the repair
+(`/root/runs/flamethrower-completeness-build-2026-12-25/n5-control-repair-evidence/`).
+
+- *A drain outlives its session (D27 as amended).* The model's reaper sets
+  `drainRequested` when the node it expires was `DRAINING`, and `doRegister` keeps
+  `DRAINING` when it supersedes a `DRAINING` session; both start the session with a fresh
+  deadline, which `doRegister` checks. The `drain-vanish` action drives both doors
+  (weight 2) and the coverage list requires each.
+- *`makeBusy` can no longer revive a draining node by taking its session over.* That
+  was how scenarios got an `ACTIVE` node back. It now deregisters the draining session
+  (the drain ends at `LEFT`) and registers again, twice at most: a node that returns to a
+  kept drain starts `DRAINING` once more before it can start `ACTIVE`. Any new scenario
+  that needs an `ACTIVE` node should go through `makeBusy`, not a bare supersede.
+- *Count what the settling transaction found.* `Store.SettleFailure` returns a
+  `Settlement` whose `EndedAs` is set by exactly one call per attempt, from the attempt
+  row locked under its job. `Service.Complete` reads the attempt before it fetches the
+  outcome, and the lease can run out in between; anything derived from that first read
+  (state, settled) is stale by the time it matters. To hold a call at that point in a
+  test, put an objstore barrier on the outcome key's GET and move the clock while it
+  waits (`TestCompleteThatCrossesExpiryCountsALoss_D30`).
+- *The store names its isolation level.* `pgstore.Store.tx` begins at READ COMMITTED. A
+  test can give the store's connections another default by adding
+  `default_transaction_isolation=repeatable%20read` to the URL (pgx passes unknown URL
+  parameters to the server as session settings). Write the space as `%20`: Go's
+  `url.Values.Encode` writes `+`, and Postgres then refuses the connection with
+  `invalid value for parameter "default_transaction_isolation": "repeatable+read"`.
+- *A reason is not a place to keep a flag.* An attempt's loss reason can be an agent's
+  free text (`stopped:<reason>` from a heartbeat). The "already noted" marker for a late
+  failure is the column `attempts.late_failure_noted` (migration 3), not a search of the
+  reason.
+
