@@ -8,6 +8,7 @@ containers.md (see canvas.py and docs/diagram/README.md).
 import os
 import sys
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from canvas import Canvas  # noqa: E402
 

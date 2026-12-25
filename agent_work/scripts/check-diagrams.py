@@ -141,7 +141,7 @@ def drawn(path, rel):
     if not os.path.exists(script):
         err(path, f"c4-text script {rel} does not exist")
         return None
-    r = subprocess.run([sys.executable, "-I", script], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, "-I", "-B", script], capture_output=True, text=True)
     if r.returncode != 0:
         err(path, f"c4-text script {rel} failed: {r.stderr.strip()[-300:]}")
         return None
