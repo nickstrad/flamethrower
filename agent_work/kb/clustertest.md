@@ -61,4 +61,3 @@ bucket prefix per `New`), skips unless `FLAME_TEST_INT=1`, and is part of the ga
 - A `go test` queued on the gate lock compiles the tree when it gets the lock: do not edit
   Go files while one waits (pain point
   `2026-12-25-queued-test-compiles-the-tree-it-finds.md`).
-
