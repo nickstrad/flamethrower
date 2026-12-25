@@ -82,3 +82,38 @@ Evidence: `internal/control/model_disrupt_int_test.go`, `model_coverage_int_test
   argument is not a string literal, a `const X JobState = <not a literal>` and a
   `JobState(<not a literal>)` conversion fail the scan; `X = JobState("…")` is read.
   `TestDriftScannerRefusesWhatItCannotRead` plants each in a temp package.
+
+## The 2026-12-25 rulings in the model (Fable 5.2, chunk n5-control, 2026-12-25)
+
+Evidence: `internal/control/model_int_test.go`, `model_coverage_int_test.go`,
+`model_disrupt_int_test.go`, `rulings_int_test.go`, `lockorder_int_test.go`, and their
+runs on vm-1 (base 9a5ec0a against the branch).
+
+- *D27.* `mNode.drainRequested` mirrors `nodes.drain_requested`; `compare` checks it. The
+  mark lives only on a `LOST` node (the table has a CHECK), so the model clears it
+  wherever the node leaves `LOST`: `doRegister` (the session starts `DRAINING` with a
+  fresh deadline) and evict. The `drain-lost` action makes a node `LOST` first, so the
+  region is reached by construction, not by luck.
+- *D28.* `model.release` has three outcomes: lease live → `ABANDONED`; lease expired and
+  the attempt still live → `LOST` `lease_expired` and the loss path (charge, outcome
+  check) inside the same call; already settled → nothing. The `release-expired` action
+  advances past the lease and draws whether the reaper ticks before the Release and
+  whether the agent wrote a success outcome first. Write the outcome *after* the last
+  `advance`: an advance asserts nothing changed, and a new object is a change.
+- *D30.* `settleFailure` on an attempt that is already `LOST` appends the report to the
+  reason (`<loss reason>; reported <reason>`), sets the exit code once, and charges
+  through the loss path only if the attempt was not settled yet. It emits no event.
+- *D29 and the lock strength.* The barrier in `TestHeartbeatQueuesBehindTheJobLock_D29`
+  is a job row lock the test itself holds in a second connection; it waits until
+  `pg_locks` shows the call under test queued, then lets go. That test, not the model,
+  is what catches a lock-order regression: the model's calls are sequential. See
+  `agent_work/pain-points/2026-12-25-fk-check-locks-out-of-order.md` for why node and job
+  rows are locked `FOR NO KEY UPDATE`.
+- `Drain` of an unknown node answers code `unknown_node`; the model's `errKind` returns
+  the code when there is one, not the kind.
+- Margins at the default 30 cases. With `release-expired` at weight 3 the thinnest new
+  events were "release: after the reaper" (4 to 5 a run) and "release refused as
+  expired, success outcome" (3 to 5): the scenario fires only when `makeBusy` finds an
+  `ACTIVE` capable node, about 11 times in 30 cases. At 3 a run a required event is
+  missed about one run in twenty, which would be a gate flake. Weight 6 and a success
+  outcome in 3 draws of 5 gave 12 to 24 and 10 to 31 over three runs.

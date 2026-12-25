@@ -68,12 +68,17 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   same seed (it did once: an injected `CreateIfAbsent` fault was consumed by `Submit`).
   The failfile under `internal/agentprop/testdata/rapid/` is written on every failure;
   delete it unless it is meant to be kept as a regression seed.
-- *Drain of a node that is not ACTIVE answers success and does nothing*
-  (`pgstore.Store.Drain`). After a stall past the session TTL the node is `LOST` until the
-  agent re-registers, so a drain then is silently dropped and the agent comes back
-  `ACTIVE`. The harness waits for a heartbeat accepted after the stall ended
-  (`healthySince`) before draining. Filed as
-  `agent_work/questions/2026-12-23-drain-of-lost-node.md`.
+- *Drain of a `LOST` node is remembered since ruling D27 (2026-12-25).* Before it, a
+  drain of a node that was not `ACTIVE` answered success and did nothing, so the plain
+  `drain` action waits for a heartbeat accepted after the stall ended (`healthySince`)
+  before draining. It still does: that keeps its bound (drain grace from the call) honest.
+  The other order is now its own forced scenario, `drain-lost`
+  (`internal/agentprop/drain_lost_int_test.go`): stall until the reaper marks the node
+  `LOST`, `Service.Drain` must answer `LOST`, pending, lift the stall, and the same
+  instance must be fenced, register, hear `draining` and return nil with the node `LEFT`.
+  The coverage verdict requires it. The agent re-registers inside one `Run` (fence
+  reason `expired`), so the instance that was stalled is the one that leaves. The answered
+  question is `agent_work/questions/answered/2026-12-23-drain-of-lost-node.md`.
 - *Bounds hold today's design, including two deferred minors.* The drain bound allows
   one Complete backoff past the deadline (a4) and registration after a crash at
   `agent.after_register` is allowed the session TTL (a6); both point at

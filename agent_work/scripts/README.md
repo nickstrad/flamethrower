@@ -117,7 +117,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
   Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
   `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`
-  (`internal/guestio/drive_boundary_test.go`). Needs the
+  (`internal/guestio/drive_boundary_test.go`); and for the 2026-12-25 rulings
+  `heartbeat-locks-attempt-first` (D29 undone), `node-lock-for-update` (the lock strength
+  undone; both caught by `TestHeartbeatQueuesBehindTheJobLock_D29`),
+  `release-ignores-lease` (D28 undone) and `drain-of-lost-forgotten` (D27 undone; both
+  caught by `TestModelControlPlane`). Needs the
   compose Postgres. Run it in a scratch worktree, not in a
   tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
   worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and
@@ -131,7 +135,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   2026-12-23, in its own worktree: the six mutations it added each `CAUGHT (1/1 runs)` with
   the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
-  mutations by Opus 5.5, 2026-12-23.
+  mutations by Opus 5.5, 2026-12-23. Chunk n5-control, Fable 5.2, 2026-12-25, in a
+  scratch worktree at 0867cf0: the four ruling mutations each `CAUGHT (1/1 runs)`, the
+  lock ones with `deadlock detected (SQLSTATE 40P01)` and the model ones at the
+  `release(scenario: lease expired)` and `drain` steps. The script now creates
+  `MUTATION_LOGS` if it is missing (it used to lose the logs silently).
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the

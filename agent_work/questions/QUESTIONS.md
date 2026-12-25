@@ -9,3 +9,6 @@ and its source.
 
 - Owner questions raised by the plan are listed in [PLAN.md](../../PLAN.md) section 11 and
   are not repeated here. File a question here when work turns up a new one.
+- [2026-12-25-draining-node-that-vanishes.md](2026-12-25-draining-node-that-vanishes.md)
+  (planner): a node drained while `ACTIVE` that then goes `LOST` returns `ACTIVE`; D27
+  covers only a drain asked of a node already `LOST`.
