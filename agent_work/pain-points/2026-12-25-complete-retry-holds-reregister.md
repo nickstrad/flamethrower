@@ -7,7 +7,7 @@ What happened: read from the code while fixing the drain (not forced in a test).
 `Node.onFenced` (`internal/agent/node.go`), on an `expired` or `unknown_session` fence,
 kills the VMs, then calls `n.wg.Wait()` before `register`. It runs on the heartbeat
 goroutine. An attempt whose outcome is uploaded and whose Complete keeps failing
-retryably stays in `completeAttempt` for up to 51 tries (about five minutes of backoff),
+retryably stays in `completeAttempt` for up to 52 calls and 51 backoff sleeps (about five minutes),
 and nothing abandons it there: the drain-deadline fix ends the retry only at a drain
 deadline or at the exit after a fence. Until the retry ends the agent sends no heartbeat
 and has no session, so the node stays `LOST` and takes no work. The likely case is

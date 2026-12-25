@@ -71,16 +71,39 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   systemd must not restart it (`RestartPreventExitStatus=3`).
 - SIGTERM drains: no new grants, running attempts finish (60 s), the rest are released
   (ABANDONED, not charged), then it deregisters (node `LEFT`) and exits 0.
-- A drain ends on its deadline even when `flamed` cannot be reached. An attempt whose
-  outcome is uploaded repeats Complete until `flamed` answers (51 tries, about five
-  minutes of backoff); the drain deadline, and the exit after a `superseded` fence, end
-  that retry at once, a call in flight included. The agent logs, with the attempt ID,
-  `complete abandoned: the drain deadline ended the retry` (or `... the node is shutting
-  down after a fence`), and does not release, report or forget the attempt. `flamed`
-  settles it on the loss path, which reads the uploaded `outcome.json`: at Deregister,
-  or when the session TTL ends the session if Deregister did not arrive either. A
-  stop of the attempt or a self-fence does not end the retry
-  (`internal/agent/node.go` `completeAttempt`; `complete_abandon_test.go`).
+- An unanswered Complete adds no wait to a drain past its deadline. An attempt whose
+  outcome is uploaded repeats Complete until `flamed` answers: up to 52 calls with 51
+  backoff sleeps between them (300.6 s of backoff, plus the calls' own time, each at most
+  the 10 s call timeout). The drain deadline, and the exit after a fence, end that retry
+  at once, a call in flight included. A stop of the attempt or a self-fence does not end
+  it (`internal/agent/node.go` `completeAttempt`; `complete_abandon_test.go`).
+  - What still follows the deadline when `flamed` hangs: one Release call for each
+    attempt the drain killed (they run side by side) and then one Deregister, each
+    bounded by the call timeout. So the agent can exit up to about 20 s after the
+    deadline, not exactly on it.
+  - The agent logs, with `attempt_id` and `job_id`, `complete abandoned: the drain
+    deadline ended the retry` (or `... the node is shutting down after a fence`), and
+    does not release, report or forget the attempt. The line means: the outcome is in the
+    bucket and `flamed` has not acknowledged it. It does not say what `flamed` will do
+    with it; the attempt's state in `flamed` at that moment decides (PLAN.md section 2.3,
+    "When the outcome is read").
+  - Attempt still `LEASED` or `RUNNING` in `flamed` (the usual case: the agent's
+    heartbeats were renewing it): the loss path reads the uploaded `outcome.json` when
+    the session ends, at Deregister, or at the session TTL if Deregister did not arrive
+    either. A verified success wins if the job is undecided.
+  - Attempt already `LOST` in `flamed` before the abandon (its lease ran out while the
+    node lived, or the session was expired, evicted or superseded): the loss path read
+    for the outcome once, before it was there, and that read is final. Nothing reads it
+    again. The attempt stays charged, the job runs again (or its replacement carries
+    on), and the finished output under the attempt's prefix is not used. Accepted cost
+    of a bounded drain; it is the same as when the agent dies before Complete.
+  - A *failed* outcome settled by the loss path leaves less on the attempt row than
+    Complete would: state `LOST`, a reason that names what ended the session or lease
+    (`deregistered`, `session_expired`, `lease_expired`, `evicted`, `superseded`) and no
+    exit code, so the job's terminal result can lack the exit code too. The attempt's
+    own state, reason and exit code are only in its `outcome.json`. `flamed`'s
+    completion counter classes it `lost`. It is charged at most once, and not at all if
+    the job was already decided.
 - `flame node drain` does the same from the control plane: the next heartbeat answer
   says `draining` with `drain_ms` (time left to the node's drain deadline, 60 s after the
   call), and the agent drains until then, releases the rest, deregisters and exits 0.

@@ -249,10 +249,29 @@ is stored in Postgres, under the job lock, before any bucket write.
 is undecided: the first eligible success to reach `Decide` wins, and the replacement
 attempt is told to stop. The agent repeats `Complete` with the attempt ID until it gets a
 definite answer, or until the node stops waiting for its attempts (the drain deadline, or
-its exit after a `superseded` fence; section 2.4); the attempt is then left to the loss
-path, which reads the same outcome. A late failure changes nothing; that attempt was already charged. An
-outcome that lands after `flamed` checked for it, for an attempt already expired, depends
-on that `Complete`; if the job was decided in between, the answer is the published result.
+its exit after a fence; section 2.4). A late failure changes nothing; that attempt was
+already charged. If the job was decided in between, the answer is the published result.
+
+*When the outcome is read.* `flamed` reads an attempt's `outcome.json` at `Complete`, and
+once on the loss path, when the attempt is declared `LOST` (section 2.4). The loss-path
+read is final once the attempt is settled: the reaper reads again only for a `LOST`
+attempt left unsettled by a store fault, and `Deregister` only declares attempts that are
+still `LEASED` or `RUNNING`. So an unanswered `Complete` ends in one of two ways:
+
+- The attempt is still live when its session ends (Deregister, the session TTL): the
+  loss path reads the outcome then, after the upload, and a success wins.
+- The attempt was declared `LOST` and settled before its outcome landed (its own lease
+  ran out while the session lived, or the session was expired, evicted or superseded
+  first). The outcome then depends on that `Complete`. If the retry is abandoned at a
+  drain deadline or a fence exit, or runs out of tries, or the agent dies first, nothing
+  reads the outcome again: the attempt stays charged, the job is where the loss path left
+  it (`PENDING`, or with a replacement running) and runs again, and the finished output
+  goes unused. A replacement may fail where the lost attempt had succeeded.
+
+The second case is accepted, for an ordinary drain (SIGTERM, `flame node drain`) as much
+as for a takeover: a drain ends on its deadline and the retry is not extended past it
+(brief of 2026-12-24; Astra's review of 2026-12-25, finding 1). D11 is an opportunity,
+not a guarantee. The job is never lost and never charged twice.
 
 **Cancel versus late success.** Whichever stores its decision first wins. Cancel takes
 effect at step 1; from then on no success is eligible. The VM is stopped through the next
@@ -350,9 +369,13 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
   lock (the same lock Claim takes): no new grants; running attempts get until the drain
   deadline; any still running are killed and handed back with `Release` (`ABANDONED`).
   The deadline also ends a `Complete` that is still being retried: the agent logs it,
-  leaves the attempt held and deregisters, and `Deregister` (or, if `flamed` cannot be
-  reached, the session TTL) puts the attempt through the loss path below, which reads
-  its uploaded outcome. No retry holds a drain past its deadline.
+  leaves the attempt held and deregisters. If the attempt is still live at `flamed`,
+  `Deregister` (or, if `flamed` cannot be reached, the session TTL) puts it through the
+  loss path below, which reads its uploaded outcome. If `flamed` had already declared it
+  `LOST`, the outcome is not read again and the job runs again (section 2.3, "When the
+  outcome is read"). `Complete` adds no wait to a drain past its deadline; one `Release`
+  per killed attempt and the final `Deregister` still follow, each one call bounded by
+  the call timeout (10 s).
 - **Vanish.** No accepted heartbeat for the session TTL (10 s): the reaper ends the
   session, marks the node `LOST`, and its attempts go through the loss path.
 - **The loss path**, for every attempt that expires, is superseded or is reported

@@ -89,7 +89,8 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `stage-wallclock`, `collect-wallclock` (agent property, `internal/agentprop`);
   `complete-outlives-drain`, `complete-outlives-fence` (the Complete-retry witness,
   `internal/agent/complete_abandon_test.go`; no Postgres needed; both `CAUGHT (3/3 runs)`
-  on vm-1, 2026-12-25, Fable, `fable/drain-deadline`);
+  on vm-1, 2026-12-25, Fable, `fable/drain-deadline`, run again after the repair round's
+  rewrite of the witness, same result);
   `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
   Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
   `log-seq-sign` (`internal/domain/keys_paired_test.go`) and `drive-needs-padding`

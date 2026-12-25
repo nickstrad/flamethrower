@@ -12,7 +12,8 @@ reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26);
 gate passes and every demo, slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned
 and not built. The repository has no CI; the gate run is the verification.
 **2026-12-25:** the drain-deadline fix (deferred minor A2) is built on
-`fable/drain-deadline` and waits for Astra's review; it is not merged.
+`fable/drain-deadline`, reviewed by Astra (two blocking findings) and repaired; it waits
+for Astra's confirm review and is not merged.
 
 ## Done
 
@@ -93,10 +94,18 @@ and not built. The repository has no CI; the gate run is the verification.
   (`Node.completeAttempt`, `internal/agent/node.go`); the attempt stays held and
   `flamed`'s loss path settles it from the uploaded outcome (PLAN.md sections 2.3 and
   2.4, edited). Witness: `internal/agent/complete_abandon_test.go`, red on the code
-  before the fix. Next: Astra's review (dispatched by the coordinator), then merge on
-  PASS. Brief, report and evidence: `/root/runs/flamethrower-drain-retry-2026-12-24/`
-  (`build-brief.md`, `build-report.md`, `evidence/`); work log
-  `agent_work/worklog/2026-12-25-drain-deadline-fable.md`.
+  before the fix. Astra's review asked for one repair round, done 2026-12-25: PLAN.md
+  section 2.3 now says when the outcome is read and that an attempt `flamed` had already
+  declared `LOST` loses its late success when its Complete is abandoned (accepted;
+  owner question
+  `agent_work/questions/2026-12-25-abandoned-complete-of-a-settled-lost-attempt.md`),
+  and the witness waits on events, with no sleep. Next: Astra's confirm review
+  (dispatched by the coordinator; Astra has the final call on disputed items), then
+  merge on PASS. Briefs, reports and evidence:
+  `/root/runs/flamethrower-drain-retry-2026-12-24/` (`build-report.md`,
+  `review-report.md`, `repair-report.md`, `evidence/`, `review-evidence/`,
+  `repair-evidence/`); work logs `agent_work/worklog/2026-12-25-drain-deadline-fable.md`
+  and `agent_work/worklog/2026-12-25-drain-deadline-repair-fable.md`.
 
 ## Next, in order
 

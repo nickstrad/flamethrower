@@ -113,9 +113,25 @@ that `internal/agent` must not (check-imports checks non-test imports only).
   "the agent is up" can advance the clock before the loop has armed its first timer; the
   clock then stops and the beat the test waits for never comes (seen once in about 100
   cases as `superseded: Run had not returned one heartbeat after the fence`, rapid seed
-  9076208025983988943, not reproducible by seed). The test's clock wrapper records the
-  timer lengths the node asks for and waits until it has seen the heartbeat interval.
+  9076208025983988943, not reproducible by seed). The test's clock wrapper notes the
+  sleeps the node arms and the test waits until the heartbeat's first one is there.
   The same wrapper learns the drain deadline: it notes when a timer of the drain's length
   is armed, under the lock its `Advance` takes.
+- *"The fake answered" is not "the agent acted on the answer"; wait for the loop's next
+  sleep, and never for quiet* (Fable, 2026-12-25, repair after Astra's review, finding 2).
+  The first version of that test waited in real time for the clock to see no activity
+  for 3 ms and took the fake's `stopSent` flag as its signal. A heartbeat reply delayed
+  60 ms after the flag was set made it spend its clock budget before the agent had the
+  reply, and it failed on correct code. The driver now blocks on events (`events.await`:
+  a channel closed on every timer armed, every call to the fake and Run's return) and
+  one clock step is done only when each loop the step woke has armed its next sleep: the
+  heartbeat loop arms it after `beat` has acted on the reply, the Complete retry after
+  the failed call. The clock wrapper knows the two loops by their timer lengths (the
+  heartbeat interval; `backoffDelay(0..5)`). The fake can also hold a reply that carries
+  news until the driver has seen it chosen (`slow-reply`), which makes the delayed reply
+  a drawn case with no sleep in it. Real time is only a watchdog. Set `CallTimeout` long
+  in such a test: it is the node's one wall-clock deadline. The agent property
+  (`internal/agentprop`) still waits for quiet in real time; that is its own design and
+  was not changed here.
 - *`--repeat` evidence before the confirm review was one draw counted K times*:
   `agent_work/pain-points/2026-12-23-mutation-repeat-replays-failfile.md`.

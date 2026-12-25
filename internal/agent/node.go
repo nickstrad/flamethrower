@@ -702,9 +702,20 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 // fence. Then the retry is abandoned at once, a call in flight included, and false is
 // returned. The attempt is not forgotten and not reported stopped: it stays in
 // `holding`, as an attempt without an answer to Complete does (section 2.4), until the
-// session ends. flamed then settles it on its loss path, which reads outcome.json:
-// at Deregister after a drain, at the session TTL if Deregister cannot reach flamed
-// either, and, for an agent exiting after a fence, when the fenced session was ended.
+// session ends.
+//
+// What flamed then does with the uploaded outcome depends on what it had already done
+// with the attempt, which the agent cannot see (section 2.3, late success). The loss
+// path reads outcome.json once per attempt, when it declares the attempt LOST.
+//   - Still live there (LEASED or RUNNING; the usual case, since heartbeats named it):
+//     it is declared LOST when the session ends, at Deregister after a drain or at the
+//     session TTL if Deregister cannot reach flamed either, and the outcome is read
+//     then. A success wins if the job is undecided.
+//   - Already declared LOST and settled before the outcome landed (its own lease ran
+//     out, or the session was expired, evicted or superseded first): nothing reads the
+//     outcome again. Complete was its only way in (D11), and abandoning it gives that
+//     up: the attempt stays charged and the job runs again. This is the accepted price
+//     of a drain that ends on its deadline; the retry is not extended past it.
 func (n *Node) completeAttempt(log *slog.Logger, sid domain.SessionID, id domain.AttemptID, o domain.Outcome) bool {
 	for try := 0; ; try++ {
 		cctx, cancel := context.WithTimeout(n.completing, n.cfg.CallTimeout)
@@ -725,7 +736,9 @@ func (n *Node) completeAttempt(log *slog.Logger, sid domain.SessionID, id domain
 		}
 		if abandoned || !n.sleepCtx(n.completing, backoffDelay(try)) {
 			log.Warn("complete abandoned: "+context.Cause(n.completing).Error(), "tries", try+1, "last_err", err,
-				"settled_by", "flamed's loss path when the session ends (it reads outcome.json)")
+				"outcome", "uploaded, not acknowledged by flamed",
+				"next", "if flamed still holds the attempt live, its loss path reads the outcome when the session ends; "+
+					"if flamed had already declared it LOST, the outcome is not read again and the job is rerun")
 			return false
 		}
 	}
