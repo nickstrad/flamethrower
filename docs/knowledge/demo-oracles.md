@@ -49,7 +49,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 |---|---|---|---|---|
 | "fixed fixtures; for each case the expected classification, exit code and the SHA-256 of the expected output payload" | `demo-s1.sh:28`, `demo-s1.sh:60` | holds | holds | `log_truncated` must now also be false outside the chatty case. |
 | "No database or bucket is consulted" | `demo-s1.sh:39` | holds | holds | By construction: `flame run-local` takes neither. |
-| "one case per row of the classification table ... plus a guest that leaves children running" | `demo-s1.sh:63`, `demo-s1.sh:71` | holds | holds |  |
+| "one case per row of the classification table ... plus a guest that leaves children running" | `demo-s1.sh:63`, `demo-s1.sh:71` | holds | holds | Row 5 gained a real-guest case in chunk n5-agent (D32): `output_link` (a symlink in `/work/out`) must read `FAILED output_invalid` with exit 0, publish nothing to `--out` (negative leg), and print flame-init's refusal naming the link on the console. Before D32 that guest read `guest_crashed`. Rows 3's new reasons (`stage_failed`, `collect_failed`, `artifact_conflict`) need a control plane and are held by `internal/agent/reasons_test.go`, not by a demo. |
 | "killing the launching process mid-run and showing no VMM survives" | `demo-s1.sh:93` | holds | holds | The VMM must be seen before the kill. |
 | "leaves the verified output in a directory" | `demo-s1.sh:75`, `demo-s1.sh:78` | missing | holds |  |
 
@@ -75,7 +75,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "no `ADMITTING` or `FINALIZING` row left" | `demo-s3.sh:203`, `demo-s3.sh:204` | holds | holds |  |
 | "every convergence happened with no new user request" | `demo-s3.sh:55`, `demo-s3.sh:97` | weaker | holds | At `submit.after_spec` the client stayed alive and could resend; it is now killed with flamed. |
 | "20 jobs including failures and a timeout" | `demo-s3.sh:185` | weaker | holds | Printed before, not checked. |
-| "`flamed` killed ... at each named crash point in turn and restarted" | `demo-s3.sh:192` | holds | holds | New: the set of points reached is compared with the source. Strengthening step 3 added `agent.after_register` and `agent.after_session_file`; the demo crashes the agent at each and requires a new registration (after the session TTL for `after_register`: deferred minor a6). |
+| "`flamed` killed ... at each named crash point in turn and restarted" | `demo-s3.sh:192` | holds | holds | New: the set of points reached is compared with the source. Strengthening step 3 added `agent.after_register` and `agent.after_session_file`; the demo crashes the agent at each and requires a new registration. Since chunk n5-agent (session file before Register, PLAN.md 13.1) both must re-register within 5 s, half the session TTL; the 13 s wait for `after_register` (deferred minor a6) is gone. |
 | "the agent killed mid-run and mid-upload" | `demo-s3.sh:117`, `demo-s3.sh:129` | weaker | holds | A kill with no VMM found passed. Mid-upload is a crash point, the method of section 7. |
 | "the object store stopped for ten seconds while heartbeats continue" | `demo-s3.sh:152` | weaker | holds | Only "agent still alive" was checked. |
 
@@ -134,7 +134,7 @@ A check over an empty glob or an empty set needs a positive control beside it.
 | "running jobs finished correctly through the flood" | `demo-s8.sh:127`, `demo-s8.sh:185` | weaker | holds | No fixture digests; nothing required a job to be running. |
 | "a rejected submit left no `spec.json` and no `jobs` row" | `demo-s8.sh:167`, `demo-s8.sh:174` | holds | holds |  |
 | "a job that tries to exhaust memory and a fork bomb, both contained" | `demo-s8.sh:99`, `demo-s8.sh:102`, `demo-s8.sh:108` | weaker | holds | A missing cgroup root skipped the leftover check silently. |
-| "a host disk filled to the reserve" | `demo-s8.sh:87`, `demo-s8.sh:90` | weaker | holds | A dead agent would also have been "offered no work". |
+| "a host disk filled to the reserve" | `demo-s8.sh:87`, `demo-s8.sh:90` | weaker | holds | A dead agent would also have been "offered no work". `probe-s8` holds the boundary to the block; since chunk n5-agent its window under the reserve requires no claim at all (PLAN.md section 4 step 3: "the agent claims nothing"), and its window above the reserve still requires claims, so the zero is not a blind counter. Drives already staged are subtracted too (`internal/agent/diskgate_test.go`; no demo stages a drive while filling the disk). |
 | "a submit flood answered with fast rejections while running work is unaffected" | `demo-s8.sh:161`, `demo-s8.sh:181` | holds | holds |  |
 | "Firecracker under the jailer" | `demo-s8.sh:136`, `demo-s8.sh:139`, `demo-s8.sh:24` | weaker | holds | With `DEMO_JAILER=` the demo printed `PASS`; now `PENDING (jailer)`. |
 

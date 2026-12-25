@@ -136,8 +136,8 @@ flowchart TB
 | (3) | Claim loop → Attempt worker | one goroutine per grant | `internal/agent/node.go:Node.start` |
 | (4) | Session → ControlPlane client | Register, Heartbeat, Deregister | `internal/httpapi/client.go:Client.Register`, `internal/httpapi/client.go:Client.Heartbeat`, `internal/httpapi/client.go:Client.Deregister` |
 | (5) | Claim loop → ControlPlane client | Claim | `internal/httpapi/client.go:Client.Claim` |
-| (6) | Attempt worker → ControlPlane client | Uploads (signed PUT URLs for its own prefix), Complete; Release when it was stopped during a drain | `internal/httpapi/client.go:Client.Uploads`, `internal/httpapi/client.go:Client.Complete`, `internal/httpapi/client.go:Client.Release`, `internal/agent/node.go:Node.reportStoppedReason` |
-| (7) | Attempt worker → Transfer | create-if-absent PUTs: `output.tar`, log segments, `outcome.json` last | `internal/agent/node.go:Node.upload`, `internal/httpapi/transfer.go:Transfer.Put` |
+| (6) | Attempt worker → ControlPlane client | Uploads (signed PUT URLs for its own prefix, each with a signed HEAD of the same key), Complete; Release when it was stopped during a drain | `internal/httpapi/client.go:Client.Uploads`, `internal/httpapi/client.go:Client.Complete`, `internal/httpapi/client.go:Client.Release`, `internal/agent/node.go:Node.reportStoppedReason` |
+| (7) | Attempt worker → Transfer | create-if-absent PUTs: `output.tar`, log segments, `outcome.json` last; a 412 is followed by the signed HEAD (same size: its own earlier write; different: `artifact_conflict`, PLAN.md D32) | `internal/agent/node.go:Node.upload`, `internal/agent/node.go:Node.sameObject`, `internal/httpapi/transfer.go:Transfer.Put`, `internal/httpapi/transfer.go:Transfer.Head` |
 | (8) | Blob cache → Transfer | GETs of kernel, rootfs and input blobs | `internal/agent/cache.go:BlobCache.Acquire`, `internal/httpapi/transfer.go:Transfer.Get` |
 | (9) | ControlPlane client → flamed | HTTP/JSON with the join token; the agent dials ([containers.md](containers.md) arrow (6)) | `internal/httpapi/client.go:Client` |
 | (10) | Transfer → Object store | plain HTTP to signed URLs ([containers.md](containers.md) arrow (7)) | `internal/httpapi/transfer.go:Transfer` |
@@ -153,7 +153,7 @@ flowchart TB
 
 | Component | What it touches under the state directory or on the host | In the code |
 |---|---|---|
-| Session | `node_id`, `session_id`, the `lock` flock; empties `attempts/` at start | `internal/agent/node.go:Node.identity`, `internal/agent/node_linux.go:lockStateDir` |
+| Session | `node_id`, `session_id` (written before Register: the new session, then the ones that may still be live, PLAN.md 2.4), the `lock` flock; empties `attempts/` at start | `internal/agent/node.go:Node.identity`, `internal/agent/node.go:Node.register`, `internal/agent/node_linux.go:lockStateDir` |
 | Blob cache | `cache/<sha256>` | `internal/agent/cache.go:NewBlobCache` |
 | Attempt worker | `attempts/<attempt_id>/`: input and output drives, console spool, launcher files | `internal/agent/attempt.go:BuildInputDrive`, `internal/agent/logcap.go` |
 | Runner | a slot lock in `/run/lock/flamethrower-vm-slots/` per VM | `internal/vmm/slots/slots_linux.go:Acquire` |
