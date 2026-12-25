@@ -63,6 +63,7 @@ func NewServer(svc *control.Service, cfg ServerConfig, log *slog.Logger) *Server
 	s.handle("GET /v1/jobs/{job_id}/events", api, s.events, s.clientAdm)
 	s.handle("GET /v1/jobs/{job_id}/result", api, s.result, s.clientAdm)
 	s.handle("GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs", api, s.logSegments, s.clientAdm)
+	s.handle("GET /v1/jobs/{job_id}/attempts/{attempt_id}/files", api, s.attemptFiles, s.clientAdm)
 	s.handle("GET /v1/nodes", api, s.nodes, s.clientAdm)
 	s.handle("GET /v1/gc", api, s.gcReport, s.clientAdm)
 	s.handle("GET /v1/status", api, s.status, s.clientAdm)
@@ -282,9 +283,12 @@ func attemptDTO(a control.AttemptRow) AttemptDTO {
 		StopRequested: a.StopRequested, Settled: a.Settled}
 }
 
+// listJobs pages through jobs: ?state= (optional, one job state), ?after= (the last job
+// ID of the previous page), ?limit= (1-500, default 100).
 func (s *Server) listJobs(ctx context.Context, r *http.Request) (any, error) {
-	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	rows, err := s.svc.ListJobs(ctx, r.URL.Query().Get("after"), limit)
+	q := r.URL.Query()
+	limit, _ := strconv.Atoi(q.Get("limit"))
+	rows, err := s.svc.ListJobsInState(ctx, domain.JobState(q.Get("state")), q.Get("after"), limit)
 	if err != nil {
 		return nil, err
 	}
@@ -356,6 +360,38 @@ func (s *Server) result(ctx context.Context, r *http.Request) (any, error) {
 		out.Outcome = &o
 	}
 	for _, l := range res.Logs {
+		out.Logs = append(out.Logs, signedDTO(l))
+	}
+	return out, nil
+}
+
+func (s *Server) attemptFiles(ctx context.Context, r *http.Request) (any, error) {
+	id, err := pathJob(r)
+	if err != nil {
+		return nil, err
+	}
+	aid, err := pathAttempt(r)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.svc.AttemptFiles(ctx, id, aid)
+	if err != nil {
+		return nil, err
+	}
+	if !f.Files() {
+		return nil, &control.CodedError{Kind: domain.ErrNotFound, Code: "no_attempt_files",
+			Msg: fmt.Sprintf("no files of attempt %s of job %s are stored", aid, id)}
+	}
+	out := AttemptFilesResponse{AttemptID: aid.String(), Logs: []SignedDTO{}}
+	if f.Output != nil {
+		o := signedDTO(*f.Output)
+		out.Output = &o
+	}
+	if f.Outcome != nil {
+		o := signedDTO(*f.Outcome)
+		out.Outcome = &o
+	}
+	for _, l := range f.Logs {
 		out.Logs = append(out.Logs, signedDTO(l))
 	}
 	return out, nil

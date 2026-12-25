@@ -98,8 +98,18 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   (`flame preflight --remote` reads its fresh random probe back with it).
 - `GET /v1/jobs/{job_id}/attempts/{attempt_id}/logs?after=N` → `{segments:[{seq,get}]}`
   (API token); `flame job logs -f` polls it.
+- `GET /v1/jobs/{job_id}/attempts/{attempt_id}/files` (API token, N6) → `{attempt_id,
+  output?, outcome?, logs:[signed GET]}` for whichever of that attempt's files are stored,
+  read from the bucket alone (no attempt row needed); 404 `no_attempt_files` when none
+  are. `flame job logs --attempt` and `flame job result --attempt` use it.
+- `GET /v1/jobs?state=STATE&after=ID&limit=N` filters by job state in the query (N6;
+  an unknown state is 400 `bad_state`). `GET /v1/jobs/{job_id}/result` of a job that
+  exists and is not terminal is 409 `not_terminal` (kind `conflict`); 404 only for an
+  unknown job.
 - `GET /v1/status` (API token) → snapshot for `flame top`.
-- `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`).
+- `GET /v1/gc` (API token) → what offline GC would delete (`flame gc`). It keeps the
+  attempt a result keeps: the winner, or a failed job's final attempt
+  (`kept_final_attempts`, D41).
 - `GET /v1/images?name=&after=NAME:TAG&limit=` (API token) → `{images:[{name, tag, digest,
   archs, written}], next}` (`flame image ls [NAME]`, N4): the bucket's `images/` prefix in
   key order; `digest` is the manifest's, as `GET /v1/images/{name}/tags/{tag}` reports it;
@@ -111,6 +121,13 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
 - `flame job submit` prints `job_id` to stderr before sending and resends the same request
   on infrastructure errors and on 429 overload, up to 30 times with growing pauses
   (idempotent by job ID, I11).
+  `flame job cancel` resends the same way (it is answered with the published result).
+- Exit codes (N6): `job wait`, `job result` and `job submit --wait` exit 0 only for
+  `SUCCEEDED`, 5 for `FAILED`, 3 for `CANCELLED`, 4 when the job is not terminal yet (a
+  `--timeout`/`--wait-timeout` ran out, or `result`/`logs` of a running job); 1 is any
+  other error and 2 a usage error (including an ambiguous node name or prefix).
+  `flame --help` prints the table. Node commands take a full ID, a unique ID prefix or the
+  node name; `node drain --wait [--timeout D]` returns when the node is LEFT.
 - `flame debug audit [--expect FILE] [--blobs]`, `flame debug bucket-ls [PREFIX]` and
   `flame debug bucket-cat KEY` read Postgres and the bucket directly with flamed's
   environment: the harness oracle. The audit compares each row's spec columns with

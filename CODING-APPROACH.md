@@ -90,8 +90,10 @@ correctness: the state machines, the commit protocol, the lease rules, the guest
 - Secrets (database URL, bucket keys, join and API tokens) come from the environment or a
   file with mode `0600`, never from flags, and are never printed or logged.
 - CLI exit codes: 0 success or help; 2 flag or syntax error; 1 validation or runtime
-  failure. Diagnostics go to stderr with the tool name as prefix. Help works without
-  credentials.
+  failure. The commands that wait for or read a job's result add 3 (`CANCELLED`), 4 (not
+  terminal yet) and 5 (`FAILED`), so they exit 0 only for `SUCCEEDED` (PLAN.md 13.4, N6;
+  the table is `ExitCodesHelp` in `internal/cli/root.go`). Diagnostics go to stderr with
+  the tool name as prefix. Help works without credentials.
 - `--json` output is machine-readable with no progress chatter; empty collections are `[]`.
   Document each command's output fields in its help text.
 - Every outbound request has a finite deadline and honours context cancellation. Bound

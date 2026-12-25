@@ -194,3 +194,79 @@ func FuzzDecodeSpec(f *testing.F) {
 		}
 	})
 }
+
+// Pins: I9 and D41. A failed result naming its final attempt round-trips through the
+// canonical encoding and the bounded decoder, for every combination of the new fields.
+func TestFailedResultFinalAttemptRoundTrip_D41(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		a := genAttemptID().Draw(t, "a")
+		r := Result{Version: 1, JobID: genJobID().Draw(t, "j"), State: JobFailed,
+			Reason:          rapid.SampledFrom([]string{ReasonAttemptsExhausted, ReasonDispatchLimit}).Draw(t, "reason"),
+			ChargedAttempts: rapid.IntRange(1, 100).Draw(t, "charged"), DecidedAt: time.Unix(3, 0).UTC(), Epoch: NewEpochID(),
+			FinalAttemptID:     &a,
+			FinalAttemptReason: rapid.SampledFrom([]string{ReasonExitNonzero, "output_too_large", "lost", "run_timeout"}).Draw(t, "areason")}
+		if rapid.Bool().Draw(t, "has_exit") {
+			c := rapid.Int32().Draw(t, "exit")
+			r.FinalAttemptExitCode = &c
+			r.ExitCode = &c
+		}
+		b := Encode(r)
+		got, err := DecodeResult(b)
+		if err != nil || string(Encode(got)) != string(b) {
+			t.Fatalf("failed result round trip: %v\n%s", err, b)
+		}
+		if got.KeptAttempt() == nil || *got.KeptAttempt() != a {
+			t.Fatalf("KeptAttempt of a failed result is %v, want the final attempt %s", got.KeptAttempt(), a)
+		}
+	})
+}
+
+// Pins: I9, I4 and D41. A result written before D41 (these are the exact bytes such a
+// flamed wrote) decodes as before and re-encodes to the same bytes: the new fields are
+// additive and absent from it.
+func TestResultWrittenBeforeD41Decodes(t *testing.T) {
+	old := []string{
+		`{"version":1,"job_id":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6b","state":"FAILED","reason":"attempts_exhausted","exit_code":0,"charged_attempts":3,"executions":3,"dispatches":3,"decided_at":"2026-12-23T12:00:01.5Z","epoch":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6c"}` + "\n",
+		`{"version":1,"job_id":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6b","state":"SUCCEEDED","reason":"succeeded","winning_attempt":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6d","exit_code":0,"output_digest":"sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","charged_attempts":0,"executions":1,"dispatches":1,"decided_at":"2026-12-23T12:00:01Z","epoch":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6c"}` + "\n",
+		`{"version":1,"job_id":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6b","state":"CANCELLED","reason":"cancelled","charged_attempts":0,"executions":0,"dispatches":0,"decided_at":"2026-12-23T12:00:01Z","epoch":"019b4f1d7c3a7e1c9a0b1c2d3e4f5a6c"}` + "\n",
+	}
+	for _, s := range old {
+		r, err := DecodeResult([]byte(s))
+		if err != nil {
+			t.Fatalf("pre-D41 result refused: %v\n%s", err, s)
+		}
+		if r.FinalAttemptID != nil || r.FinalAttemptReason != "" || r.FinalAttemptExitCode != nil {
+			t.Fatalf("pre-D41 result decoded with final-attempt fields: %+v", r)
+		}
+		if got := string(Encode(r)); got != s {
+			t.Fatalf("pre-D41 result re-encodes differently:\nwas %s\nnow %s", s, got)
+		}
+	}
+	// A failed result from before D41 keeps no attempt.
+	r, _ := DecodeResult([]byte(old[0]))
+	if r.KeptAttempt() != nil {
+		t.Fatalf("pre-D41 failed result keeps %v", r.KeptAttempt())
+	}
+}
+
+// Pins: D41. The final-attempt fields are refused where they cannot be true.
+func TestResultFinalAttemptRules_D41(t *testing.T) {
+	a := NewAttemptID()
+	code := int32(1)
+	base := Result{Version: 1, JobID: NewJobID(), State: JobFailed, Reason: ReasonAttemptsExhausted,
+		DecidedAt: time.Unix(3, 0).UTC(), Epoch: NewEpochID()}
+	for name, mut := range map[string]func(*Result){
+		"reason without id": func(r *Result) { r.FinalAttemptReason = ReasonExitNonzero },
+		"exit without id":   func(r *Result) { r.FinalAttemptExitCode = &code },
+		"id without reason": func(r *Result) { r.FinalAttemptID = &a },
+		"on a cancelled job": func(r *Result) {
+			r.State, r.Reason, r.FinalAttemptID, r.FinalAttemptReason = JobCancelled, ReasonCancelled, &a, "lost"
+		},
+	} {
+		r := base
+		mut(&r)
+		if _, err := DecodeResult(Encode(r)); !errors.Is(err, ErrValidation) {
+			t.Errorf("%s: accepted (%v)", name, err)
+		}
+	}
+}

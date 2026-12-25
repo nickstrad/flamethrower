@@ -129,6 +129,15 @@ type ResultResponse struct {
 	Logs    []SignedDTO     `json:"logs"`
 }
 
+// AttemptFilesResponse is GET /v1/jobs/{id}/attempts/{attempt_id}/files: signed GETs
+// for whichever of one attempt's files exist (N6).
+type AttemptFilesResponse struct {
+	AttemptID string      `json:"attempt_id"`
+	Output    *SignedDTO  `json:"output,omitempty"`
+	Outcome   *SignedDTO  `json:"outcome,omitempty"`
+	Logs      []SignedDTO `json:"logs"`
+}
+
 // CancelResponse carries the published result.
 type CancelResponse struct {
 	Result json.RawMessage `json:"result"`
