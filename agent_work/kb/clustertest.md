@@ -43,3 +43,22 @@ bucket prefix per `New`), skips unless `FLAME_TEST_INT=1`, and is part of the ga
 - Run ad-hoc integration tests under the gate lock (`flock
   /run/lock/flamethrower-gate.lock go test …`) and never run `docker compose up` from a
   worktree (pain point `2026-12-23-shared-seaweedfs-recreated-mid-test.md`).
+
+## Since N6 (2026-12-25, Opus 5.5)
+
+- `Node.UploadOutcome(a, o, payload, logs...)` writes any outcome (with an optional
+  output.tar and numbered log segments) in the agent's order; `FailureOutcome` builds a
+  failed one; `Node.Deregister` ends a session (DRAINING → LEFT); `NewNodeNamed` registers
+  a node under an exact name (for name lookups). `cli_exit_int_test.go` shows the pattern
+  for a (job state, CLI command) → exit-code table without a VM.
+- `flame job cancel` now resends on infrastructure errors for about two minutes, as
+  submit does. A test that runs the CLI while flamed is down no longer gets a quick
+  failure: run it in a goroutine, restart flamed, and collect it (`backgroundCLI` /
+  `resentCLI` in `cancel_crash_int_test.go`); a resend shows `; resending` on stderr.
+- `flame job wait` retries infrastructure errors too, for as long as its `--timeout`
+  (none by default) allows: never call it on a flamed that will not come back without a
+  `--timeout`.
+- A `go test` queued on the gate lock compiles the tree when it gets the lock: do not edit
+  Go files while one waits (pain point
+  `2026-12-25-queued-test-compiles-the-tree-it-finds.md`).
+
