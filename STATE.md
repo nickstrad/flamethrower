@@ -99,7 +99,13 @@ for Astra's confirm review and is not merged.
   declared `LOST` loses its late success when its Complete is abandoned (accepted;
   owner question
   `agent_work/questions/2026-12-25-abandoned-complete-of-a-settled-lost-attempt.md`),
-  and the witness waits on events, with no sleep. Next: Astra's confirm review
+  and the witness waits on events, with no sleep. **The gate has not passed on the
+  repaired branch:** three runs, three `GATE: FAIL`, all at `make test-int`; run 1 on
+  `TestLeftDownNodeKeepsNoAttemptState` (unexplained, passes alone 3 of 3, not on this
+  change's path; `agent_work/pain-points/2026-12-25-gate-drops-failed-test-output.md`),
+  runs 2 and 3 only on the known `TestAgentAgainstControlPlane` coverage flake
+  (`stopped:collect_timeout`). Every other gate step passed each time. A green gate is
+  still owed before merge. Next: Astra's confirm review
   (dispatched by the coordinator; Astra has the final call on disputed items), then
   merge on PASS. Briefs, reports and evidence:
   `/root/runs/flamethrower-drain-retry-2026-12-24/` (`build-report.md`,

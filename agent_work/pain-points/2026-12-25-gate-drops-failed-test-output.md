@@ -9,8 +9,8 @@ gate writes the full `go test -v` output to `$TMPB/test-int.log`, prints only th
 that match `^(ok|FAIL|---|panic)` and removes `$TMPB` on exit, so the test's `Fatalf`
 text was gone when the gate ended. I could not tell which of its failure sites fired
 (the agent exited early, an invalid trial, the survivor's grant, or the 15 s cleanup
-wait). The test then passed 3 of 3 runs alone and the gate passed when run again, so the
-cause is unknown. The host's load average was 6 to 7 on 4 vCPUs at the time, from other
+wait). The test then passed 3 of 3 runs alone and passed in the next two gate runs (which
+failed on the known agent-property coverage flake instead), so the cause is unknown. The host's load average was 6 to 7 on 4 vCPUs at the time, from other
 work, and the test's stand-in VMM touches 512 MiB; that is a guess, not a finding. The
 test SIGKILLs its agent and never reaches a drain or a Complete retry, so the branch's
 change is not on its path.

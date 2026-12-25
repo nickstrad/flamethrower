@@ -26,6 +26,10 @@ All four findings were accepted and fixed; none was disputed.
   driver has seen it chosen. Fails on the code before the fix, passes after, passes with
   every stop-carrying reply 60 ms late (the review's overlay, rebuilt for the new file),
   passes under `-race`, 2000 cases; both mutations caught 3 of 3.
+- Gate: **not green.** Three runs of `make gate`, all `GATE: FAIL` at `make test-int`:
+  run 1 on `TestLeftDownNodeKeepsNoAttemptState` (unexplained; pain point below), runs 2
+  and 3 only on the known `TestAgentAgainstControlPlane` coverage flake. Details in the
+  repair report.
 - Nit 3: the operating note no longer says a drain ends on its deadline whatever flamed
   does (Release and Deregister still follow, each one bounded call), and the retry is
   given as up to 52 calls and 51 backoffs.
