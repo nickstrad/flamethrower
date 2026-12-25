@@ -41,3 +41,13 @@ Added by Opus 5.5, chunk n2-install, 2026-12-25. Evidence: `make demo-install` r
   lock is granted; editing `scripts/demo-install.sh` or `deploy/install/*` while it is
   queued is safe, while it runs is not (bash reads scripts as it goes, and the release is
   built from the tree at step 1).
+
+## `[ test ] && cmd` as the last thing in a loop, under `set -euo pipefail`
+
+The installers run with `set -euo pipefail`. A `for` loop whose last iteration runs
+`[ "$t" = d ] && printf …` returns 1 when that test is false; inside a pipeline (`for … done
+| sort | …`) pipefail makes the pipeline fail and `set -e` ends the script, after the work
+was done. `uninstall_manifest` did this when a manifest's last line was not a directory:
+the system-mode uninstall removed everything and exited 1
+(`install-control-system-check.sh`, first run). Use `if …; then …; fi` in loops and as the
+last command of a function. (Opus 5.5, chunk n2-install, 2026-12-25.)

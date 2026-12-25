@@ -81,7 +81,9 @@ uninstall_manifest() {
     if [ "$t" = D ]; then rm -rf -- "$p"; say "removed $p/"; fi
   done
   for l in "${lines[@]}"; do t=${l%% *}; p=${l#* }
-    [ "$t" = d ] && printf '%d %s\n' "${#p}" "$p"
+    # An if, not `[ ] && printf`: a loop whose last test is false returns 1, and with
+    # pipefail and set -e that ended the uninstall with exit 1 after it had finished.
+    if [ "$t" = d ]; then printf '%d %s\n' "${#p}" "$p"; fi
   done | sort -rn | cut -d' ' -f2- | while read -r p; do
     if [ -d "$p" ] && rmdir -- "$p" 2>/dev/null; then say "removed $p/ (empty)"; fi
   done

@@ -38,7 +38,8 @@ done
 nr1=$(systemctl show -p NRestarts --value "$NAME")
 [ "$n" = 1 ] && [ "$nr1" = $((nr0 + 1)) ] && ok "lock session terminated ($n): restarts $nr0 -> $nr1, healthz answers" || no "restart: terminated $n, restarts $nr0 -> $nr1"
 journalctl -q -u "$NAME" -o cat | grep -q 'serve lock lost; exiting' && ok "'serve lock lost; exiting' in the unit's log" || no "no lock-loss line"
-"$S/rel/install-control.sh" --system --prefix "$P" --uninstall --purge > "$S/uninstall.log" 2>&1 && ok "uninstall --purge exited 0" || no "uninstall failed"
+"$S/rel/install-control.sh" --system --prefix "$P" --uninstall --purge > "$S/uninstall.log" 2>&1 && ok "uninstall --purge exited 0" || no "uninstall exited $?"
+sed 's/^/  | /' "$S/uninstall.log"
 left=$(ls -d "$P" "$C" "/run/systemd/system/$NAME.service" "/run/systemd/system/$NAME-stack.service" 2>/dev/null)
 nc=$(docker ps -aq --filter "label=com.docker.compose.project=$PROJECT" | wc -l); nv=$(docker volume ls -q --filter "label=com.docker.compose.project=$PROJECT" | wc -l)
 [ -z "$left" ] && [ "$nc" = 0 ] && [ "$nv" = 0 ] && ok "nothing left (files, units, $nc containers, $nv volumes)" || no "left: $left containers=$nc volumes=$nv"

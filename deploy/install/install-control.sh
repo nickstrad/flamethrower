@@ -180,7 +180,7 @@ for r in "${ROTATE[@]}"; do
   k=FLAME_API_TOKEN; [ "$r" = join ] && k=FLAME_JOIN_TOKEN
   env_set "$ENVF" "$k" "$(token)"
   say "rotated $k: the new value is in $ENVF; flamed restarts below"
-  [ "$r" = join ] && say "every node needs the new join token: rerun install-node.sh there with FLAME_JOIN_TOKEN set"
+  if [ "$r" = join ]; then say "every node needs the new join token: rerun install-node.sh there with FLAME_JOIN_TOKEN set"; fi
 done
 g() { env_get "$ENVF" "$1"; }
 # Derived settings follow the values they come from.
