@@ -38,6 +38,34 @@ answered: `n5-flake-review.md`; report: `n5-flake-repair-report.md`; evidence:
 - No product code, no coverage requirement, no case count and no retry changed
   (`coverage_test.go`, `groups` and `caseBudget` are untouched).
 - Verified on the merged code (eb49876): the numbers are in the report.
+- Finished by a second Fable 5.2 builder. The first one stopped at about 21:55 UTC when
+  the host's Claude sign-in expired, with the repair committed, the gate passed and the
+  last acceptance chain still running. The second read the repair against the review,
+  waited for the chain (exit 0), corrected one comment that named the witness wrongly
+  (3c439ee), merged `main` again (b084a2f, a STATE.md commit), removed the three scratch
+  worktrees, reran the gate on the new head and wrote the report.
+
+## Evidence
+
+Under `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-repair-evidence/`:
+
+- Finding 1: `witness-base-healthy/` (the committed witness on cd6f20b: five cases fail),
+  `witness-after-healthy/` and `merged/witness-healthy/` (eleven pass);
+  `probe-fence-base-a2/` and `probe-fence-after-a2/` (the reviewer's `TestReviewFenceEdge`,
+  unmodified, under `a2-selffence`: survived before, caught 3 of 3 after);
+  `probes-base-healthy/`, `probes-after-healthy/` (it passes on healthy code);
+  `probe-drain-*-deadline/`, `witness-after-a2/`, `witness-after-deadline/`,
+  `witness-after-evict-nokill/`, `witness-after-supersede-nokill/` with the two
+  `mutant-*.diff` files.
+- Finding 2: `subtests-shown-before.log`, `subtests-shown-after.log`. Findings 2 and 3:
+  `selftest-new-legs-on-base-scripts.log` (the new legs fail on the old scripts),
+  `selftest-after.log`; `property-skipped/` (the driver refuses a skipped property).
+- Acceptance on the merged code: `merged/after-10/` (10 of 10 at 15/15),
+  `merged/seed-13808-drain/`, `seed-13808-whole/`, `merged/seed-5010-whole/`,
+  `merged/mutations/` (`a2.txt` 4 of 4, `collect.txt` 2 of 2, `witness-a2.txt`,
+  `witness-deadline.txt`; the witness run reused the name `a2-selffence.1.log`, so the
+  first full-property log is gone and `a2.txt` keeps its line), `chain3.log`.
+- Gate: `gate.log` (c95978c) and `gate2.log` (the final head).
 
 ## Pain points
 
