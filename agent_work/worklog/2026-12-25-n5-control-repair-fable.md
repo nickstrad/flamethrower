@@ -54,6 +54,11 @@ session it was asked of"), edited in the same commit as the code.
   DRAINING". `TestModelControlPlane` goes from 38/38 to 40/40; nothing was removed.
 - `TestModelControlPlane_Disruptions` keeps its 15 required events (operations, fault
   modes and crash points; the repair adds none). It reaches both new events too.
+- `model_disrupt_int_test.go`, a generator weight only: a Complete's crash-point draw
+  lists `complete.after_charge` three times in five (`completePts`). It was the thinnest
+  required event of that profile (0 to 7 a run) and one gate run of this round drew none
+  and failed 14/15; after the change three runs reached it 5, 8 and 5 times. No oracle
+  changed.
 - `internal/agentprop`: not changed, 16 required events as before. The agent's side of
   both doors is the path `drain-lost` already forces: a session that starts `DRAINING`,
   heard on the first heartbeat. What changed is which sessions `flamed` starts that way.
@@ -77,7 +82,8 @@ session it was asked of"), edited in the same commit as the code.
 
 - `agent_work/kb/control-model-properties.md`: a section on the repair (the drain that
   outlives its session in the model, `makeBusy`, counting what the settling transaction
-  found, the isolation leg and the `%20` in its URL, the marker column).
+  found, the isolation leg and the `%20` in its URL, the marker column, and the thin
+  margin of the `complete.after_charge` crash point).
 - `agent_work/kb/agent-property.md`: merged with `n5-agent`'s notes.
 - `docs/knowledge/operating-flamethrower.md`: the drain across a vanish or a restart,
   where a late failure's exit code is shown, `bytes`, why the two flags differ.

@@ -151,3 +151,12 @@ Evidence: `internal/control/review_findings_int_test.go`, `lockorder_int_test.go
   free text (`stopped:<reason>` from a heartbeat). The "already noted" marker for a late
   failure is the column `attempts.late_failure_noted` (migration 3), not a search of the
   reason.
+- *The thinnest event of the disruption profile was `disrupt: crash
+  complete.after_charge`.* Only a Complete of a failure outcome that charges reaches that
+  point, and it was drawn one time in three among a Complete's crash points: 5 a run on
+  c2e2b75, then 7, 2, 4 and 0 over four runs in the repair round, and the run with 0
+  failed the gate's coverage verdict (14/15). `completePts` in `model_disrupt_int_test.go`
+  now lists it three times in five; three runs after that gave 5, 8 and 5. The other
+  crash points are reached 6 to 27 times a run. When a coverage line misses, look at the
+  counts of the missed event in earlier logs before suspecting the change under test: a
+  mean of 3 or 4 misses about one run in thirty by itself.

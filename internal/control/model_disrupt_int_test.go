@@ -83,6 +83,14 @@ var (
 	submitPts  = []string{"submit.after_intent", "submit.after_spec"}
 )
 
+// completePts: the crash points a Complete can reach. complete.after_charge is listed
+// three times: it is reached only by a Complete of a failure outcome that charges, and
+// no other call reaches it, so drawn evenly it was the thinnest required event of the
+// disruption profile (0 to 7 a run at the default 40 cases, and a run that draws none
+// fails the coverage verdict). The two decide points are reached from many other calls.
+var completePts = []string{"complete.after_charge", "complete.after_charge", "complete.after_charge",
+	"decide.after_intent", "decide.after_result"}
+
 var disruptCalls = []disruptCall{
 	{"submit", submitOps, submitPts},
 	{"resubmit", submitOps, submitPts},
@@ -91,8 +99,8 @@ var disruptCalls = []disruptCall{
 	{"claim-replay", []objstore.Op{objstore.OpHead, objstore.OpPresignGet}, nil},
 	{"claim-busy", []objstore.Op{objstore.OpHead, objstore.OpPresignGet}, nil},
 	{"heartbeat", lossOps, lossPoints},
-	{"complete", lossOps, []string{"complete.after_charge", "decide.after_intent", "decide.after_result"}},
-	{"complete-busy", lossOps, []string{"complete.after_charge", "decide.after_intent", "decide.after_result"}},
+	{"complete", lossOps, completePts},
+	{"complete-busy", lossOps, completePts},
 	{"cancel", decideOps, decidePts},
 	{"release", decideOps, decidePts},
 	{"release-expired", lossOps, lossPoints}, // D28: a release past the lease runs the loss path
