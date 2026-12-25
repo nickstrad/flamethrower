@@ -59,6 +59,18 @@ func (c *Cluster) NewNode(name string) *Node {
 	return n
 }
 
+// NewNodeNamed registers a fresh node with exactly this name (NewNode prefixes the
+// cluster's ID), for tests that look nodes up by name.
+func (c *Cluster) NewNodeNamed(name string) *Node {
+	c.t.Helper()
+	n := &Node{c: c, CP: c.AgentClient(), X: &httpapi.Transfer{HTTP: httpClient()}, ID: domain.NewNodeID(),
+		Name: name, Session: domain.NewSessionID()}
+	if err := n.register(nil); err != nil {
+		c.t.Fatalf("clustertest: register %s: %v", name, err)
+	}
+	return n
+}
+
 func (n *Node) register(supersedes *domain.SessionID) error {
 	ctx, cancel := ctx30()
 	defer cancel()
@@ -177,6 +189,66 @@ func (n *Node) UploadSuccess(a Attempt, payload []byte) domain.Outcome {
 		}
 	}
 	return o
+}
+
+// FailureOutcome is the outcome.json internal/agent writes for an attempt that failed
+// with reason after its command started; exit is the command's exit code (nil if it has
+// none). With payload, the attempt also committed an output.tar (a failed command's
+// out/ is still collected).
+func FailureOutcome(a Attempt, reason string, exit *int32, payload []byte, logSegments int) domain.Outcome {
+	start := time.Now().UTC().Truncate(time.Millisecond)
+	o := domain.Outcome{Version: 1, JobID: a.Job, AttemptID: a.ID, NodeID: a.Node, SessionID: a.Session,
+		State: domain.AttemptFailed, Reason: reason, ExitCode: exit, CommandStarted: true,
+		StartedAt: start, EndedAt: start.Add(time.Millisecond), LogSegments: logSegments}
+	if payload != nil {
+		d := domain.DigestOf(payload)
+		o.OutputDigest, o.OutputLen, o.Entries = &d, int64(len(payload)), 1
+	}
+	return o
+}
+
+// UploadOutcome writes output.tar (if payload is not nil), the console log segments
+// (log/000001.log, ...) and then outcome.json, through signed URLs asked for by the
+// attempt's own session, in the order internal/agent uses.
+func (n *Node) UploadOutcome(a Attempt, o domain.Outcome, payload []byte, logs ...[]byte) {
+	n.c.t.Helper()
+	ctx, cancel := ctx30()
+	defer cancel()
+	type file struct {
+		name string
+		b    []byte
+	}
+	var files []file
+	if payload != nil {
+		files = append(files, file{"output.tar", payload})
+	}
+	for i, l := range logs {
+		files = append(files, file{fmt.Sprintf("log/%06d.log", i+1), l})
+	}
+	files = append(files, file{"outcome.json", domain.Encode(o)})
+	var names []string
+	for _, f := range files {
+		names = append(names, f.name)
+	}
+	urls, err := n.CP.Uploads(ctx, a.Session, a.ID, names)
+	if err != nil {
+		n.c.t.Fatalf("clustertest: uploads for %s: %v", a.ID, err)
+	}
+	for _, f := range files {
+		if err := n.X.Put(ctx, urls[f.name], bytes.NewReader(f.b), int64(len(f.b))); err != nil {
+			n.c.t.Fatalf("clustertest: put %s of %s: %v", f.name, a.ID, err)
+		}
+	}
+}
+
+// Deregister ends the node's session (a draining agent's last call): DRAINING → LEFT.
+func (n *Node) Deregister() {
+	n.c.t.Helper()
+	ctx, cancel := ctx30()
+	defer cancel()
+	if err := n.CP.Deregister(ctx, n.Session); err != nil {
+		n.c.t.Fatalf("clustertest: deregister %s: %v", n.Name, err)
+	}
 }
 
 // Complete sends Complete once.

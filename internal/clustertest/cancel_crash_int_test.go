@@ -13,7 +13,9 @@
 //     Postgres, no result.json) and once at decide.after_result (result.json written,
 //     row still FINALIZING); flamed exits 86 and the crash state is checked in the store.
 //     flamed is restarted unarmed; the agent resends Complete until answered (in one
-//     variant its first try lands while flamed is down) and the CLI's cancel is resent.
+//     variant its first try lands while flamed is down), and the one CLI cancel process,
+//     which met flamed down, resends by itself until the restarted flamed answers it
+//     (N6, PLAN.md section 13.1); the user's later cancel is answered the same.
 //     Then: exactly one result.json, whose bytes equal the row's decision and never
 //     change; one decision event and one terminal transition in job_events; every answer
 //     that carries a result (the CLI's printed --json result, Complete's) is the
@@ -25,8 +27,9 @@
 //     is LOST (its node took over its own identity) or ABANDONED (released), a
 //     replacement is granted, and then the old attempt's success lands; the CLI's cancel
 //     and the old attempt's Complete arrive cancel-first, success-first or at once, and a
-//     proxy drops the reply to the first cancel after flamed answered it. The resent
-//     cancel prints the immutable published decision; a LOST attempt's success wins when
+//     proxy drops the reply to the first cancel after flamed answered it. The CLI
+//     resends it by itself (N6) and prints the immutable published decision, as does a
+//     second cancel; a LOST attempt's success wins when
 //     it comes first, an ABANDONED one never; the replacement is told to stop; Complete
 //     replays answer the same result.
 //
@@ -244,6 +247,29 @@ func sameResult(t *testing.T, what string, r domain.Result, published []byte) {
 	}
 }
 
+// backgroundCLI runs a CLI call in a goroutine; resentCLI collects it.
+func backgroundCLI(run func() clustertest.Result) chan clustertest.Result {
+	ch := make(chan clustertest.Result, 1)
+	go func() { ch <- run() }()
+	return ch
+}
+
+// resentCLI waits for a background `flame --json job cancel` that met flamed down: it
+// must have resent (a "resending" line on stderr) and then printed a result.
+func resentCLI(t *testing.T, ch chan clustertest.Result) domain.Result {
+	t.Helper()
+	select {
+	case r := <-ch:
+		if !strings.Contains(r.Stderr, "; resending") {
+			t.Fatalf("the CLI's cancel was answered without resending, although flamed was down: %s", r)
+		}
+		return cliResult(t, r)
+	case <-time.After(150 * time.Second):
+		t.Fatalf("the CLI's cancel never returned")
+	}
+	return domain.Result{}
+}
+
 // cliResult decodes `flame --json job cancel` output.
 func cliResult(t *testing.T, r clustertest.Result) domain.Result {
 	t.Helper()
@@ -366,16 +392,16 @@ func runCrashCase(t *testing.T, cc crashCase) settled {
 	want := domain.JobCancelled
 	switch cc.first {
 	case "cancel":
-		cx1 := cancelCLI()
 		if cc.point == "" {
-			answer("first CLI cancel", cliResult(t, cx1))
+			answer("first CLI cancel", cliResult(t, cancelCLI()))
 			ca = n.CompleteUntilAnswered(a, 30*time.Second)
 			break
 		}
+		// The CLI resends a cancel that met an infrastructure error, as submit does
+		// (PLAN.md section 13.1, N6): the one CLI process outlives flamed's crash and is
+		// answered by the restarted flamed.
+		bgCLI := backgroundCLI(cancelCLI)
 		expectCrash(t, fl, cc.point)
-		if cx1.Code == 0 {
-			t.Fatalf("the CLI's cancel succeeded although flamed died answering it: %s", cx1)
-		}
 		checkCrashState(t, c, job, cc.point, domain.JobCancelled)
 		var bg chan clustertest.CompleteAnswer
 		if cc.completeWhileDown {
@@ -395,6 +421,7 @@ func runCrashCase(t *testing.T, cc crashCase) settled {
 		} else {
 			ca = n.CompleteUntilAnswered(a, 30*time.Second)
 		}
+		answer("CLI cancel resent across the crash", resentCLI(t, bgCLI))
 	case "complete":
 		want = domain.JobSucceeded
 		r, err := n.Complete(a)
@@ -411,11 +438,12 @@ func runCrashCase(t *testing.T, cc crashCase) settled {
 		}
 		expectCrash(t, fl, cc.point)
 		checkCrashState(t, c, job, cc.point, domain.JobSucceeded)
-		if cx := cancelCLI(); cx.Code == 0 {
-			t.Fatalf("the CLI's cancel succeeded while flamed was down: %s", cx)
-		}
+		// A cancel sent while flamed is down is resent until the restarted flamed
+		// answers it with the published decision (N6).
+		bgCLI := backgroundCLI(cancelCLI)
 		c.StartFlamed("flamed-2", "")
 		ca = n.CompleteUntilAnswered(a, 30*time.Second)
+		answer("CLI cancel sent while flamed was down", resentCLI(t, bgCLI))
 	}
 	if ca.Err != nil || ca.Resp.Result == nil {
 		t.Fatalf("Complete: no definite answer with a result: %v (%+v)", ca.Err, ca.Resp)
@@ -602,17 +630,21 @@ func runReplayCase(t *testing.T, abandoned bool, order string) {
 	if !dropped || upStatus != 200 {
 		t.Fatalf("the first cancel did not reach flamed through the proxy: dropped %v, flamed status %d", dropped, upStatus)
 	}
-	if cx.Code == 0 {
-		t.Fatalf("the first CLI cancel succeeded although its reply was dropped: %s", cx)
+	// The CLI met a lost reply and resent the cancel itself (N6, PLAN.md section 13.1):
+	// the one invocation succeeds and prints the published decision.
+	if cx.Code != 0 || !strings.Contains(cx.Stderr, "; resending") {
+		t.Fatalf("the CLI cancel whose first reply was dropped did not resend to an answer: %s", cx)
 	}
+	first := cliResult(t, cx)
 	if co.err != nil {
 		t.Fatalf("old attempt's Complete: %v", co.err)
 	}
-	// The user resends the cancel; it must print the published decision.
+	// The user runs the cancel again; it must print the same published decision.
 	replay := cliResult(t, cancel())
 
 	s := observe(t, c, job)
 	res := s.published
+	sameResult(t, "the CLI cancel that resent after a lost reply", first, s.row)
 	sameResult(t, "resent CLI cancel", replay, s.row)
 	// What flamed answered to the cancel whose reply was dropped (the wire form is
 	// compacted JSON, so it is compared decoded).
