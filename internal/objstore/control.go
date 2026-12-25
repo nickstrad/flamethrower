@@ -40,7 +40,7 @@ func (f ForControl) List(ctx context.Context, prefix, startAfter string, limit i
 	items, next, err := f.S.List(ctx, prefix, startAfter, limit)
 	out := make([]control.ObjectInfo, 0, len(items))
 	for _, it := range items {
-		out = append(out, control.ObjectInfo{Key: it.Key, Size: it.Size, ETag: it.ETag})
+		out = append(out, control.ObjectInfo{Key: it.Key, Size: it.Size, ETag: it.ETag, Modified: it.Modified})
 	}
 	return out, next, err
 }

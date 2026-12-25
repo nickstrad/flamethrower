@@ -94,6 +94,11 @@ and not built. The gate also runs in GitHub Actions (`.github/workflows/gate.yml
   (`stage_failed`, `collect_failed`, `artifact_conflict` through a signed HEAD, the guest's
   `invalid` flag giving `output_invalid`), the disk gate subtracting staged drives, the
   session file written before Register, cobra v1.10.2. The guest image was rebuilt.
+  Chunk `n4` (merge 1735ffb, Opus 5.5 built, Fable reviewed, `n4-review.md`):
+  `flame image build` (`internal/imagebuild`: a directory, a `docker export` tar, a
+  `docker save` archive or an OCI layout → ext4 with `flame-init`, no root, nothing from
+  the input executed, hostile archives refused), `GET /v1/images` and `flame image ls`,
+  `make demo-image`; `images/build-images.sh` stays the base image's bootstrap.
 
 ## In progress — the completeness program (started 2026-12-25)
 
@@ -124,16 +129,16 @@ N4 and N6, with CI and the diagrams first.
 |---|---|---|---|
 | `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
 | `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
-| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | building |
-| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | built (c2e2b75); Astra: FINDINGS (6 should-fix); repair round running (fresh Fable), then Astra's confirm review |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repair round running, then Astra's confirm |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | repaired (514113e); Astra's confirm: FINDINGS (one regression from the repair; a harness seed owned by `n5-flake`). **Arbitrated by Wonder Full** (Astra being a party): ADOPT WITH CHANGES, `n5-control-arbitration.log`. Waits for `n5-flake` to land; then one fenced repair (the empty-reason counter, two notes, merge of `main`), seed 5010795166676277544 and the gate on the combined head, one limited Astra confirm. Not a PASS then: held for Nick, no further rounds |
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
-| `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | queued |
-| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | queued |
+| `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). Lands after `n5-control`: its migration `00003` becomes `00004`, `SchemaVersion` 4, at the merge |
+| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | building, stacked on `completeness/n2-code` |
 | `n1` | the two-host leg (D40) | Fable → Astra | queued, after `n2-install` |
 | `n6` | CLI for scripts, D41 | Opus → Fable | queued |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
-| `n4` | `flame image build`, `flame image ls` | Opus → Fable | queued |
+| `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
 

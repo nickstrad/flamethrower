@@ -38,6 +38,9 @@ type Info struct {
 	Key  string
 	Size int64
 	ETag string
+	// Modified is when the object was last written, as the store reports it in a
+	// listing (zero when the store did not say).
+	Modified time.Time
 }
 
 // Signed is a presigned request. The client sends Method to URL with every header in
