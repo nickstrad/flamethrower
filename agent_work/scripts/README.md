@@ -106,6 +106,14 @@ drivers live in `scripts/demo-sN.sh`, not here.
   PNGs. About 15 s a page. Last run: vm-1, 2026-12-25, chunk c4, all six
   `docs/diagram/*.md` files on `completeness/c4`: one rendered SVG diagram each, PNGs
   inspected. Added by Opus 5.5, chunk c4, 2026-12-25.
+- `cli-diff.sh OLD_FLAME NEW_FLAME [ARGS-FILE]` — runs two `flame` binaries with the same
+  argument lists (help, usage errors, unknown commands and flags; nothing that needs a
+  control plane) and diffs stdout, stderr and exit status per list; exit 0 only when all
+  are identical. For a CLI dependency bump or a command-tree refactor. No services, no
+  VMs; under a second. Last run: vm-1, 2026-12-25, chunk n5-agent, cobra v1.0.0 against
+  v1.10.2: 21 invocations, one difference, in cobra's hidden `__complete` directive (the
+  default `completion` command is switched off). Added by Opus 5.5, chunk n5-agent,
+  2026-12-25.
 - `gate-skip-allowlist.txt` — data, not a script: the tests the gate lets skip under
   `make test-int`, one glob and reason per line; anything else that skips fails the gate.
   Added by Opus 5.5, repair round, 2026-12-23.
