@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nickstrad/flamethrower/internal/domain"
 	"github.com/nickstrad/flamethrower/internal/httpapi"
 )
 
@@ -65,6 +67,11 @@ node_states counts every node.`,
 				st, err := frame()
 				if ctx.Err() != nil {
 					return nil
+				}
+				if errors.Is(err, domain.ErrAuth) {
+					// Definitive (D31): the token will not get better by asking again.
+					// Main prints it as an authentication failure and exits 1.
+					return err
 				}
 				fmt.Fprint(env.Out, clearScreen)
 				if err != nil {
