@@ -109,12 +109,18 @@ func agentMissing(st *stats, required []string) []string {
 }
 
 // agentCoverageVerdict prints the coverage line and fails the test if a required event
-// was never reached.
-func agentCoverageVerdict(t *testing.T, st *stats, required []string) {
+// was never reached. ran is how many of the property's groups ran: the requirement is on
+// all of them together, so a run narrowed by -run to some groups (a pinned regression
+// seed replays one) is not judged, and prints no N/M line for the gate to read as one.
+func agentCoverageVerdict(t *testing.T, st *stats, required []string, ran int) {
 	t.Helper()
 	name := "TestAgentAgainstControlPlane"
 	if t.Failed() {
 		fmt.Printf("MODEL COVERAGE %s: not judged (the property failed)\n", name)
+		return
+	}
+	if ran < len(groups) {
+		fmt.Printf("MODEL COVERAGE %s: not judged (%d of %d groups ran)\n", name, ran, len(groups))
 		return
 	}
 	miss := agentMissing(st, required)

@@ -16,6 +16,10 @@
 //     collect_timeout;
 //
 // and for the actions that make a promise:
+//   - a collect budget that ran out: flamed records the attempt stopped:collect_timeout
+//     within a heartbeat (the stop report rides the next one), and a stage budget that
+//     ran out: stage_timeout, with no more clock time (both waited for by their scenario,
+//     so a run's coverage of them does not depend on what the case drew next);
 //   - drain (`flame node drain` = Service.Drain): the agent stops by itself, Run returns
 //     nil, the node is LEFT and holds no live attempt (Fable review finding 3);
 //   - evict / session expiry: the agent kills its VMs, keeps running and registers a new
@@ -29,7 +33,11 @@
 // How it probes: three subtests, each with its group of scenario actions (each forces one
 // region: a VM carried past SelfFence, a drain, evict, supersede and restart with running
 // VMs, each crash point, each budget run out, a transfer fault) run in a drawn order
-// among random actions, then rapid.T.Repeat over the random actions; a coverage verdict
+// among random actions, then rapid.T.Repeat over the random actions. A scenario returns
+// only when its region was reached and fails the case if it was not: the fence scenario
+// in every case carries a VM with long enough left to run across SelfFence, and a
+// scenario whose job must wait its turn waits as long as the queue before it can take
+// (queueBound), not a fixed time. A coverage verdict
 // (coverage_test.go) fails the test if the cases together missed a required region, and
 // the gate reads its line (Fable's review of the strengthening build, finding 1).
 // Goroutines are real, so after each
@@ -159,10 +167,14 @@ type world struct {
 // or collect budget runs out, or the attempt is stopped) or its instance dies.
 type hangRec struct {
 	kind  string // hangGet (staging) or hangPut (the collect's outcome.json)
+	url   string // the held transfer's URL (an outcome.json key names its attempt)
 	in    *instance
 	start time.Time
 	end   time.Time
 	alive bool
+	// Set when the hold ends: whether the agent's budget ended it, and what did if not.
+	byBudget bool
+	cause    error
 }
 
 type vmRec struct {
@@ -172,6 +184,9 @@ type vmRec struct {
 	end     time.Time
 	alive   bool
 	cancel  context.CancelCauseFunc
+	// endsBy is when the guest ends if nothing kills it first: its scripted run time, or
+	// the run deadline for a guest that hangs. Zero until the guest has read its job.
+	endsBy time.Time
 }
 
 // instance is one agent process.
@@ -344,10 +359,10 @@ func (t trWrap) take(kind string) bool {
 
 // hang holds a transfer until ctx ends or the instance dies. It counts as idle for
 // settle, like a parked call. checkBudgets reports one that outlives its budget.
-func (t trWrap) hang(ctx context.Context, kind string) error {
+func (t trWrap) hang(ctx context.Context, kind, url string) error {
 	w := t.in.w
 	w.mu.Lock()
-	rec := &hangRec{kind: kind, in: t.in, start: w.clk.Now(), alive: true}
+	rec := &hangRec{kind: kind, url: url, in: t.in, start: w.clk.Now(), alive: true}
 	w.hangs = append(w.hangs, rec)
 	w.mu.Unlock()
 	w.act.Add(1)
@@ -355,11 +370,12 @@ func (t trWrap) hang(ctx context.Context, kind string) error {
 	case <-ctx.Done():
 	case <-t.in.diedCh:
 	}
+	byBudget := errors.Is(context.Cause(ctx), context.DeadlineExceeded) && !t.in.dead.Load()
 	w.mu.Lock()
-	rec.alive, rec.end = false, w.clk.Now()
+	rec.alive, rec.end, rec.byBudget, rec.cause = false, w.clk.Now(), byBudget, context.Cause(ctx)
 	w.mu.Unlock()
 	w.act.Add(1)
-	if errors.Is(context.Cause(ctx), context.DeadlineExceeded) && !t.in.dead.Load() {
+	if byBudget {
 		w.stats.add("budget: " + kind + " ended by the budget")
 	}
 	return fmt.Errorf("transfer held by a hang fault until its context ended: %w (%w)", errTrFault, ctx.Err())
@@ -375,7 +391,7 @@ func (t trWrap) Get(ctx context.Context, u agent.SignedURL, dst io.Writer, maxBy
 		return 0, errTrFault
 	}
 	if t.take("hangGet") {
-		return 0, t.hang(ctx, "hangGet")
+		return 0, t.hang(ctx, "hangGet", u.URL)
 	}
 	w.inflight.Add(1)
 	w.act.Add(1)
@@ -395,7 +411,7 @@ func (t trWrap) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size in
 	// Live log segments are uploaded under a call deadline; only the collect's own
 	// outcome.json upload runs under the collect budget alone.
 	if strings.Contains(u.URL, "outcome.json") && t.take("hangPut") {
-		return t.hang(ctx, "hangPut")
+		return t.hang(ctx, "hangPut", u.URL)
 	}
 	w.inflight.Add(1)
 	w.act.Add(1)
@@ -407,11 +423,10 @@ func (t trWrap) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size in
 	return err
 }
 
-// runWrap records every VM: which instance ran it and when it started and ended.
-type runWrap struct {
-	in    *instance
-	inner *vmmtest.Runner
-}
+// runWrap records every VM: which instance ran it, when it started and ended, and when
+// its scripted guest would end if nothing killed it. Each VM gets a scripted runner of
+// its own, so the script can write to that VM's record.
+type runWrap struct{ in *instance }
 
 func (r runWrap) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 	w := r.in.w
@@ -428,7 +443,27 @@ func (r runWrap) Run(ctx context.Context, spec vmm.Spec) (vmm.Result, error) {
 	w.mu.Unlock()
 	w.inflight.Add(1)
 	w.act.Add(1)
-	res, err := r.inner.Run(vctx, spec)
+	inner := &vmmtest.Runner{Clock: r.in.scope,
+		Script: func(job vmmtest.GuestJob, inputs map[string][]byte) vmmtest.Behaviour {
+			b := script(job, inputs)
+			natural := spec.RunTimeout
+			if !b.Hang && b.Run < natural {
+				natural = b.Run
+			}
+			w.mu.Lock()
+			rec.endsBy = w.clk.Now().Add(natural)
+			w.mu.Unlock()
+			return b
+		},
+		Waiting: func(_ string, waiting bool) {
+			if waiting {
+				w.inflight.Add(-1)
+			} else {
+				w.inflight.Add(1)
+			}
+			w.act.Add(1)
+		}}
+	res, err := inner.Run(vctx, spec)
 	w.mu.Lock()
 	rec.alive, rec.end = false, w.clk.Now()
 	w.mu.Unlock()
@@ -478,14 +513,6 @@ func (w *world) start(armed string) *instance {
 		w.rt.Fatalf("NewBlobCache: %v", err)
 	}
 	cache.UseClock(in.scope)
-	inner := &vmmtest.Runner{Script: script, Clock: in.scope, Waiting: func(_ string, waiting bool) {
-		if waiting {
-			w.inflight.Add(-1)
-		} else {
-			w.inflight.Add(1)
-		}
-		w.act.Add(1)
-	}}
 	cfg := agent.Config{StateDir: w.stateDir, Name: "prop-node", Arch: domain.ArchAMD64,
 		Capabilities: []string{domain.CapFirecracker}, FCVersion: "v1.19.0",
 		Capacity:  agent.Capacity{VCPUs: 2, MemMiB: 1024, DiskMiB: 4096},
@@ -504,7 +531,7 @@ func (w *world) start(armed string) *instance {
 		w.killVMs(func(v *vmRec) bool { return v.gen < in.gen })
 		return nil, nil
 	}
-	in.node = agent.NewNode(cpWrap{in, w.client}, trWrap{in}, runWrap{in, inner}, cache, cfg, w.log, crash, sweep)
+	in.node = agent.NewNode(cpWrap{in, w.client}, trWrap{in}, runWrap{in}, cache, cfg, w.log, crash, sweep)
 	go func() {
 		defer close(in.done)
 		defer func() { in.endedAt = w.clk.Now() }()
@@ -923,7 +950,7 @@ func (w *world) submit(rt *rapid.T) {
 }
 
 // submitJob submits one job of the given kind on alpine:<tag>.
-func (w *world) submitJob(kind string, runMS int, tag string) {
+func (w *world) submitJob(kind string, runMS int, tag string) domain.JobID {
 	rt := w.rt
 	w.variant++
 	cmd := fmt.Sprintf("prop v=%d run=%d", w.variant, runMS)
@@ -953,6 +980,7 @@ func (w *world) submitJob(kind string, runMS int, tag string) {
 	w.stats.add("submit:" + kind)
 	w.revive()
 	w.settle()
+	return id
 }
 
 func (w *world) advanceAction(rt *rapid.T) {
@@ -1241,7 +1269,10 @@ func (w *world) repair() {
 		return true
 	}
 	start := w.clk.Now()
-	const bound = 4 * time.Minute
+	// Four minutes, or longer when the jobs still queued can hold the node longer than
+	// that (queueBound): the bound is on the agent making progress, not on how much work
+	// the case left behind.
+	bound := max(4*time.Minute, w.queueBound())
 	for !terminal() {
 		if w.clk.Now().Sub(start) > bound {
 			var states []string
@@ -1287,30 +1318,96 @@ func (w *world) force(f func()) {
 	f()
 }
 
-// prepVM ends every fault, makes sure the agent is registered and holds a running VM: a
-// hang job, staged and started, which runs until its 25 s run budget or a kill.
-func (w *world) prepVM(why string) {
-	w.quiet()
-	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, why)
-	mine := func(v *vmRec) bool { return v.gen == in.gen }
-	if len(w.aliveVMs(mine)) == 0 {
-		w.submitJob("hang", 0, "v1")
-	}
+// await advances the clock a step at a time until cond holds, and fails the case if
+// that takes more than bound of clock time or the instance ends first. Before failing it
+// waits once more in real time without moving the clock, so a slow host cannot fail it.
+func (w *world) await(what string, in *instance, bound time.Duration, cond func() bool) {
 	start := w.clk.Now()
-	for len(w.aliveVMs(mine)) == 0 {
-		if w.clk.Now().Sub(start) > 30*time.Second || in.finished() {
-			w.rt.Fatalf("%s: no VM started within %s of clock time with the control plane healthy", why, w.clk.Now().Sub(start))
+	for !cond() {
+		if took := w.clk.Now().Sub(start); took > bound || in.finished() {
+			if eventually(cond, 5*time.Second) {
+				return
+			}
+			w.rt.Fatalf("%s: not within %s of clock time (bound %s; the agent instance: finished=%v dead=%v err=%v)\n%s",
+				what, took, bound, in.finished(), in.dead.Load(), in.err, w.describeJobs())
 		}
 		w.advance(tick)
 	}
 }
 
+// queueBound is how long the work flamed holds now can keep a newly submitted job
+// waiting for the node, with the control plane healthy. Claim grants in submission order
+// and the node runs two attempts at a time, so a scenario's job starts only after the
+// jobs before it; each of those can hold a slot for its stage budget, run timeout and
+// collect budget, once per attempt it may still be charged (a hang job runs to its 25 s
+// run timeout three times). It is a deadline for a stuck harness, not a promise of the
+// agent's: the scenarios that waited a fixed 90 s for their job failed whenever the queue
+// was deeper than that (seed 13808450454844790303, pinned by `make test-seeds`).
+func (w *world) queueBound() time.Duration {
+	d := 30 * time.Second
+	for _, v := range w.jobViews() {
+		if v.Row.State.Terminal() {
+			continue
+		}
+		left := max(v.Row.MaxAttempts-v.Row.Charged, 1)
+		d += time.Duration(left) * (2*budget + time.Duration(v.Row.TimeoutS)*time.Second)
+	}
+	return d
+}
+
+// describeJobs lists every job and attempt, for a failure message.
+func (w *world) describeJobs() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "clock %s; jobs:\n", w.clk.Now().Format("15:04:05.00"))
+	for _, v := range w.jobViews() {
+		fmt.Fprintf(&b, "  job %s %s charged=%d/%d accepted=%s\n", v.Row.JobID, v.Row.State, v.Row.Charged, v.Row.MaxAttempts,
+			v.Row.AcceptedAt.Format("15:04:05.00"))
+		for _, a := range v.Attempts {
+			fmt.Fprintf(&b, "    attempt %s %s reason=%q granted=%s\n", a.AttemptID, a.State, a.Reason, a.GrantedAt.Format("15:04:05.00"))
+		}
+	}
+	return b.String()
+}
+
+// prepVM ends every fault, makes sure the agent is registered and holds a VM that will
+// still be running need of clock time from now unless something kills it. A VM already
+// running counts only if its guest has that long left (a hang job's guest runs to its
+// 25 s run timeout); otherwise prepVM submits a hang job of its own and waits for such a
+// VM. So the scenario that follows always acts on a VM that outlasts it: before, any
+// running VM was accepted, and a short job's VM could end before the scenario reached its
+// region (Fable's confirm review of the strengthening build).
+func (w *world) prepVM(why string, need time.Duration) {
+	w.quiet()
+	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, why)
+	carried := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		now := w.clk.Now()
+		for _, v := range w.vms {
+			if v.alive && v.gen == in.gen && !v.endsBy.IsZero() && v.endsBy.Sub(now) >= need {
+				return true
+			}
+		}
+		return false
+	}
+	if carried() {
+		w.stats.add("prepVM: a running VM with long enough left")
+		return
+	}
+	w.submitJob("hang", 0, "v1")
+	w.stats.add("prepVM: its own hang job")
+	w.await(why+": no VM with "+need.String()+" left to run was started", in, w.queueBound(), carried)
+}
+
 // fenceScenario: a VM runs, then the control plane hangs every call until well past
 // SelfFence since the last accepted heartbeat. The watch must kill the VM (review a2);
-// checkSelfFence reports it if it does not.
+// checkSelfFence reports it if it does not. The scenario fails if it did not carry a
+// running VM across SelfFence: every case reaches the region, not only every run.
 func (w *world) fenceScenario() {
-	w.prepVM("fence scenario")
+	const region = "self-fence: a running VM crossed SelfFence"
+	w.prepVM("fence scenario", selfFence+2*tick)
 	in := w.current()
+	crossed := w.stats.get(region)
 	w.mu.Lock()
 	if w.stall == stallNone {
 		w.stallCh = make(chan struct{})
@@ -1330,6 +1427,10 @@ func (w *world) fenceScenario() {
 	}
 	w.liftStall()
 	w.settle()
+	if w.stats.get(region) == crossed {
+		w.rt.Fatalf("fence scenario: no running VM was carried past SelfFence (the agent instance: finished=%v err=%v)\n%s",
+			in.finished(), in.err, w.describeJobs())
+	}
 }
 
 // crashRunAt arms an attempt crash point and runs a short job until an attempt reaches
@@ -1340,15 +1441,8 @@ func (w *world) crashRunAt(point string) {
 	in.armed.Store(point)
 	w.stats.add("arm:" + point)
 	w.submitJob("ok", 250, "v1")
-	start := w.clk.Now()
-	for !in.dead.Load() {
-		// A hang job left from earlier can hold the node's capacity until its run budget.
-		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
-			w.rt.Fatalf("crash at %s: no attempt reached it within %s of clock time (finished=%v err=%v)",
-				point, w.clk.Now().Sub(start), in.finished(), in.err)
-		}
-		w.advance(tick)
-	}
+	// Jobs submitted earlier are granted first (queueBound).
+	w.await("crash at "+point+": no attempt reached it", in, w.queueBound(), in.dead.Load)
 	w.waitGone(in)
 	if in.crashAt != point {
 		w.rt.Fatalf("crash at %s: the instance died otherwise (%q)", point, in.crashAt)
@@ -1358,7 +1452,13 @@ func (w *world) crashRunAt(point string) {
 // budgetScenario holds the next staging fetch (hangGet, on an image the cache has never
 // fetched) or the next outcome.json upload (hangPut) until the agent's budget ends it,
 // then checks the transfer ended at the budget, by the budget (checkBudgets watches
-// every step on the way).
+// every step on the way), and waits for what the timeout must leave at flamed: the
+// attempt recorded stage_timeout (its outcome, through Complete), or
+// stopped:collect_timeout (a stop report, which the agent sends in its next heartbeat).
+// Returning when the hold ended was too early for the second: the report was still
+// queued in the agent, and an evict, takeover or crash as the next action ended the
+// session first, so flamed recorded the attempt under that reason and a run could end
+// without ever recording a collect timeout (the 14/15 coverage flake).
 func (w *world) budgetScenario(kind string) {
 	w.quiet()
 	in := w.ensureLive(sessionTTL+3*hbEvery+2*maxBackoff, "before a "+kind)
@@ -1372,7 +1472,7 @@ func (w *world) budgetScenario(kind string) {
 	w.trFaults[kind] = 1
 	n := len(w.hangs)
 	w.mu.Unlock()
-	w.submitJob("ok", 250, tag)
+	job := w.submitJob("ok", 250, tag)
 	held := func() *hangRec {
 		w.mu.Lock()
 		defer w.mu.Unlock()
@@ -1381,20 +1481,51 @@ func (w *world) budgetScenario(kind string) {
 		}
 		return nil
 	}
-	start := w.clk.Now()
-	for h := held(); h == nil || h.alive; h = held() {
-		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
-			w.rt.Fatalf("%s: the held transfer had not ended %s of clock time in (taken=%v, finished=%v)",
-				kind, w.clk.Now().Sub(start), h != nil, in.finished())
-		}
-		w.advance(tick)
-	}
+	// The hold is taken when the job's turn comes: jobs submitted earlier are granted
+	// first (queueBound). From then on the budget is the bound.
+	w.await(kind+": no transfer was held", in, w.queueBound(), func() bool { return held() != nil })
 	h := held()
-	if h.in == in && !in.dead.Load() {
-		if took := h.end.Sub(h.start); took > budget+2*tick {
-			w.rt.Fatalf("%s: held %s of clock time, past the %s budget", kind, took, budget)
+	w.await(kind+": the held transfer did not end", in, budget+4*tick, func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return !h.alive
+	})
+	w.mu.Lock()
+	took, byBudget, cause := h.end.Sub(h.start), h.byBudget, h.cause
+	w.mu.Unlock()
+	if h.in != in || in.dead.Load() {
+		w.rt.Fatalf("%s: the agent instance changed or died while the scenario held its transfer (held by instance %d, now %d, dead=%v)",
+			kind, h.in.gen, in.gen, in.dead.Load())
+	}
+	if took > budget+2*tick {
+		w.rt.Fatalf("%s: held %s of clock time, past the %s budget", kind, took, budget)
+	}
+	if !byBudget {
+		w.rt.Fatalf("%s: the hold ended after %s of clock time by %v, not by the agent's %s budget (control plane healthy, no fault drawn)\n%s",
+			kind, took, cause, budget, w.describeJobs())
+	}
+	// What flamed must now record, on which attempt, and how long the agent may take.
+	want, bound := domain.ReasonStageTimeout, 2*tick // the outcome upload and Complete take no clock time
+	mine := func(v control.JobView, _ control.AttemptRow) bool { return v.Row.JobID == job }
+	if kind == "hangPut" {
+		// A stop report rides the next heartbeat (PLAN.md section 2.4). The held upload
+		// is the first outcome.json after the fault was set, of whichever attempt.
+		want, bound = "stopped:"+domain.ReasonCollectTimeout, hbEvery+2*tick
+		mine = func(_ control.JobView, a control.AttemptRow) bool {
+			return strings.Contains(h.url, a.AttemptID.String())
 		}
 	}
+	w.await(fmt.Sprintf("%s: flamed has not recorded the attempt as %s after the budget ended its transfer", kind, want), in, bound, func() bool {
+		for _, v := range w.jobViews() {
+			for _, a := range v.Attempts {
+				if mine(v, a) && a.Reason == want {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	w.stats.add("budget: " + kind + " recorded at flamed before the scenario returned")
 }
 
 // transferScenario makes the next upload fail before its request and runs a job until
@@ -1406,29 +1537,24 @@ func (w *world) transferScenario() {
 	w.trFaults["failPut"] = 1
 	w.mu.Unlock()
 	w.submitJob("ok", 250, "v1")
-	start := w.clk.Now()
-	for {
+	// Jobs submitted earlier are granted first (queueBound).
+	w.await("transfer fault: no upload was made", in, w.queueBound(), func() bool {
 		w.mu.Lock()
-		left := w.trFaults["failPut"]
-		w.mu.Unlock()
-		if left == 0 {
-			return
-		}
-		if w.clk.Now().Sub(start) > 90*time.Second || in.finished() {
-			w.rt.Fatalf("transfer fault: no upload within %s of clock time", w.clk.Now().Sub(start))
-		}
-		w.advance(tick)
-	}
+		defer w.mu.Unlock()
+		return w.trFaults["failPut"] == 0
+	})
 }
 
 // scenarios maps each scenario action to what it runs.
 func (w *world) scenarios(rt *rapid.T) map[string]func() {
 	return map[string]func(){
-		"fence":                       w.fenceScenario,
-		"drain":                       func() { w.prepVM("before drain"); w.drain(rt) },
-		"evict":                       func() { w.prepVM("before evict"); w.evict(rt) },
-		"supersede":                   func() { w.prepVM("before supersede"); w.supersede(rt) },
-		"restart":                     func() { w.prepVM("before restart"); w.restart(rt) },
+		"fence": w.fenceScenario,
+		// Each acts on a VM that would outlast the action: still running at the drain
+		// deadline, at the heartbeat that fences, at the kill.
+		"drain":                       func() { w.prepVM("before drain", drainGrace+2*hbEvery); w.drain(rt) },
+		"evict":                       func() { w.prepVM("before evict", 2*hbEvery); w.evict(rt) },
+		"supersede":                   func() { w.prepVM("before supersede", 2*hbEvery); w.supersede(rt) },
+		"restart":                     func() { w.prepVM("before restart", tick); w.restart(rt) },
 		"crash:agent.before_upload":   func() { w.crashRunAt("agent.before_upload") },
 		"crash:agent.before_outcome":  func() { w.crashRunAt("agent.before_outcome") },
 		"crash:agent.before_complete": func() { w.crashRunAt("agent.before_complete") },
@@ -1468,13 +1594,15 @@ func TestAgentAgainstControlPlane(t *testing.T) {
 	st := &stats{m: map[string]int{}}
 	defer func() { t.Logf("what the cases reached:\n%s", st) }()
 	required := agentCoverage(t)
+	ran := 0
 	for _, g := range groups {
 		t.Run(g.name, func(t *testing.T) {
+			ran++
 			budget := newCaseBudget(2)
 			budget.check(t, func(rt *rapid.T) { agentCase(rt, pgURL, st, g.scenarios) })
 		})
 	}
-	agentCoverageVerdict(t, st, required)
+	agentCoverageVerdict(t, st, required, ran)
 }
 
 func agentCase(rt *rapid.T, pgURL string, st *stats, forced []string) {
@@ -1638,6 +1766,12 @@ func (s *stats) add(k string) {
 	s.mu.Lock()
 	s.m[k]++
 	s.mu.Unlock()
+}
+
+func (s *stats) get(k string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.m[k]
 }
 
 func (s *stats) String() string {
