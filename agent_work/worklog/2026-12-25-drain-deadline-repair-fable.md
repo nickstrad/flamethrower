@@ -34,10 +34,15 @@ All four findings were accepted and fixed; none was disputed.
 
 ## Pain points
 
-`agent_work/pain-points/2026-12-25-complete-retry-holds-reregister.md` — updated (the
-retry count). None new: the one thing that cost time, a test that took "the fake
-answered" for "the agent acted", was my own defect and is written up in the kb entry
-below, where the next author of a manual-clock test will look.
+- `agent_work/pain-points/2026-12-25-gate-drops-failed-test-output.md` — new: the first
+  gate run of this round failed on `TestLeftDownNodeKeepsNoAttemptState` (not the known
+  flake, and not on this change's path) and the gate had discarded the test's failure
+  text, so the failure could not be explained.
+- `agent_work/pain-points/2026-12-25-complete-retry-holds-reregister.md` — updated (the
+  retry count).
+- The other thing that cost time, a test that took "the fake answered" for "the agent
+  acted", was my own defect and is written up in the kb entry below, where the next
+  author of a manual-clock test will look.
 
 ## Scripts
 
