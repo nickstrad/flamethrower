@@ -94,7 +94,7 @@ bad_digest 'guest rootfs' "$FC_BIN_SHA256_X86_64" "$KERNEL_SHA256_X86_64" "$ZERO
 
 echo "-- --remote (PLAN.md section 4.2), against a flamed started for this run"
 export FLAME_S3_BUCKET=$DEMO_BUCKET
-docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 preflight "$FC_BIN_SHA256_X86_64" "$KERNEL_SHA256_X86_64" "$ROOTSUM" --skip-vm --no-services --remote --url "$FLAME_URL" > "$W/remote.json" 2>/dev/null
 rows_ok "$W/remote.json" 'remote: DNS' 'remote: flamed reachable' 'remote: signed round trip' \

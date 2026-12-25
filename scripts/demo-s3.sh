@@ -29,7 +29,7 @@ T0=$(date +%s)
 note() { printf '  [%4ss] %s\n' $(( $(date +%s) - T0 )) "$*"; }
 bad() { note "FAIL: $*"; FAIL=1; }
 echo "== demo-s3: the failure contract, one node (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null || { verdict 1; exit 1; }
 start_flamed || { verdict 1; exit 1; }
 AGENT_FLAGS=(--vcpus 2 --mem-mib 1024)

@@ -42,7 +42,7 @@ bad() { note "FAIL: $*"; FAIL=1; }
 sql() { psql "$FLAME_PG_URL" -qAt -F' ' -c "set search_path=$RUNID; $1" 2>&1 | grep -v '^SET$'; }
 node_of() { cat "$W/state/$1/node_id" 2>/dev/null; }
 echo "== demo-s4: churn — nodes join and leave; cancel (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null || { verdict 1; exit 1; }
 start_flamed || { verdict 1; exit 1; }
 AF=(--vcpus 1 --mem-mib 512)

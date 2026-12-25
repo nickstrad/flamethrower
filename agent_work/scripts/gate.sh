@@ -52,7 +52,7 @@ step "make test-int"
 if [ "${GATE_SKIP_INT:-}" = 1 ]; then
   PENDING="$PENDING test-int"
 else
-  docker compose up -d --wait >/dev/null 2>&1 || bad "compose up"
+  scripts/deps-up.sh >/dev/null 2>&1 || bad "compose up"
   make -s test-int TESTFLAGS=-v > "$TMPB/test-int.log" 2>&1; rc=$?
   grep -E -- '^(ok|FAIL|---|panic)|^\s+--- FAIL' "$TMPB/test-int.log" | grep -v -- '--- PASS' | tail -60
   [ $rc -eq 0 ] || bad "make test-int"
@@ -78,7 +78,7 @@ else
   gate_restart_check "$TMPB/s3-restart.log" && grep -E 'restart' "$TMPB/s3-restart.log" | head -3 \
     || bad "TestS3WriteSurvivesRestart did not run and pass"
   # The restart leaves SeaweedFS starting up; later steps and demos need it answering.
-  docker compose up -d --wait >/dev/null 2>&1 || bad "compose up after the restart"
+  scripts/deps-up.sh >/dev/null 2>&1 || bad "compose up after the restart"
 fi
 step "import boundaries"
 agent_work/scripts/check-imports.sh || bad "check-imports"

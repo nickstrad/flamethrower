@@ -61,7 +61,7 @@ trap cleanup_probe EXIT
 EXPECT=$W/expect; : > "$EXPECT"
 
 echo "== probe-s8: admission refill and disk reserve boundaries (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 $FLAME image push probe:v1 images/out/x86_64 >/dev/null || { no "image push"; verdict 1; exit 1; }
 

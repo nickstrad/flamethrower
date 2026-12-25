@@ -76,7 +76,7 @@ test-vm: images
 	FLAME_TEST_KVM=1 $(GO) test -count=1 -p 1 -timeout 30m ./internal/vmm/... ./internal/agent/...
 
 deps-up:
-	docker compose up -d --wait
+	scripts/deps-up.sh
 
 deps-down:
 	docker compose stop

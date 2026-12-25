@@ -19,7 +19,7 @@ demo_init demo-s6
 FAIL=0
 LINES=${DEMO_S6_LINES:-60}
 echo "== demo-s6: following a running job (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 start_agent a1 --vcpus 1 --mem-mib 512
 $FLAME image push demo:v1 images/out/x86_64 >/dev/null || { verdict 1; exit 1; }

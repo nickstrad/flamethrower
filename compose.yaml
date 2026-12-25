@@ -1,5 +1,14 @@
-# Flamethrower's local services. Ports are this project's own: 5432, 8333 and 18333
-# belong to other projects on vm-1 (AGENTS.md section 4).
+# Flamethrower's development services. Ports are this project's own: 5432, 8333 and 18333
+# belong to other projects on vm-1 (AGENTS.md section 4). Production uses
+# deploy/compose/compose.yaml (its own project name, ports and credentials; PLAN.md D39).
+#
+# Every worktree shares these two containers (project "flamethrower"). Nothing here may
+# depend on the checkout's location: a relative bind mount resolves to each worktree, so
+# `docker compose up` from another worktree would see a changed service and recreate the
+# containers under running tests (agent_work/pain-points/resolved/
+# 2026-12-23-shared-seaweedfs-recreated-mid-test.md). The S3 identities are therefore
+# inline (configs.content), not a file. Scripts bring the stack up with scripts/deps-up.sh,
+# which does not run `up` at all when both services are already healthy.
 name: flamethrower
 
 services:
@@ -32,7 +41,9 @@ services:
       - "${FLAME_S3_HOST:-127.0.0.1}:${FLAME_S3_PORT:-28333}:8333"
     volumes:
       - seaweedfs-data:/data
-      - ./deploy/seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    configs:
+      - source: s3
+        target: /etc/seaweedfs/s3.json
     # S3 answers /healthz only once the gateway is up, so `docker compose up --wait`
     # returns when the store can take requests (review observation O1).
     healthcheck:
@@ -40,6 +51,22 @@ services:
       interval: 2s
       start_period: 5s
       retries: 60
+
+configs:
+  # Development credentials only (the integration tests and demos use them).
+  s3:
+    content: |
+      {
+        "identities": [
+          {
+            "name": "flamed",
+            "credentials": [
+              { "accessKey": "flamed", "secretKey": "flamed-dev-secret" }
+            ],
+            "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+          }
+        ]
+      }
 
 volumes:
   pg-data:

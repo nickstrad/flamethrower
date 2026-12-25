@@ -37,7 +37,7 @@ DIGEST_Q="select md5(string_agg(to_jsonb(j)::text, ',' order by job_id)) from jo
 rowdigest() { sql "$DIGEST_Q"; }
 keys() { $FLAME debug bucket-ls "${1:-}" | awk '{print $2}' | sort; }
 echo "== demo-s7: rebuild and offline GC (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 start_agent a1 --vcpus 1 --mem-mib 512
 start_agent a2 --vcpus 1 --mem-mib 512

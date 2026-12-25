@@ -62,7 +62,7 @@ vmm_confined() {
   [ "$uid" = 64000,64000,64000,64000 ] && [ "$capeff" = 0000000000000000 ] && [ "$nnp" = 1 ] && [ "$sec" = 2 ] && [ "$mnt" = own ]
 }
 echo "== demo-s8: hardening (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { no "compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null && start_flamed || { verdict 1; exit 1; }
 grep -o '"msg":"admission".*' "$W/logs/flamed.log" | head -1 | sed 's/^/  flamed: /'
 $FLAME image push demo:v1 images/out/x86_64 >/dev/null || { verdict 1; exit 1; }

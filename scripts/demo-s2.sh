@@ -16,7 +16,7 @@ cd "$REPO"
 demo_init demo-s2
 FAIL=0
 echo "== demo-s2: the first distributed job (schema/prefix $RUNID)"
-docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+"$REPO/scripts/deps-up.sh" >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
 bin/flamed migrate >/dev/null || { echo "  FAIL migrate"; verdict 1; exit 1; }
 start_flamed || { verdict 1; exit 1; }
 start_agent a1 --vcpus 2 --mem-mib 1024
