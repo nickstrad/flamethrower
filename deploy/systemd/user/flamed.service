@@ -6,7 +6,10 @@
 # lock, by design).
 [Unit]
 Description=Flamethrower control plane (flamed, user)
-Requires=flamed-stack.service
+# Wants=, not Requires=: if the stores' unit fails (Docker not up yet at boot), flamed still
+# starts, waits in its first ExecStartPre for the health checks, and on a timeout exits and
+# is restarted, so it comes up once the stores do.
+Wants=flamed-stack.service
 After=flamed-stack.service
 StartLimitIntervalSec=0
 

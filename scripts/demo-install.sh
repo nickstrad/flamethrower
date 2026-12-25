@@ -63,13 +63,16 @@ NODE_STATE=/var/lib/flamethrower/$NODE_UNIT
 VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo devel)
 V2=$VERSION-upgrade
 CREATED_USER=""
+# Journal reads start here: the run's user is recreated with the same uid each run, so a
+# window like "the last 15 minutes" would read the previous run's flamed log lines.
+SINCE=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
 echo "== demo-install: control plane and node from a release (run $RUNID, scratch $W)"
 
 # ---- the control host: local unprivileged user, or ssh ----
 if [ -n "$CTL_SSH" ]; then
   ctl() { ssh -o BatchMode=yes "$CTL_SSH" "bash -lc $(printf '%q' "$*")"; }
   ctl_copy() { scp -q "$1" "$CTL_SSH:$2"; }
-  ctl_journal() { ctl "journalctl --user -q -u $1 -o cat --since '-15min'"; }
+  ctl_journal() { ctl "journalctl --user -q -u $1 -o cat --since '$SINCE'"; }
   CTL_HOME=$(ctl 'printf %s "$HOME"')
 else
   ctl() {
@@ -77,7 +80,7 @@ else
       XDG_RUNTIME_DIR="/run/user/$CTL_UID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$CTL_UID/bus" bash -c "cd ~ && $*"
   }
   ctl_copy() { install -o "$CTL_USER" -m 0644 "$1" "$CTL_HOME/$2"; }
-  ctl_journal() { journalctl -q _UID="$CTL_UID" _SYSTEMD_USER_UNIT="$1" -o cat --since '-15min' 2>/dev/null; }
+  ctl_journal() { journalctl -q _UID="$CTL_UID" _SYSTEMD_USER_UNIT="$1" -o cat --since "$SINCE" 2>/dev/null; }
 fi
 
 ids_dev() { docker ps -a --filter label=com.docker.compose.project=flamethrower --format '{{.ID}} {{.Names}}' | sort |

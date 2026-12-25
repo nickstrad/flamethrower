@@ -48,7 +48,10 @@ Procedures: [docs/runbook.md](../runbook.md). Verified on vm-1 by `make demo-ins
   `FLAME_ADVERTISED_URL`. `FLAME_PG_URL` and `FLAME_S3_ENDPOINT` are rewritten from the
   others on every install run.
 - **Units.** `flamed-stack.service`: oneshot, `flame-stack up` (Compose `up -d --wait`),
-  `ExecStop` stops the containers. `flamed.service`: `Requires=`/`After=` the stack;
+  `ExecStop` stops the containers, `Restart=on-failure` every 10 s (Docker may not be up yet
+at boot; a user unit cannot order itself after `docker.service`). `flamed.service`:
+`Wants=`/`After=` the stack (not `Requires=`, so a failed stack start does not leave flamed
+down for good);
   `ExecStartPre` `flame-stack wait` (both health checks) then `flamed migrate`;
   `ExecStart` `flamed serve`; `Restart=always`, `RestartSec=2`, `StartLimitIntervalSec=0`.
   Consequence worth knowing: after the database is lost the unit migrates the empty

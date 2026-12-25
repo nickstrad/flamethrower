@@ -10,7 +10,10 @@
 # a dynamic unprivileged user.
 [Unit]
 Description=Flamethrower control plane (flamed)
-Requires=flamed-stack.service
+# Wants=, not Requires=: if the stores' unit fails (Docker not up yet at boot), flamed still
+# starts, waits in its first ExecStartPre for the health checks, and on a timeout exits and
+# is restarted, so it comes up once the stores do.
+Wants=flamed-stack.service
 After=flamed-stack.service network-online.target
 Wants=network-online.target
 StartLimitIntervalSec=0

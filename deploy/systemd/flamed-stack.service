@@ -9,6 +9,7 @@ Description=Flamethrower stores (Postgres, SeaweedFS) under Docker Compose
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -16,6 +17,9 @@ RemainAfterExit=yes
 ExecStart=/opt/flamethrower/bin/flame-stack --env /etc/flamethrower/control.env up
 ExecStop=/opt/flamethrower/bin/flame-stack --env /etc/flamethrower/control.env stop
 TimeoutStartSec=360
+# A failed `up` (Docker not answering yet at boot) is tried again.
+Restart=on-failure
+RestartSec=10
 
 [Install]
 WantedBy=multi-user.target

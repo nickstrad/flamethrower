@@ -5,6 +5,7 @@
 # enable-linger`), the unit starts at boot without a login.
 [Unit]
 Description=Flamethrower stores (Postgres, SeaweedFS) under Docker Compose (user)
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -12,6 +13,9 @@ RemainAfterExit=yes
 ExecStart=%h/.local/share/flamethrower/bin/flame-stack --env %h/.config/flamethrower/control.env up
 ExecStop=%h/.local/share/flamethrower/bin/flame-stack --env %h/.config/flamethrower/control.env stop
 TimeoutStartSec=360
+# A failed `up` (Docker not answering yet at boot) is tried again.
+Restart=on-failure
+RestartSec=10
 
 [Install]
 WantedBy=default.target
