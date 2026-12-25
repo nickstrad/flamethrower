@@ -205,3 +205,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   nothing. Run under the gate lock. About two minutes. `make demo-install` covers the
   user mode; this covers the system mode.
   Last run: see the n2-install work log. Added by Opus 5.5, chunk n2-install, 2026-12-25.
+- `run-demo-cluster.sh RUN_DIR TAG [make variables]` — `make demo-cluster` (the two-host
+  demo, PLAN.md D40) detached under the gate lock, with `RUN_DIR/demo-cluster-TAG.log`,
+  `.pid`, `.exit` and the control host's before and after snapshots in
+  `RUN_DIR/demo-cluster-TAG/`. Run from the checkout to test; pass
+  `CLUSTER_CTL_SSH=user@host CLUSTER_CTL_ADDR=address` for a control host other than
+  nickstradlab. Do not edit `scripts/demo-cluster.sh`, `scripts/lib-*.sh` or
+  `deploy/install/` while it runs. Last run: vm-1 against nickstradlab, 2026-12-25, chunk
+  n1 (Fable 5.2): `VERDICT: PASS`, exit 0, 142 PASS lines in about 5 minutes once it had
+  the lock. Added by Fable 5.2, chunk n1, 2026-12-25.

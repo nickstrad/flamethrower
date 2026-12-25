@@ -35,3 +35,6 @@ win.
 - [ci-runner-vs-vm1.md](ci-runner-vs-vm1.md) — the GitHub Actions runner against vm-1:
   root, KVM, kernel 7.0, no Firecracker pair; the same tests run; timing differences it
   exposed; how to read a run's logs and probe the runner.
+- [cluster-leg.md](cluster-leg.md) — `make demo-cluster` (D40): the two-host layout, the
+  nftables dial accounting and link cut, harness gotchas, and the numbers measured between
+  vm-1 and nickstradlab.
