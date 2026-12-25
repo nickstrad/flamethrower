@@ -28,6 +28,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,7 +96,11 @@ func guardHelper() {
 	if mib, _ := strconv.Atoi(os.Getenv("GUARD_HOG_MIB")); mib > 0 {
 		// Ready only once the stand-in holds most of its memory: a kill before that would
 		// not exercise a slow exit.
+		deadline := time.Now().Add(20 * time.Second)
 		for rssMiB(vm.Process.Pid) < mib*9/10 {
+			if time.Now().After(deadline) {
+				fail(fmt.Errorf("the stand-in %d never reached %d MiB", vm.Process.Pid, mib))
+			}
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
@@ -127,7 +132,15 @@ func hog(mib string) {
 	for range workers {
 		<-done
 	}
-	select {}
+	// Block on a timer, not on `select {}`: with every goroutine parked and no timer
+	// pending, the runtime ends the process with "all goroutines are asleep - deadlock!"
+	// a moment after the memory is touched, so the stand-in died by itself instead of
+	// waiting for cgroup.kill. vm-1 usually finished a trial before that; GitHub's runner
+	// did not (the CI chunk, 2026-12-25).
+	for {
+		time.Sleep(time.Hour)
+		runtime.KeepAlive(bufs)
+	}
 }
 
 // rssMiB is a process's resident set in MiB (0 if it cannot be read).

@@ -31,6 +31,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -95,7 +96,14 @@ func hog(mib string) {
 	for range workers {
 		<-done
 	}
-	select {}
+	// Block on a timer, not on `select {}`: with every goroutine parked and no timer
+	// pending, the runtime ends the process with "all goroutines are asleep - deadlock!",
+	// so the stand-in died by itself instead of by the guard's cgroup.kill (found by the
+	// CI chunk, 2026-12-25; the same fix as internal/vmm/cgroup's hog).
+	for {
+		time.Sleep(time.Hour)
+		runtime.KeepAlive(bufs)
+	}
 }
 
 // rssMiB is a process's resident set in MiB (0 if it cannot be read).
