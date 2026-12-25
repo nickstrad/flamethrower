@@ -76,6 +76,32 @@ func (t *Transfer) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size
 	return fmt.Errorf("%w: signed put: HTTP %d", domain.ErrInfrastructure, resp.StatusCode)
 }
 
+// Head returns the size of the object behind a signed HEAD (the agent's check after a
+// 412 on its own PUT, PLAN.md section 2.3).
+func (t *Transfer) Head(ctx context.Context, u agent.SignedURL) (int64, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, u.URL, nil)
+	if err != nil {
+		return 0, err
+	}
+	for k, v := range u.Headers {
+		req.Header.Set(k, v)
+	}
+	resp, err := t.HTTP.Do(req)
+	if err != nil {
+		return 0, fmt.Errorf("%w: head: %v", domain.ErrInfrastructure, redact(err))
+	}
+	defer resp.Body.Close()
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return 0, fmt.Errorf("%w: signed head: 404", domain.ErrNotFound)
+	case resp.StatusCode != http.StatusOK:
+		return 0, fmt.Errorf("%w: signed head: HTTP %d", domain.ErrInfrastructure, resp.StatusCode)
+	case resp.ContentLength < 0:
+		return 0, fmt.Errorf("%w: signed head: no Content-Length", domain.ErrInfrastructure)
+	}
+	return resp.ContentLength, nil
+}
+
 // redact drops the URL (a bearer token) from transport errors.
 func redact(err error) string {
 	if ue, ok := err.(interface{ Unwrap() error }); ok && ue.Unwrap() != nil {

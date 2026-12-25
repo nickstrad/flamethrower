@@ -319,7 +319,12 @@ func (m *Memory) PresignGet(_ context.Context, key string, ttl time.Duration) (S
 	return m.presign(http.MethodGet, key, ttl, false)
 }
 
-// Handler serves the fake's signed URLs: GET and PUT only, each checked against its
+// PresignHead implements Store.
+func (m *Memory) PresignHead(_ context.Context, key string, ttl time.Duration) (Signed, error) {
+	return m.presign(http.MethodHead, key, ttl, false)
+}
+
+// Handler serves the fake's signed URLs: GET, HEAD and PUT only, each checked against its
 // signature, its expiry and (for a conditional PUT) the signed If-None-Match header. It
 // answers like S3: 403 for a bad, expired or incomplete signature, 404 for a missing
 // object, 412 when a conditional PUT finds the key taken.
@@ -357,7 +362,7 @@ func (m *Memory) serveSigned(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.Method {
-	case http.MethodGet:
+	case http.MethodGet, http.MethodHead:
 		m.mu.Lock()
 		o, ok := m.objects[full]
 		m.mu.Unlock()
@@ -367,6 +372,10 @@ func (m *Memory) serveSigned(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("ETag", o.etag)
 		w.Header().Set("Content-Length", strconv.Itoa(len(o.body)))
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		_, _ = w.Write(o.body) // the client hung up; nothing to do
 	case http.MethodPut:
 		body, err := io.ReadAll(io.LimitReader(r.Body, maxMemorySignedPut+1))

@@ -416,7 +416,7 @@ overload|infrastructure", "code": "job_id_conflict", "message": "…", "retryabl
 | `PUT /v1/nodes/{node_id}/sessions/{session_id}` | Register; same session → same answer. |
 | `POST /v1/sessions/{session_id}/heartbeats` | `seq` not above the last accepted → no change. |
 | `PUT /v1/sessions/{session_id}/claims/{claim_id}` | Same `claim_id` → same grants. |
-| `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only; repeatable. |
+| `POST /v1/attempts/{attempt_id}/uploads` | Signed URLs under that attempt's prefix only: a create-if-absent PUT per name, each with a signed `HEAD` of the same key (`head`) for the check that follows a 412 (section 2.3, D32); repeatable. |
 | `POST /v1/attempts/{attempt_id}/complete`, `/release` | Idempotent by attempt ID. |
 | `DELETE /v1/sessions/{session_id}`, `POST /v1/nodes/{node_id}/drain`, `/evict` | Idempotent. |
 

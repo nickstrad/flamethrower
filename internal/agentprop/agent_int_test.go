@@ -407,6 +407,17 @@ func (t trWrap) Put(ctx context.Context, u agent.SignedURL, r io.Reader, size in
 	return err
 }
 
+func (t trWrap) Head(ctx context.Context, u agent.SignedURL) (int64, error) {
+	w := t.in.w
+	if t.in.dead.Load() {
+		return 0, errDead
+	}
+	w.inflight.Add(1)
+	w.act.Add(1)
+	defer func() { w.inflight.Add(-1); w.act.Add(1) }()
+	return w.xfer.Head(ctx, u)
+}
+
 // runWrap records every VM: which instance ran it and when it started and ended.
 type runWrap struct {
 	in    *instance
