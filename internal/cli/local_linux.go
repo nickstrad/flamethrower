@@ -296,3 +296,56 @@ func envIntOr(k string, def int) int {
 	}
 	return def
 }
+
+// verifyBoot boots the image in dir once, as run-local does (SDK launcher, unjailed, a
+// host-wide VM slot), and runs command. It answers "PASS (...)" when the command exited
+// 0, "PENDING (no usable /dev/kvm)" when this host cannot boot a VM, and an error
+// otherwise.
+func verifyBoot(ctx context.Context, env *Env, dir string, command []string) (string, error) {
+	if f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0); err != nil {
+		return fmt.Sprintf("PENDING (no usable /dev/kvm: %v)", err), nil
+	} else {
+		f.Close()
+	}
+	m, err := readImageDir(dir)
+	if err != nil {
+		return "", err
+	}
+	p, _ := preflight.ReadPins("images/pins.env")
+	prefix := p["FC_PREFIX"]
+	if prefix == "" {
+		prefix = "/opt/lab-firecracker"
+	}
+	root, err := cgroup.Open(filepath.Join(cgroup.DefaultRoot, fmt.Sprintf("image-verify-%d", os.Getpid())))
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(root.Path)
+	runner, err := firecracker.NewSDK(firecracker.Config{Binary: envOr("FLAME_FIRECRACKER", prefix+"/bin/firecracker"), Cgroups: root})
+	if err != nil {
+		return "", err
+	}
+	work, err := os.MkdirTemp("", "flamethrower-image-verify-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(work)
+	plan := agent.AttemptPlan{AttemptID: domain.NewAttemptID(),
+		Image:   agent.Image{Kernel: filepath.Join(dir, m.Kernel), Rootfs: filepath.Join(dir, m.Rootfs), BootArgs: m.BootArgs},
+		Command: command, RunTimeout: 60 * time.Second, Dir: filepath.Join(work, "attempt"),
+		// run-local's defaults.
+		Resources: agent.Resources{VCPUs: 1, MemMiB: 256, ScratchMiB: 128, OutputMiB: 64, LogMiB: 16}}
+	rep, err := agent.RunAttempt(ctx, runner, plan)
+	if err != nil {
+		return "", err
+	}
+	if rep.Class.State == domain.AttemptSucceeded {
+		return fmt.Sprintf("PASS (booted, %q exited 0 in %s)", strings.Join(command, " "), rep.Ended.Sub(rep.Started).Round(time.Millisecond)), nil
+	}
+	code := "-"
+	if rep.ExitCode != nil {
+		code = fmt.Sprint(*rep.ExitCode)
+	}
+	return "", fmt.Errorf("the image booted but %q ended %s %s exit=%s (choose a command the image has with --verify-cmd)",
+		strings.Join(command, " "), rep.Class.State, rep.Class.Reason, code)
+}

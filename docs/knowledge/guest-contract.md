@@ -33,3 +33,33 @@ Verified by the runner contract suite on both launchers and `scripts/demo-s1.sh`
   file tree only (`flame debug pack-sha DIR` computes it host-side).
 - Guest OOM panics the kernel (`vm.panic_on_oom=1`) and classifies as `guest_crashed`.
 - The serial console moves ~21 KB/s; a chatty guest is throttled by it.
+
+## Building an image to this contract (`flame image build`, N4)
+
+Added by chunk n4 (Opus 5.5, 2026-12-25); verified by `internal/imagebuild` tests and
+`scripts/demo-image.sh`. The contract above does not change; this is what a root
+filesystem needs to meet it and what the build does for you.
+
+- **What the build puts in.** `flame-init` (static, x86_64) at `/sbin/flame-init`, written
+  through a `sbin -> usr/sbin` link if the image has one, as the kernel will resolve it;
+  `/proc`, `/sys`, `/dev` and `/work` as directories when absent. If one of those four
+  exists as anything but a directory (a file, a link), the build refuses: flame-init
+  mounts over them.
+- **What the build checks before writing anything**, reading the finished ext4 back with
+  `debugfs` (no mount, no boot): `/sbin/flame-init` resolves to a regular, executable,
+  static x86_64 ELF (no interpreter, no needed libraries) byte for byte equal to the
+  injected one, and the four mount points are directories. `--verify` boots it once with
+  `run-local`'s runner and runs `--verify-cmd` (default `true`).
+- **What the image itself must bring.** Every program and library the job runs (guests
+  have no network, D7): the command is run with `PATH=/usr/local/sbin:/usr/local/bin:
+  /usr/sbin:/usr/bin:/sbin:/bin`, as root, cwd `/work`. A `sh` is only needed if the
+  command uses one. Nothing else is required: no init system, no `/etc/passwd` entries.
+- **What the rootfs is on disk.** ext4, 4 KiB blocks, 256-byte inodes, no journal and no
+  resize inode (the drive is attached read-only; PLAN.md section 4), labelled
+  `flameroot`, sized to the tree plus `--headroom` percent (default 10) plus 8 MiB, or
+  `--size`. Owners, groups and the mode bits 07777 are the archive's (setuid kept),
+  written with `debugfs` after `mkfs.ext4 -d`, so the build needs no root. Extended
+  attributes (file capabilities, SELinux labels) and device nodes are not carried: the
+  guest is root and its `/dev` is devtmpfs.
+- **The image bytes are not reproducible** (mkfs stamps a fresh UUID and the build time),
+  so two builds of one tree give two rootfs digests; the job output is what is compared.
