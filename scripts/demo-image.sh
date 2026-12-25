@@ -24,8 +24,11 @@ PENDING=""
 DOCKER_IMAGE=${DEMO_IMAGE_DOCKER:-curlimages/curl:latest}
 echo "== demo-image: flame image build and flame image ls (schema/prefix $RUNID)"
 docker compose up -d --wait >/dev/null 2>&1 || { echo "  FAIL compose up"; verdict 1; exit 1; }
+# compose up may have just recreated the shared store (another worktree's mount): wait
+# until S3 answers, then give flamed a second chance if its 10 s health wait runs out.
+for _ in $(seq 1 120); do curl -s -o /dev/null "$FLAME_S3_ENDPOINT" && break; sleep 0.5; done
 bin/flamed migrate >/dev/null || { echo "  FAIL migrate"; verdict 1; exit 1; }
-start_flamed || { verdict 1; exit 1; }
+start_flamed || { stop_proc flamed; sleep 5; start_flamed; } || { verdict 1; exit 1; }
 start_agent a1 --vcpus 2 --mem-mib 1024
 SCRATCH=$W/scratch; mkdir -p "$SCRATCH"
 CID=""
@@ -89,12 +92,12 @@ sub() { # NAME SHA ARGS...
   printf '  submitted %-8s %s\n' "$name" "$id"
 }
 echo "-- one job per image (on a real VM):"
-[ -n "${DIGEST[demo-dir:v1]:-}" ] && sub dir "sha256:$(tree_sha release "$ALPINE_VERSION" sum "$DSUM  in/data")" \
+[ -n "${DIGEST[demo-dir:v1]:-}" ] && sub dir "$(tree_sha release "$ALPINE_VERSION" sum "$DSUM  in/data")" \
   --image demo-dir:v1 --input data="$W/data" -- sh -c 'cat /etc/alpine-release > out/release; sha256sum in/data > out/sum'
 # curl copies the input through a file:// URL: the output exists only if curl ran.
-[ -n "${DIGEST[demo-export:v1]:-}" ] && sub export "sha256:$(tree_sha copy 'flamethrower image demo')" \
+[ -n "${DIGEST[demo-export:v1]:-}" ] && sub export "$(tree_sha copy 'flamethrower image demo')" \
   --image demo-export:v1 --input data="$W/data" -- curl -sS file:///work/in/data -o /work/out/copy
-[ -n "${DIGEST[demo-save:v1]:-}" ] && sub save "sha256:$(tree_sha via-curl 'flamethrower image demo')" \
+[ -n "${DIGEST[demo-save:v1]:-}" ] && sub save "$(tree_sha via-curl 'flamethrower image demo')" \
   --image demo-save:v1 --input data="$W/data" -- curl -sS file:///work/in/data -o /work/out/via-curl
 for n in dir export save; do
   [ -n "${SUB[$n]:-}" ] || continue
@@ -131,7 +134,7 @@ if ls_matches "$ALL"; then echo "  PASS one page: $(wc -l <<<"$ALL") tags"; else
 PAGED=""; AFTER=""; PAGES=0
 while :; do
   P=$($FLAME image ls --json --limit 1 ${AFTER:+--after "$AFTER"}) || { FAIL=1; break; }
-  PAGED+=$(jq -r '.images[] | "\(.name):\(.tag) \(.digest)\n"' <<<"$P"); PAGES=$((PAGES + 1))
+  PAGED+="$(jq -r '.images[] | "\(.name):\(.tag) \(.digest)"' <<<"$P")"$'\n'; PAGES=$((PAGES + 1))
   AFTER=$(jq -r '.next // empty' <<<"$P"); [ -n "$AFTER" ] && [ $PAGES -lt 10 ] || break
 done
 PAGED=$(sed '/^$/d' <<<"$PAGED")
