@@ -89,7 +89,11 @@ and not built. The gate also runs in GitHub Actions (`.github/workflows/gate.yml
   Fable reviewed); CI, one workflow running the gate as root on a hosted runner, and three
   test helpers that ended themselves fixed (merge 82296c3, Opus 5.5 built, Fable
   reviewed; runner against vm-1 in `agent_work/kb/ci-runner-vs-vm1.md`). Reviews:
-  `c4-review.md`, `ci-review.md` in the program's run directory.
+  `c4-review.md`, `ci-review.md` in the program's run directory. Chunk `n5-agent`
+  (merge 34e5b80, Opus 5.5 built, Fable reviewed, `n5-agent-review.md`): D32 on the node
+  (`stage_failed`, `collect_failed`, `artifact_conflict` through a signed HEAD, the guest's
+  `invalid` flag giving `output_invalid`), the disk gate subtracting staged drives, the
+  session file written before Register, cobra v1.10.2. The guest image was rebuilt.
 
 ## In progress — the completeness program (started 2026-12-25)
 
@@ -121,8 +125,8 @@ N4 and N6, with CI and the diagrams first.
 | `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
 | `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
 | `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | building |
-| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | building |
-| `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | building |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | built (c2e2b75); Astra: FINDINGS (6 should-fix); repair round running (fresh Fable), then Astra's confirm review |
+| `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | queued |
 | `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | queued |
 | `n1` | the two-host leg (D40) | Fable → Astra | queued, after `n2-install` |
