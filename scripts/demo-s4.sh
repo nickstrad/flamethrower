@@ -98,7 +98,9 @@ start_agent a5 --allow-no-vm "${AF[@]}"
 for _ in $(seq 1 100); do grep -q '"registered"' "$W/logs/a5.log" && break; sleep 0.1; done
 sleep 2
 N3=$(node_of a3)
-$FLAME node drain "$N3" >/dev/null && DRAIN_AT=$(date -u +%FT%T.%NZ) && note "drained a3 ($N3)" || bad "drain a3"
+# The reply names the state the node was found in (PLAN.md D27): a3 is ACTIVE here.
+DR=$($FLAME node drain "$N3" 2>&1) && DRAIN_AT=$(date -u +%FT%T.%NZ) && note "drain a3 → $DR" || bad "drain a3: $DR"
+case "$DR" in "$N3 was ACTIVE: draining now"*) ;; *) bad "drain a3 did not say it found the node ACTIVE and started draining";; esac
 # flamed's own clock at the drain: the deadline it set, less the 60 s grace.
 D=$(sql "select drain_deadline - interval '60 seconds' from nodes where node_id='$N3'")
 [ -n "$D" ] && DRAIN_AT=$D || note "drain_deadline already cleared; using the CLI's return time"
@@ -172,8 +174,12 @@ sub handback $Q --mem-mib 768 -- sh -c 'sleep 75; echo back > out/h'; H=$JID
 for _ in $(seq 1 300); do [ "$(sql "select state from attempts where job_id='$H'")" = RUNNING ] && break; sleep 0.2; done
 N6=$(node_of a6)
 [ "$(sql "select node_id from attempts where job_id='$H' and state='RUNNING'")" = "$N6" ] || bad "the hand-back job is not RUNNING on a6"
-$FLAME node drain "$N6" >/dev/null && DRAIN6_AT=$(sql "select drain_deadline - interval '60 seconds' from nodes where node_id='$N6'") || bad "drain a6"
-note "drained a6 ($N6) with the job running"
+DR=$($FLAME node drain "$N6" 2>&1) && DRAIN6_AT=$(sql "select drain_deadline - interval '60 seconds' from nodes where node_id='$N6'") || bad "drain a6: $DR"
+note "drain a6 with the job running → $DR"
+case "$DR" in "$N6 was ACTIVE: draining now"*) ;; *) bad "drain a6 did not say it found the node ACTIVE and started draining";; esac
+# Asked again, the drain is a no-op and says so (D27).
+DR=$($FLAME node drain "$N6" 2>&1); note "drain a6 again → $DR"
+case "$DR" in "$N6 is already DRAINING"*|"$N6 has already LEFT"*) ;; *) bad "a repeated drain of a6 did not say there was nothing to do";; esac
 P6=$(pid_of a6)
 for _ in $(seq 1 900); do kill -0 "$P6" 2>/dev/null || break; sleep 0.1; done
 if kill -0 "$P6" 2>/dev/null; then bad "drained a6 still running"; stop_proc a6

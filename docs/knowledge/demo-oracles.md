@@ -83,19 +83,19 @@ A check over an empty glob or an empty set needs a positive control beside it.
 
 | PLAN.md | Check | before | now | Note |
 |---|---|---|---|---|
-| "every job terminal with one result" | `demo-s4.sh:195`, `demo-s4.sh:271` | holds | holds |  |
-| "every grant went to a node that was `ACTIVE` when it was granted (from `job_events`)" | `demo-s4.sh:198`, `demo-s4.sh:204` | weaker | holds | Read `attempts` before (review t5). Negative: planted grants. |
-| "each cancelled job's result is `CANCELLED` or the success that beat it, and the CLI printed the same" | `demo-s4.sh:231`, `demo-s4.sh:31` | holds | holds | The race against a finishing job is timed, not forced. |
-| "no VMM process ... is left on any node, including the one left down (checked on the host, not in SQL)" | `demo-s4.sh:239`, `demo-s4.sh:242` | holds | holds | New: a host-wide process scan, and planted processes. |
+| "every job terminal with one result" | `demo-s4.sh:203`, `demo-s4.sh:279` | holds | holds |  |
+| "every grant went to a node that was `ACTIVE` when it was granted (from `job_events`)" | `demo-s4.sh:206`, `demo-s4.sh:212` | weaker | holds | Read `attempts` before (review t5). Negative: planted grants. |
+| "each cancelled job's result is `CANCELLED` or the success that beat it, and the CLI printed the same" | `demo-s4.sh:239`, `demo-s4.sh:31` | holds | holds | The race against a finishing job is timed, not forced. |
+| "no VMM process ... is left on any node, including the one left down (checked on the host, not in SQL)" | `demo-s4.sh:247`, `demo-s4.sh:250` | holds | holds | New: a host-wide process scan, and planted processes. |
 | "no attempt directory or cgroup is left on any node, including the one left down" | `demo-s4.sh` (`leftovers`, a1 included) | weaker | holds | SOL-1 fixed 2026-12-23 (opus/followups): each attempt's guard removes its state when the agent dies; a1 is checked while still down. The guard retries the cgroup's removal until it is gone (F1 repair: a VMM that is still exiting keeps it busy); demo-s4 often kills a1 before its VMM starts, so the running-VMM case is held by `TestLeftDownNodeKeepsNoAttemptState` (slow-dying stand-in) and `agent_work/scripts/sol-left-down.sh`. [answered question](../../agent_work/questions/answered/2026-12-23-slice4-left-down-cleanup.md) |
-| "the node without the capability was granted nothing" | `demo-s4.sh:221` | weaker | holds | Vacuous before: a5 joined after every job had been granted. |
-| "the copied-identity agent exited and did not loop" | `demo-s4.sh:133` | holds | holds |  |
+| "the node without the capability was granted nothing" | `demo-s4.sh:229` | weaker | holds | Vacuous before: a5 joined after every job had been granted. |
+| "the copied-identity agent exited and did not loop" | `demo-s4.sh:135` | holds | holds |  |
 | "kill one agent with SIGKILL by its recorded PID during launch" | `demo-s4.sh:73` | weaker | holds | The attempt's state at the kill was not checked. |
 | "and another during upload" | `demo-s4.sh:51` | weaker | weaker | A crash point, not a SIGKILL (review t5). [question](../../agent_work/questions/2026-12-23-demo-s4-upload-kill.md) |
-| "leave one down; start a fourth; drain one; freeze one ...; start a second agent on a copied state directory" | `demo-s4.sh:76`, `demo-s4.sh:95`, `demo-s4.sh:119`, `demo-s4.sh:126` | holds | holds |  |
-| "cancel three jobs, one of them just as it finishes" | `demo-s4.sh:232` | holds | holds |  |
-| (demonstrable) "a killed node's work is rerun elsewhere; a restarted agent takes its node over; a frozen one is fenced and rejoins" | `demo-s4.sh:263`, `demo-s4.sh:265`, `demo-s4.sh:267` | missing | holds |  |
-| (demonstrable) "A drained node hands work back" | `demo-s4.sh:183`, `demo-s4.sh:187` | weaker | holds | Every job finished inside the drain deadline before, so nothing was ever handed back. |
+| "leave one down; start a fourth; drain one; freeze one ...; start a second agent on a copied state directory" | `demo-s4.sh:76`, `demo-s4.sh:95`, `demo-s4.sh:121`, `demo-s4.sh:128` | holds | holds |  |
+| "cancel three jobs, one of them just as it finishes" | `demo-s4.sh:240` | holds | holds |  |
+| (demonstrable) "a killed node's work is rerun elsewhere; a restarted agent takes its node over; a frozen one is fenced and rejoins" | `demo-s4.sh:271`, `demo-s4.sh:273`, `demo-s4.sh:275` | missing | holds |  |
+| (demonstrable) "A drained node hands work back" | `demo-s4.sh:191`, `demo-s4.sh:195` | weaker | holds | Every job finished inside the drain deadline before, so nothing was ever handed back. |
 | (property) "cancel against late success ... with `flamed` killed on both sides of the result write" | `internal/clustertest/cancel_crash_int_test.go` (`TestCancelCrashAtResultWrite`, in `make test-int`) | missing | holds | Real `flamed` killed by `FLAME_CRASH_AT` at `decide.after_intent` and `decide.after_result`; each crashed run must settle as the uncrashed baseline. A test, not a demo step. |
 
 ## Slice 5
