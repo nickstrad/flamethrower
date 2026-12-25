@@ -143,7 +143,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `heartbeat-locks-attempt-first` (D29 undone), `node-lock-for-update` (the lock strength
   undone; both caught by `TestHeartbeatQueuesBehindTheJobLock_D29`),
   `release-ignores-lease` (D28 undone) and `drain-of-lost-forgotten` (D27 undone; both
-  caught by `TestModelControlPlane`). Needs the
+  caught by `TestModelControlPlane`); and for the repair after Astra's review
+  `tx-default-isolation` (the store's transactions take the connection's default level;
+  `TestHeartbeatQueuesBehindTheJobLock_D29`), `complete-counts-stale-read`
+  (`TestCompleteThatCrossesExpiryCountsALoss_D30`), `late-failure-noted-twice`
+  (`TestLateFailure…`), `drain-dropped-at-vanish` and `takeover-ends-drain` (D27 as
+  amended; `TestModelControlPlane`). Needs the
   compose Postgres. Run it in a scratch worktree, not in a
   tree another test is using. Last run: vm-1, 2026-12-23, Fable's review, in a scratch
   worktree at bb4f9b1: `outcome-read-fault`, `publish-conflict`, `spec-lost-reply` and

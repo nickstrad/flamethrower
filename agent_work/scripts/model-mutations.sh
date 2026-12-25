@@ -121,6 +121,21 @@ for name in "$@"; do
   drain-of-lost-forgotten)  # a drain of a LOST node is answered and forgotten (D27 reverted)
     test_re='^TestModelControlPlane$'
     plant internal/pgstore/membership.go $'\t\t\tpending = true\n\t\t\treturn q.RequestDrain(ctx, n.NodeID)' $'\t\t\tpending = true\n\t\t\treturn nil' ;;
+  tx-default-isolation)  # the store's transactions take the connection's default isolation level (review finding 1)
+    test_re='^TestHeartbeatQueuesBehindTheJobLock_D29$'
+    plant internal/pgstore/pgstore.go 'pgx.TxOptions{IsoLevel: pgx.ReadCommitted}' 'pgx.TxOptions{}' ;;
+  complete-counts-stale-read)  # a late failure settled as a loss is counted under the reason it reports (review finding 2)
+    test_re='^TestCompleteThatCrossesExpiryCountsALoss_D30$'
+    plant internal/pgstore/membership.go $'\t\t\treason, endedAs = "lost", "lost"' $'\t\t\treason = "lost"' ;;
+  late-failure-noted-twice)  # NoteLateFailure has no replay marker: a repeated Complete appends the report again (review finding 3)
+    test_re='^TestLateFailure'
+    plant internal/pgstore/db/queries.sql.go $'WHERE attempt_id = $1 AND state = \'LOST\' AND NOT late_failure_noted' $'WHERE attempt_id = $1 AND state = \'LOST\'' ;;
+  drain-dropped-at-vanish)  # a DRAINING node whose session expires loses its drain (D27 as amended, review finding 6)
+    test_re='^TestModelControlPlane$'
+    plant internal/pgstore/membership.go 'DrainRequested: n.State == string(control.NodeDraining)}' 'DrainRequested: false}' ;;
+  takeover-ends-drain)  # a Register that supersedes a DRAINING session starts ACTIVE (D27 as amended, review finding 6)
+    test_re='^TestModelControlPlane$'
+    plant internal/pgstore/membership.go 'if n.DrainRequested || n.State == string(control.NodeDraining) {' 'if n.DrainRequested {' ;;
   *) echo "unknown mutation $name (see --list)"; rc=2; continue;;
   esac || { echo "SURVIVED $name: could not plant (anchor missing in $TREE)"; rc=1; restore; continue; }
   [ -n "$RUN" ] && test_re=$RUN
