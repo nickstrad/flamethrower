@@ -144,6 +144,7 @@ N4 and N6, with CI and the diagrams first.
 | `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
+| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | building, stacked on `completeness/n5-flake` b68bb10; brief `fence-oracle-brief.md` |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
@@ -152,6 +153,13 @@ N4 and N6, with CI and the diagrams first.
    shared), on disjoint file sets.
 2. Final report: `/root/runs/flamethrower-completeness-build-2026-12-25/final-report.md`.
 3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15).
+
+**Red run on the `n6` merge (2026-12-25).** Actions run 51859208543 on cbe2533 failed
+`TestAgentAgainstControlPlane/drain` with "VM … still running 8.75s after the last accepted
+heartbeat (SelfFence 8s)" (seed 16375349014140196050); its one rerun was green. Diagnosis
+(`ci-n6-red/diagnosis.md` in the run directory): a defect in the test's oracle, in neither
+`n6` nor the agent, and not fixed by `n5-flake`. Chunk `fence-oracle` fixes it. Until that
+lands, a gate or Actions run that fails only with this signature is rerun once and recorded.
 
 Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout` 14/15
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
