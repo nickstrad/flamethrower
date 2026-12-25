@@ -61,6 +61,12 @@ var ErrNodeBusy = errors.New("node busy: another live session holds this node ID
 // cgroup root (the agent exits 3: restarting would only fight it).
 var ErrCgroupInUse = errors.New("cgroup root is in use by another agent on this host")
 
+// Why a Complete retry was abandoned (the cause of Node.completing's end).
+var (
+	errDrainDeadline = errors.New("the drain deadline ended the retry")
+	errShuttingDown  = errors.New("the node is shutting down after a fence")
+)
+
 // Sweeper kills leftover VMs from a previous life (cgroup.kill, wait, remove).
 type Sweeper func(ctx context.Context) ([]string, error)
 
@@ -90,6 +96,13 @@ type Node struct {
 	fenced       chan error
 	drainReq     chan time.Duration // flamed said DRAINING: the time left to the deadline
 	wg           sync.WaitGroup
+
+	// completing is the context every Complete call and every backoff sleep between
+	// Complete retries runs under. It ends only when the node stops waiting for its
+	// attempts: at the drain deadline (drain) or when a fence ends Run. Killing an
+	// attempt (a stop, the self-fence) does not end it. See completeAttempt.
+	completing      context.Context
+	abandonComplete context.CancelCauseFunc
 }
 
 type held struct {
@@ -116,7 +129,8 @@ func NewNode(cp ControlPlane, tr Transfer, runner vmm.Runner, cache *BlobCache, 
 		cfg.ClaimTimeout = 30 * time.Second
 	}
 	cfg.Clock = clockOr(cfg.Clock)
-	return &Node{cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep, clk: cfg.Clock,
+	completing, abandonComplete := context.WithCancelCause(context.Background())
+	return &Node{completing: completing, abandonComplete: abandonComplete, cp: cp, tr: tr, runner: runner, cache: cache, cfg: cfg, log: log, crash: crash, sweep: sweep, clk: cfg.Clock,
 		attempts: map[domain.AttemptID]*held{}, started: map[domain.AttemptID]bool{}, stopped: map[domain.AttemptID]string{},
 		fenced: make(chan error, 1), drainReq: make(chan time.Duration, 1)}
 }
@@ -302,7 +316,11 @@ func (n *Node) Run(ctx context.Context) error {
 		}
 		cancel()
 	} else {
+		// Superseded (or a fence it could not recover from): the agent exits now. Its
+		// VMs are killed and a Complete still being retried is abandoned; flamed put
+		// the session's attempts through the loss path when it ended the session.
 		n.killAll(vmm.KilledSelfFence)
+		n.abandonComplete(errShuttingDown)
 		n.wg.Wait()
 	}
 	stopWork()
@@ -311,7 +329,9 @@ func (n *Node) Run(ctx context.Context) error {
 }
 
 // drain lets running attempts finish for up to timeout, then kills the rest and hands
-// them back with Release.
+// them back with Release. An attempt whose outcome is uploaded but whose Complete is
+// still being retried at the deadline is abandoned there (completeAttempt), so no retry
+// holds the drain past its deadline.
 func (n *Node) drain(timeout time.Duration) {
 	n.mu.Lock()
 	n.draining = true
@@ -326,6 +346,7 @@ func (n *Node) drain(timeout time.Duration) {
 	case <-deadline:
 	}
 	n.killAll(vmm.KilledShutdown)
+	n.abandonComplete(errDrainDeadline)
 	<-done
 }
 
@@ -665,26 +686,49 @@ func (n *Node) runGrant(ctx context.Context, g Grant) {
 		return
 	}
 	n.crash("agent.before_complete")
-	// Complete, repeated until a definite answer.
+	if n.completeAttempt(log, sid, g.AttemptID, o) {
+		n.forget(g.AttemptID)
+	}
+}
+
+// completeAttempt calls Complete for an attempt whose outcome is uploaded, repeating it
+// until a definite answer (PLAN.md section 2.3, late success). It reports whether the
+// retry ended by itself: answered, refused, or out of tries.
+//
+// The calls and the backoff sleeps run under n.completing, not the attempt's context: a
+// kill of the attempt (a stop, the self-fence) must not end them, because the outcome
+// is already in the bucket and Complete is how flamed hears of it at once. Only the
+// node giving up on its attempts ends them: the drain deadline, or the exit after a
+// fence. Then the retry is abandoned at once, a call in flight included, and false is
+// returned. The attempt is not forgotten and not reported stopped: it stays in
+// `holding`, as an attempt without an answer to Complete does (section 2.4), until the
+// session ends. flamed then settles it on its loss path, which reads outcome.json:
+// at Deregister after a drain, at the session TTL if Deregister cannot reach flamed
+// either, and, for an agent exiting after a fence, when the fenced session was ended.
+func (n *Node) completeAttempt(log *slog.Logger, sid domain.SessionID, id domain.AttemptID, o domain.Outcome) bool {
 	for try := 0; ; try++ {
-		c2, cancel := context.WithTimeout(context.Background(), n.cfg.CallTimeout)
-		resp, err := n.cp.Complete(c2, sid, g.AttemptID)
+		cctx, cancel := context.WithTimeout(n.completing, n.cfg.CallTimeout)
+		resp, err := n.cp.Complete(cctx, sid, id)
 		cancel()
 		if err == nil {
 			log.Info("completed", "state", string(o.State), "reason", o.Reason, "recorded", resp.Recorded)
-			break
+			return true
 		}
 		if errors.Is(err, domain.ErrValidation) || errors.Is(err, domain.ErrConflict) {
 			log.Warn("complete refused", "err", err)
-			break
+			return true
 		}
-		if try > 50 {
+		abandoned := n.completing.Err() != nil
+		if !abandoned && try > 50 {
 			log.Warn("complete: giving up", "err", err)
-			break
+			return true
 		}
-		n.sleepCtx(context.Background(), backoffDelay(try))
+		if abandoned || !n.sleepCtx(n.completing, backoffDelay(try)) {
+			log.Warn("complete abandoned: "+context.Cause(n.completing).Error(), "tries", try+1, "last_err", err,
+				"settled_by", "flamed's loss path when the session ends (it reads outcome.json)")
+			return false
+		}
 	}
-	n.forget(g.AttemptID)
 }
 
 func (n *Node) reportStopped(id domain.AttemptID, cause error) {

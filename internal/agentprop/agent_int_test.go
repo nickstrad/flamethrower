@@ -40,8 +40,8 @@
 // goroutine at a crash point ends with runtime.Goexit), then a new Node starts on the
 // same state directory. Skips unless FLAME_TEST_PG_URL is set (make test-int).
 // What it does not prove: anything about Firecracker or real VMs, wall-clock call
-// timeouts (CallTimeout and ClaimTimeout stay real and long), the deferred minors a4 and a6 (the oracles hold
-// the bounds today's design meets; agent_work/questions/2026-12-23-deferred-review-minors.md),
+// timeouts (CallTimeout and ClaimTimeout stay real and long), the deferred minor a6 (the oracle holds
+// the bound today's design meets; agent_work/questions/2026-12-23-deferred-review-minors.md),
 // or more than one node.
 package agentprop_test
 
@@ -1032,10 +1032,11 @@ func (w *world) drain(rt *rapid.T) {
 	w.stats.add("drain")
 	held := len(w.aliveVMs(nil))
 	// The agent hears of the drain within a heartbeat, kills what still runs at the
-	// deadline flamed set, Releases it and Deregisters. A Complete retry in its backoff
-	// sleep can hold the drain one backoff past the deadline: review minor a4, deferred
-	// (agent_work/questions/2026-12-23-deferred-review-minors.md), so the bound allows it.
-	bound := drainGrace + 2*hbEvery + maxBackoff + 2*tick
+	// deadline flamed set, Releases it and Deregisters. A Complete still being retried
+	// at the deadline is abandoned there (review minor a4, fixed 2026-12-25;
+	// internal/agent/complete_abandon_test.go is its witness), so the bound has no
+	// backoff in it.
+	bound := drainGrace + 2*hbEvery + 2*tick
 	start := w.clk.Now()
 	for !in.finished() && w.clk.Now().Sub(start) <= bound {
 		w.advance(tick)

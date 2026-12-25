@@ -248,7 +248,9 @@ is stored in Postgres, under the job lock, before any bucket write.
 **Late success** (D11). A `LOST` attempt whose node did finish may still win while the job
 is undecided: the first eligible success to reach `Decide` wins, and the replacement
 attempt is told to stop. The agent repeats `Complete` with the attempt ID until it gets a
-definite answer. A late failure changes nothing; that attempt was already charged. An
+definite answer, or until the node stops waiting for its attempts (the drain deadline, or
+its exit after a `superseded` fence; section 2.4); the attempt is then left to the loss
+path, which reads the same outcome. A late failure changes nothing; that attempt was already charged. An
 outcome that lands after `flamed` checked for it, for an attempt already expired, depends
 on that `Complete`; if the job was decided in between, the answer is the published result.
 
@@ -347,6 +349,10 @@ fenced` with a reason, and changes nothing (except an eligible late `Complete`):
 - **Drain.** SIGTERM or `flame node drain` moves the node to `DRAINING` under the node row
   lock (the same lock Claim takes): no new grants; running attempts get until the drain
   deadline; any still running are killed and handed back with `Release` (`ABANDONED`).
+  The deadline also ends a `Complete` that is still being retried: the agent logs it,
+  leaves the attempt held and deregisters, and `Deregister` (or, if `flamed` cannot be
+  reached, the session TTL) puts the attempt through the loss path below, which reads
+  its uploaded outcome. No retry holds a drain past its deadline.
 - **Vanish.** No accepted heartbeat for the session TTL (10 s): the reaper ends the
   session, marks the node `LOST`, and its attempts go through the loss path.
 - **The loss path**, for every attempt that expires, is superseded or is reported

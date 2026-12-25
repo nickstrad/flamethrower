@@ -11,6 +11,8 @@ Agent rules: [AGENTS.md](AGENTS.md).
 reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
 gate passes and every demo, slice 5 included, prints `VERDICT: PASS`. Slice 9 is planned
 and not built. The repository has no CI; the gate run is the verification.
+**2026-12-25:** the drain-deadline fix (deferred minor A2) is built on
+`fable/drain-deadline` and waits for Astra's review; it is not merged.
 
 ## Done
 
@@ -84,7 +86,17 @@ and not built. The repository has no CI; the gate run is the verification.
 
 ## In progress
 
-- Nothing. The next unit starts from `main`.
+- Drain-deadline fix, branch `fable/drain-deadline` (worktree
+  `/root/runs/flamethrower-drain-retry-2026-12-24/wt`), built by Fable 5.2 on Nick's
+  ruling of 2026-12-24 (a seat exception for this one item): the drain deadline and the
+  exit after a `superseded` fence abandon a Complete that is still being retried
+  (`Node.completeAttempt`, `internal/agent/node.go`); the attempt stays held and
+  `flamed`'s loss path settles it from the uploaded outcome (PLAN.md sections 2.3 and
+  2.4, edited). Witness: `internal/agent/complete_abandon_test.go`, red on the code
+  before the fix. Next: Astra's review (dispatched by the coordinator), then merge on
+  PASS. Brief, report and evidence: `/root/runs/flamethrower-drain-retry-2026-12-24/`
+  (`build-brief.md`, `build-report.md`, `evidence/`); work log
+  `agent_work/worklog/2026-12-25-drain-deadline-fable.md`.
 
 ## Next, in order
 
@@ -94,8 +106,7 @@ and not built. The repository has no CI; the gate run is the verification.
    gate that fails only with that signature is rerun once.
 1. The minors deferred by the repair round and the re-review's follow-ups, one unit each,
    from `agent_work/questions/2026-12-23-deferred-review-minors.md` (A1 and A3 done in
-   the follow-up batch). The Complete retry that can hold a drain past its deadline (A2)
-   waits for Nick's ruling; do not start it. Known and unbuilt: the blob cache trusts any
+   the follow-up batch; A2 built on `fable/drain-deadline`, in review). Known and unbuilt: the blob cache trusts any
    file named by a digest after a restart (PLAN.md slice 9).
    Small, from the confirm review: make the agent property's `prepVM` always start its
    own hang job, so the self-fence region is reached in every case and not only in every

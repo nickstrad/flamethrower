@@ -71,6 +71,16 @@ Flags or environment (`deploy/systemd/agent.env.example`): `FLAME_URL`, `FLAME_S
   systemd must not restart it (`RestartPreventExitStatus=3`).
 - SIGTERM drains: no new grants, running attempts finish (60 s), the rest are released
   (ABANDONED, not charged), then it deregisters (node `LEFT`) and exits 0.
+- A drain ends on its deadline even when `flamed` cannot be reached. An attempt whose
+  outcome is uploaded repeats Complete until `flamed` answers (51 tries, about five
+  minutes of backoff); the drain deadline, and the exit after a `superseded` fence, end
+  that retry at once, a call in flight included. The agent logs, with the attempt ID,
+  `complete abandoned: the drain deadline ended the retry` (or `... the node is shutting
+  down after a fence`), and does not release, report or forget the attempt. `flamed`
+  settles it on the loss path, which reads the uploaded `outcome.json`: at Deregister,
+  or when the session TTL ends the session if Deregister did not arrive either. A
+  stop of the attempt or a self-fence does not end the retry
+  (`internal/agent/node.go` `completeAttempt`; `complete_abandon_test.go`).
 - `flame node drain` does the same from the control plane: the next heartbeat answer
   says `draining` with `drain_ms` (time left to the node's drain deadline, 60 s after the
   call), and the agent drains until then, releases the rest, deregisters and exits 0.
