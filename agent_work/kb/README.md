@@ -29,6 +29,9 @@ win.
   lost-reply proxy, a VM-free real agent, and the facts these tests rely on.
 - [diagrams.md](diagrams.md) — building and checking the C4 diagrams in `docs/diagram/`: the
   three places a picture lives, grid-drawing slips, crossings, citations, GitHub rendering.
+- [imagebuild.md](imagebuild.md) — `flame image build`: the two layers of confinement,
+  ownership written with debugfs (which exits 0 on errors), mke2fs dropping a short last
+  group, what `docker save` writes on vm-1, reading tar members by offset.
 - [ci-runner-vs-vm1.md](ci-runner-vs-vm1.md) — the GitHub Actions runner against vm-1:
   root, KVM, kernel 7.0, no Firecracker pair; the same tests run; timing differences it
   exposed; how to read a run's logs and probe the runner.
