@@ -155,7 +155,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   runs)` with four seeds, `drain-ignored` 2/2, and `stage-wallclock` and
   `collect-wallclock` caught on their independent first runs. Promote-Sol round, Opus 5.5,
   2026-12-23, in its own worktree: the six mutations it added each `CAUGHT (1/1 runs)` with
-  the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
+  the intended failure line. Chunk n5-flake, Fable 5.2, 2026-12-25, in a scratch worktree
+  of the branch under the gate lock: `a2-selffence` `CAUGHT (4/4 runs)` with four seeds
+  (the self-fence oracle each time), and `selffence-wallclock`, `drain-ignored`,
+  `stage-wallclock` and `collect-wallclock` `CAUGHT (2/2 runs)` each;
+  `selffence-wallclock` is now caught by the stage-timeout scenario's "ended by the
+  budget" check before the liveness bound it used to fail. Added by Opus 5.5, strengthen, 2026-12-23;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
 - `agentprop-repeat.sh [--tree DIR] [--overlay FILE.json] [--run REGEX] [--seed N]

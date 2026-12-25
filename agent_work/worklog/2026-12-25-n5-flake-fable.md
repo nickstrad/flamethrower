@@ -1,9 +1,11 @@
 # Completeness chunk n5-flake — Fable 5.2 (builder) — 2026-12-25 UTC
 
 Branch / commits: `completeness/n5-flake`: 1a8f853 (the scenarios wait), 3658881 (gate:
-failure output, pinned seed), 70b11c0 (stage-timeout matcher), 5687444 and the commit
-that adds this file (workbench), a81a3e3 (`--hold`), on top of `main` at 9a5ec0a (merged
-in at 97f01db). Not merged. Brief:
+failure output, pinned seed), 70b11c0 (stage-timeout matcher), 5687444, b71c509, 2272f5d
+and the commit that completes this file (workbench), a81a3e3 (`--hold`), 0d1ccf0 (docs),
+with `main` merged in as chunks landed (97f01db for c4, 56a043d for ci, and once more
+for the orchestrator's STATE commit; the second merge reconciled the ci chunk's
+`GATE_LOG_DIR` with this chunk's log keeping). Not merged. Brief:
 `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-brief.md`; report:
 `n5-flake-report.md` and evidence `n5-flake-evidence/` in the same directory.
 
@@ -26,9 +28,12 @@ in at 97f01db). Not merged. Brief:
   15559785370407977450; fixed in 70b11c0 and the twenty runs started again from zero.
 - The gate prints a failing test's output and keeps its logs; `make test-seeds` and the
   gate's seed check cover the new pinned seed.
-- Verified: twenty independent runs 20/20 at 15/15; the pinned seed fails on the base and
-  passes on the branch; `a2-selffence` and the other four agent mutations are caught; the
-  gate passed twice in a row. Numbers and log paths are in the report.
+- Verified: twenty independent runs 20/20 at 15/15; the pinned seed fails on the base
+  (5 of 5 in all) and passes on the branch (3 of 3, and in `make test-seeds`);
+  `a2-selffence` is caught 4 of 4 and the other four agent mutations 2 of 2 each. The
+  gate was then run twice in a row on the final commit; its verdicts, and every log path,
+  are in the report (this file is part of the commit the gate checks, so it cannot hold
+  them).
 - No demo was run: the change touches test code, the Makefile's `test-seeds` target and
   the gate's scripts, and no file a demo builds or runs.
 
