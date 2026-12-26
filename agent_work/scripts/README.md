@@ -245,9 +245,13 @@ drivers live in `scripts/demo-sN.sh`, not here.
   with an input, resubmit and conflict, a failing job, a timeout, refused submits, a job too
   big for any node, `flame top`, `logs -f`, cancel, drain, `flame gc`) against a throwaway
   cluster from `scripts/lib-demo.sh` (own schema and bucket prefix, deleted on exit) and
-  prints the real output. Root, after `make deps-up build images`; one VM slot; about a
-  minute. Not a pass/fail harness: rerun it and diff against the guide when the CLI
-  changes. Last run: vm-1, 2026-12-23, Fable's review, on the branch with `main` merged in
-  (x86_64 only): all 45 commands ran with the exit statuses and outputs the guide quotes.
-  The review dropped the `--arch arm64` refusal probe (not in the guide; ARM is gone, PLAN.md
-  D26). Added by Opus 5.5, UX guide, 2026-12-23.
+  prints the real output. Since N6 it is also pass/fail for what scripts rely on: each
+  command whose exit status the guide states runs through `xc CODE …` (`PASS`/`FAIL
+  exit-code` lines), plus checks on `--attempt` extraction, `job ls --state`, an
+  `output_too_large` job that never prints `exit=`, `submit --wait`, `node drain` by prefix
+  and by name, and `drain --wait`; it ends `VERDICT: PASS|FAIL`. Root, after `make deps-up
+  build images`; one VM slot; about two minutes; run it under the gate lock. Last run:
+  vm-1, 2026-12-25, chunk n6 (Opus 5.5): `VERDICT: PASS` (log
+  `/root/runs/flamethrower-completeness-build-2026-12-25/n6-ux-walkthrough-1.log`).
+  Earlier: 2026-12-23, Fable's review: all 45 commands then ran with the exit statuses and
+  outputs the guide quoted. Added by Opus 5.5, UX guide, 2026-12-23.

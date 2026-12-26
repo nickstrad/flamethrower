@@ -1126,6 +1126,60 @@ func (q *Queries) ListJobs(ctx context.Context, arg ListJobsParams) ([]Job, erro
 	return items, nil
 }
 
+const listJobsInState = `-- name: ListJobsInState :many
+SELECT job_id, state, request_sha256, accepted_at, admit_deadline, spec, archs, requires, vcpus, mem_mib, disk_mib, timeout_s, max_attempts, max_dispatches, charged, dispatched, executions, decision, reason, winner, exit_code, decided_at, wait_reason FROM jobs WHERE state = $1 AND job_id > $2 ORDER BY job_id LIMIT $3
+`
+
+type ListJobsInStateParams struct {
+	State string
+	JobID string
+	Limit int32
+}
+
+func (q *Queries) ListJobsInState(ctx context.Context, arg ListJobsInStateParams) ([]Job, error) {
+	rows, err := q.db.Query(ctx, listJobsInState, arg.State, arg.JobID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Job
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.JobID,
+			&i.State,
+			&i.RequestSha256,
+			&i.AcceptedAt,
+			&i.AdmitDeadline,
+			&i.Spec,
+			&i.Archs,
+			&i.Requires,
+			&i.Vcpus,
+			&i.MemMib,
+			&i.DiskMib,
+			&i.TimeoutS,
+			&i.MaxAttempts,
+			&i.MaxDispatches,
+			&i.Charged,
+			&i.Dispatched,
+			&i.Executions,
+			&i.Decision,
+			&i.Reason,
+			&i.Winner,
+			&i.ExitCode,
+			&i.DecidedAt,
+			&i.WaitReason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodes = `-- name: ListNodes :many
 SELECT node_id, name, arch, capabilities, fc_version, cap_vcpus, cap_mem_mib, cap_disk_mib, state, session_id, last_seq, last_heartbeat_at, drain_deadline, registered_at FROM nodes ORDER BY name, node_id
 `

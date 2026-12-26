@@ -213,8 +213,11 @@ will not be lost, even if the control plane or its database is restarted or rebu
 
 **Options at submit time:**
 
-- `--wait`: stay attached and print the outcome when the job finishes, in the same form
-  as `flame job wait` (below).
+- `--wait`: stay attached until the job is final, print its result in the same form as
+  `flame job wait` (below) and exit with the code of its state (see "Exit codes"). The
+  wait has no limit of its own; `--wait-timeout 30m` gives up after 30 minutes with exit
+  status 4 and leaves the job running. Uploading inputs and sending the job are bounded
+  by 10 minutes, the wait is not.
 - `--json`: print `{"job_id", "spec"}` instead of the bare ID.
 - `--id JOB_ID`: send a submission again under the ID you were given. Submits are
   idempotent by ID: resending the same request returns the same job, never a second one.
@@ -245,6 +248,20 @@ flame: a command is required after --                  (exit status 2: a usage e
 `http://127.0.0.1:7700`, and presents the token in `FLAME_API_TOKEN`. Every command also
 takes `--json`.
 
+**Exit codes.** Scripts can branch on them; `flame --help` prints the same table.
+
+| Code | Meaning |
+|---|---|
+| 0 | success; for `job wait`, `job result` and `job submit --wait`: the job `SUCCEEDED` |
+| 1 | an error: a refused request, an unknown job or node, `flamed` or its stores unreachable |
+| 2 | usage: a bad flag or argument, or a node name or ID prefix that matches several nodes |
+| 3 | the job is `CANCELLED` (`job wait`, `job result`, `job submit --wait`) |
+| 4 | the job is not final yet: `--timeout` or `--wait-timeout` ran out, or `job result` or `job logs` asked for a job still running |
+| 5 | the job is `FAILED` (`job wait`, `job result`, `job submit --wait`) |
+
+A failed job is 5, not 1, so a script can tell "the job failed" from "the command could
+not find out".
+
 ## 5. What happens next
 
 ```text
@@ -265,16 +282,17 @@ PENDING ──a node claims it──▶ RUNNING ──▶ SUCCEEDED | FAILED | C
 non-zero is a failed attempt, and the job goes back to `PENDING` for another try until
 `--max-attempts` is used up. A command that always fails therefore runs `--max-attempts`
 times. Pass `--max-attempts 1` for work that should not be retried. A real failing job with
-`--max-attempts 2`:
+`--max-attempts 2` (its command is `sh -c 'echo failing on purpose; echo half >
+out/partial.txt; exit 7'`; sections 6 and 7 use it too):
 
 ```text
-$ flame job get 01a2a423eb2075c794070b6b87498e39
-job 01a2a423eb2075c794070b6b87498e39  FAILED
+$ flame job get 01a2aeddb1667733978836a9f275e487
+job 01a2aeddb1667733978836a9f275e487  FAILED
 charged 2/2  dispatched 2  executions 2
-result: attempts_exhausted exit=7
-#  ATTEMPT                           NODE      STATE   REASON
-1  01a2a423ebf17ceeaebd20a8be4c1cfb  010f686f  FAILED  exit_nonzero
-2  01a2a423f1eb7869b02adbd5957c00d8  010f686f  FAILED  exit_nonzero
+result: attempts_exhausted final_attempt=01a2aeddb81b7b78a059e6d4668fb225 attempt_reason=exit_nonzero attempt_exit_code=7
+#  ATTEMPT                           NODE      STATE   REASON        EXIT
+1  01a2aeddb21c7cf2adf6d4ff55eb7348  7ffc066a  FAILED  exit_nonzero  7
+2  01a2aeddb81b7b78a059e6d4668fb225  7ffc066a  FAILED  exit_nonzero  7
 ```
 
 **How each kind of attempt ending counts:**
@@ -296,12 +314,16 @@ in total, so endless drains cannot loop it forever.
 
 **When the job gives up**, its result reason says how:
 
-- `attempts_exhausted`: the charged attempts ran out. The result carries the exit code of
-  the last attempt that produced one; `-` if none did (a timeout, for example).
+- `attempts_exhausted`: the charged attempts ran out.
 - `dispatch_limit`: the 4 × limit was reached without running out of charged attempts.
 
-The result does not repeat *why* each attempt failed. That is on the attempt rows in
-`flame job get` (`exit_nonzero`, `run_timeout`, ...).
+Next to that, the result names the job's **final attempt** (the charged attempt that used
+up the budget) with that attempt's own reason and its command's exit code:
+`final_attempt=… attempt_reason=run_timeout attempt_exit_code=-`. A failed job never
+prints `exit=`: a command can exit 0 and its attempt still fail (`output_too_large`, for
+example), and the job has no exit status of its own. Every attempt's reason and exit code
+are on the attempt rows in `flame job get`. Results written before this field existed
+show `final_attempt=-`.
 
 **A late finisher can still win.** If a node was declared lost but had actually finished
 your command, its success is accepted as long as the job is still undecided, and the
@@ -348,29 +370,32 @@ $ flame job wait 01a2a423e1f87d279403cf2948878cf5
 01a2a423e1f87d279403cf2948878cf5 SUCCEEDED reason=succeeded exit=0 attempts=1
 ```
 
-It exits 0 for every final state, including `FAILED` and `CANCELLED`, so check the state
-word (or `--json`'s `state`) in scripts.
+It exits 0 only for `SUCCEEDED`: 5 for `FAILED`, 3 for `CANCELLED` (the "Exit codes"
+table in section 4). It waits as long as the job takes; `--timeout 10m` gives up after
+ten minutes with exit status 4. If `flamed` restarts meanwhile, the wait carries on.
 
 **`flame job history`** lists every transition of the job and its attempts, with the actor
 (`flamed` or the node's `agent`). It is the place to look when a job took longer than
 expected:
 
 ```text
-$ flame job history 01a2a423eb2075c794070b6b87498e39
+$ flame job history 01a2aeddb1667733978836a9f275e487
 AT            ACTOR   FROM        TO          REASON                ATTEMPT
-18:22:27.109  flamed              ADMITTING   submit
-18:22:27.118  flamed  ADMITTING   PENDING     spec_written
-18:22:27.303  flamed  PENDING     RUNNING     granted               01a2a423
-18:22:28.557  agent   LEASED      RUNNING     vm_started            01a2a423
-18:22:28.611  agent   RUNNING     FAILED      exit_nonzero          01a2a423
-18:22:28.611  flamed  RUNNING     PENDING     attempt_exit_nonzero
-18:22:28.840  flamed  PENDING     RUNNING     granted               01a2a423
-18:22:29.904  agent   LEASED      FAILED      exit_nonzero          01a2a423
-18:22:29.914  flamed  RUNNING     FINALIZING  decide_failure
-18:22:29.926  flamed  FINALIZING  FAILED      attempts_exhausted
+20:21:34.187  flamed              ADMITTING   submit
+20:21:34.195  flamed  ADMITTING   PENDING     spec_written
+20:21:34.357  flamed  PENDING     RUNNING     granted               01a2aeddb21c7cf2adf6d4ff55eb7348
+20:21:34.502  agent   LEASED      RUNNING     vm_started            01a2aeddb21c7cf2adf6d4ff55eb7348
+20:21:35.599  agent   RUNNING     FAILED      exit_nonzero          01a2aeddb21c7cf2adf6d4ff55eb7348
+20:21:35.599  flamed  RUNNING     PENDING     attempt_exit_nonzero
+20:21:35.896  flamed  PENDING     RUNNING     granted               01a2aeddb81b7b78a059e6d4668fb225
+20:21:36.546  agent   LEASED      RUNNING     vm_started            01a2aeddb81b7b78a059e6d4668fb225
+20:21:37.044  agent   RUNNING     FAILED      exit_nonzero          01a2aeddb81b7b78a059e6d4668fb225
+20:21:37.059  flamed  RUNNING     FINALIZING  decide_failure
+20:21:37.081  flamed  FINALIZING  FAILED      attempts_exhausted
 ```
 
-History is kept for 7 days after a job ends.
+History is kept for 7 days after a job ends. The ATTEMPT column is the attempt's full ID,
+which `job logs --attempt` and `job result --attempt` take (section 7).
 
 **`flame job logs -f`** follows the console of the job's current attempt as it runs, about
 2 seconds behind the guest. It exits by itself once the job is final and everything has
@@ -412,7 +437,9 @@ Capacity and use are `vCPUs / memory MiB / disk MiB`. A job reserves disk equal 
 `--output-mib` + `--log-mib` + `--scratch-mib`.
 
 **`flame job ls`** lists jobs in ID order (oldest first), 100 at a time. `--after JOB_ID`
-pages, and `--limit N` changes the page size. There is no filter by state.
+pages (the next page's `--after` is printed on stderr, and as `next` with `--json`), and
+`--limit N` changes the page size. `--state FAILED` (or any job state) lists only the jobs
+in that state.
 
 ## 7. Getting results
 
@@ -455,31 +482,62 @@ your command left in `/work/out`. Ownership and timestamps are not kept.
 ```
 
 **The finished log.** `flame job logs JOB_ID` (without `-f`) prints the console log of the
-winning attempt, or of the last attempt if the job did not succeed. Lines from the guest
+winning attempt, or of a failed job's final attempt. Lines from the guest
 kernel (`[    0.783678] reboot: Restarting system` after your command exits, and now and
 then a few boot messages at the start) appear around your own output; filter them with
 `grep -v '^\['` if they are in the way.
 
 **How failure is reported.** A failed job has a result too, with `state` `FAILED`, a reason
-(`attempts_exhausted` or `dispatch_limit`) and the last exit code. It has no output you can
-extract:
+(`attempts_exhausted` or `dispatch_limit`), and its final attempt with that attempt's
+reason and exit code (`final_attempt_id`, `final_attempt_reason`,
+`final_attempt_exit_code` in `--json`). `flame job result` exits 5. The job has no
+committed output; `--extract` says so and names the attempt whose output you can read:
 
 ```text
-$ flame job result 01a2a423eb2075c794070b6b87498e39 --extract ./out2
-01a2a423eb2075c794070b6b87498e39 FAILED reason=attempts_exhausted exit=7 charged=2 executions=2
-flame: job has no committed output
+$ flame job result 01a2aeddb1667733978836a9f275e487 --extract ./out2
+01a2aeddb1667733978836a9f275e487 FAILED reason=attempts_exhausted charged=2 executions=2 final_attempt=01a2aeddb81b7b78a059e6d4668fb225 attempt_reason=exit_nonzero attempt_exit_code=7
+flame: job 01a2aeddb1667733978836a9f275e487 FAILED with no committed output; its final attempt's output: flame job result 01a2aeddb1667733978836a9f275e487 --attempt 01a2aeddb81b7b78a059e6d4668fb225 --extract ./out2
 ```
 
-To find out why it failed, read `flame job get` (each attempt's reason) and
-`flame job logs` (what the last attempt printed).
+The final attempt's files are kept for as long as the result, like a winner's: garbage
+collection does not delete them.
 
-**Before the job is final**, `result` and `logs` (without `-f`) are refused:
+**Any attempt's log, outcome and output.** `--attempt` picks one attempt of the job: its
+ordinal (`2` or `#2`), its full ID (as `flame job get` and `flame job history` print it) or
+a unique prefix of the ID. It reaches every attempt whose files are still stored, whether
+it won, failed, was lost or is still running.
 
 ```text
-flame: not_terminal (not_found): job 01a2a4240943741ab8868338ffa96ea7 has no result yet
+$ flame job logs 01a2aeddb1667733978836a9f275e487 --attempt 1
+[    0.077959] SELinux: CONFIG_SECURITY_SELINUX_CHECKREQPROT_VALUE is non-zero.  This is deprecated and will be rejected in a future kernel release.
+[    0.077959] SELinux: https://github.com/SELinuxProject/selinux-kernel/wiki/DEPRECATE-checkreqprot
+[    0.081656] PCI: Fatal: No config space access function found
+failing on purpose
+[    0.891816] reboot: Restarting system
+$ flame job result 01a2aeddb1667733978836a9f275e487 --attempt 1
+01a2aeddb1667733978836a9f275e487 attempt 01a2aeddb21c7cf2adf6d4ff55eb7348 FAILED reason=exit_nonzero exit_code=7 output=2048 bytes log_segments=1
+$ flame job result 01a2aeddb1667733978836a9f275e487 --attempt '#2' --extract ./partial
+01a2aeddb1667733978836a9f275e487 attempt 01a2aeddb81b7b78a059e6d4668fb225 FAILED reason=exit_nonzero exit_code=7 output=2048 bytes log_segments=1
+extracted 1 entries to ./partial (sha256 verified)
+$ cat partial/partial.txt
+half
 ```
 
-Use `flame job wait` first, or `logs -f`.
+`job result --attempt` prints the attempt's own outcome (`--json`: its `outcome.json`)
+and exits 0 when it could read it. With `--extract` it unpacks that attempt's `out/`, after
+checking it against the digest in that attempt's outcome: this is how to get partial
+output from a failed attempt. An attempt with no outcome (still running, or lost before it
+reported) has a log but nothing to extract.
+
+**Before the job is final**, `result` and `logs` (without `-f` or `--attempt`) say the job
+is still running and exit 4:
+
+```text
+$ flame job result 01a2aeddd7927199a733fea16541c702
+flame: job 01a2aeddd7927199a733fea16541c702 is still PENDING and has no result yet; flame job wait 01a2aeddd7927199a733fea16541c702 waits for it
+```
+
+Use `flame job wait` first, `logs -f`, or `--attempt`.
 
 ## 8. Cancelling and draining
 
@@ -504,15 +562,20 @@ $ flame job cancel 01a2a423e1f87d279403cf2948878cf5
 01a2a423e1f87d279403cf2948878cf5 SUCCEEDED (succeeded)
 ```
 
-A cancelled job has no output.
+A cancelled job has no output. Like submit, `cancel` resends by itself for up to about two
+minutes when the control plane is unavailable or a reply is lost (`...; resending` on
+stderr): a cancel is answered with the published result however often it is sent.
 
-**Draining** is an operator action, but you will see its effects. `flame node drain NODE_ID`
+**Draining** is an operator action, but you will see its effects. `flame node drain NODE`
 tells a node to take no new work. Its running attempts get 60 seconds to finish. Whatever is
 still running then is handed back (`ABANDONED`, not charged) and runs again elsewhere from
 the start, and the node leaves (`LEFT` in `flame node ls`). Stopping an agent with SIGTERM
 does the same. For you, a drain is at worst a restart of your job that does not use up its
-attempts. `NODE_ID` is the full ID; `flame node ls` shows only its first 8 characters, and
-`flame node ls --json` shows it whole.
+attempts. `NODE` is the node's name, its full ID, or a unique prefix of the ID (the 8
+characters `flame node ls` shows are enough); a name or prefix that matches several nodes
+is refused with exit status 2 and the candidates listed. `drain` returns once the drain
+has started (`... drain started`); `drain --wait` returns when the node has left
+(`... drained: LEFT`), and `--timeout` bounds that wait (exit status 4).
 
 ## 9. A complete worked example
 
@@ -623,8 +686,9 @@ there), but the command runs as root. `make demo-image` repeats this with three 
 
 ## 10. Rough edges
 
-Friction found while checking this guide against the built CLI. Each is how the system
-behaves today, not a recommendation.
+Friction found while checking this guide against the built CLI. Each open item is how the
+system behaves today, not a recommendation. The numbering is stable: an item closed since
+is marked **Closed** with what changed and where, and keeps its number.
 
 1. There is no job file: a job exists only as `flame job submit` flags, so saving,
    reviewing or resubmitting a job definition means keeping the shell command.
@@ -633,21 +697,25 @@ behaves today, not a recommendation.
 3. Inputs must be single files with flat names; directories have to be packed first.
 4. The default `--max-attempts 3` retries ordinary non-zero exits, so a broken command runs
    three times before the job fails.
-5. A failed job's result says `attempts_exhausted`, not why. The cause is only on the
-   attempt rows (`flame job get`).
-6. A failed attempt's `out/` is stored, but `flame job result --extract` refuses it ("job
-   has no committed output"); there is no CLI way to get partial output from a failure.
-7. Operator GC (`flamed gc --delete`) deletes the files of every attempt that did not
-   win, including the last attempt of a failed job, so `flame job logs` for a failed job
-   can come back empty afterwards.
-8. `flame job result` and `flame job logs` (without `-f`) fail with
-   `not_terminal (not_found)` until the job is final. "Not found" reads as if the job does
-   not exist.
-9. `flame job wait`, `flame job result` and `submit --wait` exit 0 for `FAILED` and
-   `CANCELLED` jobs; scripts must parse the state.
-10. `flame job submit --wait` gives up after 10 minutes in total, upload included, with a
-    deadline error, even when the job is still running. `flame job wait`
-    has no limit and no `--timeout` flag.
+5. **Closed (N6, D41).** A failed job's result now names its final attempt with that
+   attempt's reason and exit code next to `attempts_exhausted` (section 5). Was: the cause
+   was only on the attempt rows.
+6. **Closed (N6).** `flame job result --attempt N --extract DIR` unpacks any attempt's
+   stored `out/`, checked against that attempt's outcome (section 7). Was: no CLI way to
+   get partial output from a failure.
+7. **Closed (N6, D41).** GC keeps a failed job's final attempt like a winner, so
+   `flame job logs` of a failed job still prints it after `flamed gc --delete`. Earlier
+   attempts that did not win are still collected. Was: GC deleted the last attempt of a
+   failed job too.
+8. **Closed (N6).** A job that exists and is not final is answered `409 not_terminal`
+   (kind `conflict`); the CLI says the job is still running and exits 4. Was:
+   `not_terminal (not_found)`, which read as if the job did not exist.
+9. **Closed (N6).** `job wait`, `job result` and `submit --wait` exit 0 only for
+   `SUCCEEDED`, 5 for `FAILED`, 3 for `CANCELLED`, 4 when not final (section 4, "Exit
+   codes"). Was: 0 for every final state.
+10. **Closed (N6).** `submit --wait` waits until the job is final unless `--wait-timeout`
+    is given, and `job wait` has `--timeout`; both exit 4 when it runs out. Was: submit
+    gave up after 10 minutes in total; wait had no bound.
 11. The counters are named differently in each view: `attempts=` in `wait` is
     *dispatched*, `charged` is 0 on a success, and `executions` is attempts that started
     the command.
@@ -660,9 +728,10 @@ behaves today, not a recommendation.
 14. `flame job logs -f` replays from the start of each new attempt, so a retried job's
     followed output repeats lines.
 15. Error messages repeat themselves: `validation (validation): validation: ...`.
-16. `flame node ls` shows 8-character node IDs, but `flame node drain` and `evict` need
-    the full ID from `--json`.
-17. `flame job ls` has no filter by state and lists by ID only.
+16. **Closed (N6).** `node drain` and `evict` take a node name or a unique ID prefix; an
+    ambiguous one is refused with the candidates (section 8). Was: the full ID only.
+17. **Closed (N6).** `flame job ls --state STATE`, filtered by `flamed` and paged
+    (section 6). It still lists by ID only.
 18. The stage and collect budgets (2 minutes each) cannot be set per job. A very large
     input on a slow link fails `stage_timeout` and is retried with the same budget.
 19. `flame job result --extract` holds the whole output in memory before unpacking it (up
@@ -670,15 +739,14 @@ behaves today, not a recommendation.
 20. `flame image get` prints only JSON, with or without `--json`.
 21. `flame job history` mixes job transitions (`PENDING → RUNNING`) and attempt
     transitions (`LEASED → RUNNING`) in the same FROM/TO columns.
-22. `flame node drain` prints `... drained` as soon as the drain starts; the node keeps
-    running work for up to 60 seconds afterwards.
+22. **Closed (N6).** `node drain` says `drain started`; `drain --wait` returns when the
+    node has left (section 8). Was: `... drained` as soon as the drain started.
 23. Looking up something that does not exist is answered with internals: `flame job get`
     on an unknown job ID prints `not_found (not_found): not found: no rows in result set`,
     and `flame image get` on an unknown tag prints an object-store key with `HTTP 404
     NoSuchKey`.
-24. A failed job can report `exit=0`: when the command succeeded but the attempt failed
-    afterwards (`output_too_large`, for example), the result is `FAILED
-    reason=attempts_exhausted exit=0`.
-25. Once a job is final, `flame job logs` prints one attempt only (the winner, or the last).
-    There is no way to choose an attempt, so the log of an earlier failed attempt of a job
-    that later succeeded cannot be read through the CLI.
+24. **Closed (N6, D41).** A failed job never prints `exit=`; it prints its final
+    attempt's reason and exit code (`attempt_reason=output_too_large
+    attempt_exit_code=0`). Was: `FAILED reason=attempts_exhausted exit=0`.
+25. **Closed (N6).** `flame job logs --attempt N` prints any attempt's log whose files are
+    stored (section 7). Was: one attempt only.

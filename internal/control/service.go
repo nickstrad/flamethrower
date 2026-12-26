@@ -396,6 +396,14 @@ func (s *Service) Decide(ctx context.Context, job domain.JobID, p DecideProposal
 					break
 				}
 			}
+			// D41: name the final charged attempt with its own reason and exit code.
+			if fa := finalCharged(atts, p.Charged); fa != nil {
+				id := fa.AttemptID
+				res.FinalAttemptID, res.FinalAttemptReason, res.FinalAttemptExitCode = &id, fa.Reason, fa.ExitCode
+				if res.FinalAttemptReason == "" {
+					res.FinalAttemptReason = "lost"
+				}
+			}
 		case "cancel":
 			res.State, res.Reason = domain.JobCancelled, domain.ReasonCancelled
 		}
@@ -410,6 +418,38 @@ func (s *Service) Decide(ctx context.Context, job domain.JobID, p DecideProposal
 	}
 	s.crash("decide.after_intent")
 	return s.publish(ctx, row)
+}
+
+// charged reports whether an attempt row has been charged to its job: settled in a
+// charged end state. Called only before the job is decided, when every settled
+// FAILED, TIMED_OUT or LOST attempt was charged (SettleFailure).
+func charged(a AttemptRow) bool {
+	switch a.State {
+	case domain.AttemptFailed, domain.AttemptTimedOut, domain.AttemptLost:
+		return a.Settled
+	}
+	return false
+}
+
+// finalCharged is the attempt a failure result names (D41): the one the proposer just
+// charged if it says so and it is charged, otherwise the charged attempt with the
+// highest ordinal; nil if no attempt was charged (a dispatch limit reached by
+// hand-backs only).
+func finalCharged(atts []AttemptRow, just *domain.AttemptID) *AttemptRow {
+	var last *AttemptRow
+	for i := range atts {
+		a := &atts[i]
+		if !charged(*a) {
+			continue
+		}
+		if just != nil && a.AttemptID == *just {
+			return a
+		}
+		if last == nil || a.Ordinal > last.Ordinal {
+			last = a
+		}
+	}
+	return last
 }
 
 // publish runs steps 2 and 3 of Decide for a row holding a decision.
@@ -573,7 +613,8 @@ func (s *Service) settleLost(ctx context.Context, a AttemptRow) error {
 		s.stats.attemptEnded(a.AttemptID, completionLost)
 	}
 	if spent != "" {
-		if _, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent}); err != nil && !isNotEligible(err) {
+		aid := a.AttemptID
+		if _, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent, Charged: &aid}); err != nil && !isNotEligible(err) {
 			return err
 		}
 	}
@@ -644,7 +685,7 @@ func (s *Service) Complete(ctx context.Context, aid domain.AttemptID) (CompleteA
 		}
 		s.crash("complete.after_charge")
 		if spent != "" {
-			res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent})
+			res, err := s.Decide(ctx, a.JobID, DecideProposal{Kind: "failure", Reason: spent, Charged: &aid})
 			if err != nil && !isNotEligible(err) {
 				return CompleteAnswer{}, err
 			}

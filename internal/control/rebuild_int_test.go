@@ -3,8 +3,10 @@
 // cancelled — dropping Postgres and running Rebuild on an empty schema yields exactly the
 // PLAN.md section 3.2 projection of the bucket (I10), and a second Rebuild changes
 // nothing. Offline GC never deletes a spec, a result, an image manifest, a winning
-// attempt's files or a blob a spec or manifest reaches (I14), and the maintenance lock
-// keeps a destructive GC and a serving flamed apart.
+// attempt's files, the final attempt a failed result names (D41), or a blob a spec or
+// manifest reaches (I14), and the maintenance lock keeps a destructive GC and a serving
+// flamed apart. A failed result names its final charged attempt with that attempt's
+// reason and exit code (D41).
 // How: rapid draws a history per job, driven through the real Service on real Postgres
 // and the in-memory store with the fake agent; the expected projection is computed here
 // from the bucket alone, not from the old database. What it does not prove: rebuild on
@@ -143,6 +145,7 @@ func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
 		return gs[0].AttemptID
 	}
 	var pending []int
+	finals := map[domain.JobID]domain.AttemptID{} // fateFail: the attempt the result must name
 	for i, f := range fates {
 		if f == fatePending {
 			pending = append(pending, i)
@@ -170,6 +173,7 @@ func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
 		case fateFail:
 			e.writeOutcome(t, ctx, id, a, n, false)
 			mustComplete(t, ctx, e, a)
+			finals[id] = a
 		case fateLostNoObjects:
 			// The lease lapses with nothing uploaded; the job goes back to PENDING and
 			// its second attempt succeeds.
@@ -259,6 +263,16 @@ func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
 			mustKeep[domain.OutcomeKey(id, aid).String()] = true
 			mustKeep[domain.OutputKey(id, aid).String()] = true
 		}
+		// D41: a failed job's final attempt keeps every file it has (a failed outcome
+		// here writes outcome.json only).
+		if a, ok := finals[id]; ok {
+			for _, k := range listKeys(t, ctx, e.raw, domain.AttemptPrefix(id, a)) {
+				mustKeep[k] = true
+			}
+			if !mustKeep[domain.OutcomeKey(id, a).String()] {
+				t.Fatalf("the failed final attempt %s has no outcome.json to keep", a)
+			}
+		}
 		sb, _, _ := e.raw.Get(ctx, domain.SpecKey(id).String(), domain.MaxSpecBytes)
 		sp, _ := domain.DecodeSpec(sb)
 		for _, x := range sp.Image.Archs {
@@ -301,6 +315,23 @@ func rebuildGCCase(t pgstoretest.T, url string, fates []int) {
 	again, err := svc2.PlanGC(ctx)
 	if err != nil || len(again.Keys()) != 0 {
 		t.Fatalf("GC left %v (%v)", again.Keys(), err)
+	}
+
+	// D41: each failed result names its final charged attempt, with that attempt's own
+	// reason and exit code (outcomeFor writes exit_nonzero, exit 1).
+	for id, a := range finals {
+		rb, _, err := e.raw.Get(ctx, domain.ResultKey(id).String(), domain.MaxResultBytes)
+		if err != nil {
+			t.Fatalf("read result of %s: %v", id, err)
+		}
+		r, err := domain.DecodeResult(rb)
+		if err != nil {
+			t.Fatalf("decode result of %s: %v", id, err)
+		}
+		if r.State != domain.JobFailed || r.FinalAttemptID == nil || *r.FinalAttemptID != a ||
+			r.FinalAttemptReason != domain.ReasonExitNonzero || r.FinalAttemptExitCode == nil || *r.FinalAttemptExitCode != 1 {
+			t.Fatalf("D41: failed result of %s does not name its final attempt %s with exit_nonzero, exit 1:\n%s", id, a, rb)
+		}
 	}
 }
 

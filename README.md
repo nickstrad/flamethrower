@@ -58,8 +58,18 @@ bin/flame-agent --state-dir /tmp/agent1 --vcpus 2 --mem-mib 1024 &
 bin/flame image push demo:v1 images/out/x86_64
 bin/flame job submit --wait --image demo:v1 -- sh -c 'uname -a > out/u.txt'
 bin/flame job logs -f <job_id>; bin/flame job result <job_id> --extract /tmp/out
-bin/flame node ls; bin/flame node drain <node_id>; bin/flame job cancel <job_id>; bin/flame gc
+bin/flame node ls; bin/flame node drain --wait <name|id-prefix>; bin/flame job cancel <job_id>; bin/flame gc
 ```
+
+Scripting the CLI (N6): `job wait [--timeout D]`, `job result` and `job submit --wait
+[--wait-timeout D]` exit 0 only for `SUCCEEDED`, 5 for `FAILED`, 3 for `CANCELLED` and 4
+when the job is not terminal yet (a timeout, or `result`/`logs` of a running job); 1 is
+any other error and 2 a usage error (`flame --help` prints the table). A failed job's
+result names its final attempt with that attempt's reason and exit code (PLAN.md D41).
+`job logs --attempt N|ID` and `job result --attempt N|ID [--extract DIR]` read any
+attempt whose files are stored; `job ls --state STATE` filters; node commands take a
+name or a unique ID prefix; `job cancel` resends on an infrastructure error. The full
+walk-through: [docs/ux-work-guide.md](docs/ux-work-guide.md).
 
 Operating details (every variable, crash point and route): [docs/knowledge/operating-flamethrower.md](docs/knowledge/operating-flamethrower.md).
 Systemd packaging for nodes: `deploy/systemd/`.

@@ -209,6 +209,10 @@ type DecideProposal struct {
 	Attempt domain.AttemptID
 	Outcome *domain.Outcome // success: the verified outcome
 	Reason  string          // failure: attempts_exhausted / dispatch_limit
+	// Charged (failure) is the attempt whose charge spent the budget, when the proposer
+	// just charged one; the result names it as the final attempt (D41). Absent, the
+	// result names the job's last charged attempt, if it has one.
+	Charged *domain.AttemptID
 }
 
 // Store is the Postgres side of the control plane. Every method is one short transaction
@@ -227,6 +231,8 @@ type Store interface {
 
 	GetJob(ctx context.Context, id domain.JobID) (JobRow, error)
 	ListJobs(ctx context.Context, after string, limit int) ([]JobRow, error)
+	// ListJobsInState is ListJobs keeping only jobs in state ("" keeps every job).
+	ListJobsInState(ctx context.Context, state domain.JobState, after string, limit int) ([]JobRow, error)
 	JobAttempts(ctx context.Context, id domain.JobID) ([]AttemptRow, error)
 	Events(ctx context.Context, id domain.JobID, limit int) ([]Event, error)
 	GetAttempt(ctx context.Context, id domain.AttemptID) (AttemptRow, error)

@@ -29,6 +29,9 @@ SELECT * FROM jobs WHERE state = 'ADMITTING' AND admit_deadline <= $1 ORDER BY a
 -- name: ListJobs :many
 SELECT * FROM jobs WHERE job_id > $1 ORDER BY job_id LIMIT $2;
 
+-- name: ListJobsInState :many
+SELECT * FROM jobs WHERE state = $1 AND job_id > $2 ORDER BY job_id LIMIT $3;
+
 -- name: SetJobState :execrows
 UPDATE jobs SET state = sqlc.arg(to_state) WHERE job_id = $1 AND state = sqlc.arg(from_state);
 

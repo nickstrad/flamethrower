@@ -397,6 +397,12 @@ func (o Outcome) Validate() error {
 func (o Outcome) Success() bool { return o.State == AttemptSucceeded && o.OutputDigest != nil }
 
 // Result is jobs/<id>/result.json, the terminal record. Its bytes never change (I4).
+//
+// The FinalAttempt fields (D41) are set only on a FAILED result decided after they were
+// added: the job's final charged attempt, and that attempt's own reason and exit code,
+// next to the job-level reason. They come last and are omitted when empty, so a result
+// without them encodes exactly as it did before they existed, and an older result
+// decodes as it always did.
 type Result struct {
 	Version         int        `json:"version"`
 	JobID           JobID      `json:"job_id"`
@@ -410,6 +416,20 @@ type Result struct {
 	Dispatches      int        `json:"dispatches"`
 	DecidedAt       time.Time  `json:"decided_at"`
 	Epoch           EpochID    `json:"epoch"`
+
+	FinalAttemptID       *AttemptID `json:"final_attempt_id,omitempty"`
+	FinalAttemptReason   string     `json:"final_attempt_reason,omitempty"`
+	FinalAttemptExitCode *int32     `json:"final_attempt_exit_code,omitempty"`
+}
+
+// KeptAttempt is the attempt whose files a result keeps (GC and retention never delete
+// them): the winner of a success, or the final charged attempt a failure names (D41).
+// Nil when the result names neither.
+func (r Result) KeptAttempt() *AttemptID {
+	if r.WinningAttempt != nil {
+		return r.WinningAttempt
+	}
+	return r.FinalAttemptID
 }
 
 // Validate checks a decoded result.
@@ -419,6 +439,12 @@ func (r Result) Validate() error {
 	}
 	if r.State == JobSucceeded && (r.WinningAttempt == nil || r.OutputDigest == nil) {
 		return vErr("a successful result names its winner and output digest")
+	}
+	if r.FinalAttemptID == nil && (r.FinalAttemptReason != "" || r.FinalAttemptExitCode != nil) {
+		return vErr("a final attempt's reason or exit code without its ID")
+	}
+	if r.FinalAttemptID != nil && (r.State != JobFailed || r.FinalAttemptID.IsZero() || r.FinalAttemptReason == "") {
+		return vErr("only a failed result names a final attempt, with its reason")
 	}
 	return nil
 }

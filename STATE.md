@@ -99,6 +99,11 @@ and not built. The gate also runs in GitHub Actions (`.github/workflows/gate.yml
   `docker save` archive or an OCI layout → ext4 with `flame-init`, no root, nothing from
   the input executed, hostile archives refused), `GET /v1/images` and `flame image ls`,
   `make demo-image`; `images/build-images.sh` stays the base image's bootstrap.
+  Chunk `n6` (merge 2ecd55f, Opus 5.5 built, Fable reviewed, `n6-review.md`): exit codes a
+  script can read (0 succeeded, 3 cancelled, 4 not terminal yet, 5 failed), `409
+  not_terminal`, `job ls --state`, `--attempt` on `job logs` and `job result`, node
+  commands by name or ID prefix, `node drain --wait`, cancel resends; D41: a failed
+  `result.json` names its final attempt, and GC keeps that attempt's files.
 
 ## In progress — the completeness program (started 2026-12-25)
 
@@ -130,15 +135,16 @@ N4 and N6, with CI and the diagrams first.
 |---|---|---|---|
 | `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
 | `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
-| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repair committed at c95978c (gate PASS, not pushed, no report) when its builder died with the sign-in at 21:55 UTC. **Re-dispatched once** 22:20 UTC to finish the acceptance chain, push and report; then Astra's confirm |
-| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | repaired (514113e); Astra's confirm: FINDINGS (one regression from the repair; a harness seed owned by `n5-flake`). **Arbitrated by Wonder Full** (Astra being a party): ADOPT WITH CHANGES, `n5-control-arbitration.log`. Waits for `n5-flake` to land; then one fenced repair (the empty-reason counter, two notes, merge of `main`), seed 5010795166676277544 and the gate on the combined head, one limited Astra confirm. Not a PASS then: held for Nick, no further rounds |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repaired and pushed (b68bb10; `n5-flake-repair-report.md`); Astra's confirm: FINDINGS again (`n5-flake-confirm.md`: finding 1 open for evict and supersede; two should-fix in the gate scripts). **Arbitrated by Wonder Full**: ADOPT WITH CHANGES (end of `n5-flake-arbitration.log`): one fenced second repair, test code and scripts only, then one limited Astra confirm; not a PASS then means held for Nick, with `n5-control` and what queues behind it. **Second repair building** (`n5-flake-repair2-brief.md`, dispatched 00:20 UTC 2026-12-26) |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | repaired (514113e); Astra's confirm: FINDINGS (one regression from the repair; a harness seed owned by `n5-flake`). **Arbitrated by Wonder Full** (Astra being a party): ADOPT WITH CHANGES, `n5-control-arbitration.log`. Waits for `n5-flake` to land; then one fenced repair (brief ready: `n5-control-repair2-brief.md`) (the empty-reason counter, two notes, merge of `main`), seed 5010795166676277544 and the gate on the combined head, one limited Astra confirm. Not a PASS then: held for Nick, no further rounds |
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). Lands after `n5-control`: its migration `00003` becomes `00004`, `SchemaVersion` 4, at the merge |
 | `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). Lands after `n2-code` |
 | `n1` | the two-host leg (D40) | Fable → Astra | building, stacked on `completeness/n2-install`. First builder died with the sign-in 35 minutes in, leaving uncommitted edits in `wt-n1`; **re-dispatched once** 22:20 UTC with that context |
-| `n6` | CLI for scripts, D41 | Opus → Fable | built (d398c15, pushed; its third gate PASS) but no report when its builder died with the sign-in; **re-dispatched once** 22:20 UTC to verify against the brief and report; then Fable's review |
+| `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
+| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | building, stacked on `completeness/n5-flake` b68bb10; brief `fence-oracle-brief.md` |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
@@ -147,6 +153,13 @@ N4 and N6, with CI and the diagrams first.
    shared), on disjoint file sets.
 2. Final report: `/root/runs/flamethrower-completeness-build-2026-12-25/final-report.md`.
 3. Parked by Nick (2026-12-23), not to be started: slice 9 (power loss; I15).
+
+**Red run on the `n6` merge (2026-12-25).** Actions run 51859208543 on cbe2533 failed
+`TestAgentAgainstControlPlane/drain` with "VM … still running 8.75s after the last accepted
+heartbeat (SelfFence 8s)" (seed 16375349014140196050); its one rerun was green. Diagnosis
+(`ci-n6-red/diagnosis.md` in the run directory): a defect in the test's oracle, in neither
+`n6` nor the agent, and not fixed by `n5-flake`. Chunk `fence-oracle` fixes it. Until that
+lands, a gate or Actions run that fails only with this signature is rerun once and recorded.
 
 Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout` 14/15
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
