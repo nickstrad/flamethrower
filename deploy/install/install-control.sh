@@ -122,10 +122,17 @@ if [ -n "$UNINSTALL" ]; then
   [ -n "$recorded" ] && ENVF=$recorded
   $SYSTEMCTL stop "$NAME.service" "$STACK.service" >/dev/null 2>&1 || true
   if [ -x "$PREFIX/bin/flame-stack" ] && [ -f "$ENVF" ]; then
+    # Fail closed: flame-stack and control.env are what removes the stores. If that fails
+    # (Docker not answering, a container that will not stop), stop here with the install
+    # still in place, so the same command can be run again once the cause is fixed.
     if [ -n "$PURGE" ]; then
-      "$PREFIX/bin/flame-stack" --env "$ENVF" --yes purge && say "stores removed with their data volumes (--purge)"
+      "$PREFIX/bin/flame-stack" --env "$ENVF" --yes purge \
+        || die "the stores could not be removed (flame-stack purge failed); the install under $PREFIX is kept: fix the cause and run the same command again"
+      say "stores removed with their data volumes (--purge)"
     else
-      "$PREFIX/bin/flame-stack" --env "$ENVF" down && say "stores' containers removed; data volumes kept (--purge deletes them)"
+      "$PREFIX/bin/flame-stack" --env "$ENVF" down \
+        || die "the stores' containers could not be removed (flame-stack down failed); the install under $PREFIX is kept: fix the cause and run the same command again"
+      say "stores' containers removed; data volumes kept (--purge deletes them)"
     fi
   fi
   uninstall_manifest
