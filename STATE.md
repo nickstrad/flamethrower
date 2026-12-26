@@ -140,11 +140,12 @@ N4 and N6, with CI and the diagrams first.
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). Lands after `n5-control`: its migration `00003` becomes `00004`, `SchemaVersion` 4, at the merge |
 | `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). Lands after `n2-code` |
-| `n1` | the two-host leg (D40) | Fable → Astra | building, stacked on `completeness/n2-install`. First builder died with the sign-in 35 minutes in, leaving uncommitted edits in `wt-n1`; **re-dispatched once** 22:20 UTC with that context |
+| `n1` | the two-host leg (D40) | Fable → Astra | built (d5d4e75, stacked on `completeness/n2-install`): `make demo-cluster` PASS twice (control plane on nickstradlab, agents on vm-1); the agent-on-the-lab leg is PENDING, staged for Nick. Astra: FINDINGS (`n1-review.md`: 3 blocking — a sudoers recommendation in the staged target, teardown losing its recovery material, and a gate miss owned by `disrupt-coverage`; 7 should-fix). **Repair round building** (`n1-repair-brief.md`, dispatched 01:25 UTC 2026-12-26), then Astra's confirm. Lands after `n2-install` |
 | `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
-| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | building, stacked on `completeness/n5-flake` b68bb10; brief `fence-oracle-brief.md` |
+| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | built (27c30a9, stacked on `completeness/n5-flake` b68bb10); review PASS (`fence-oracle-review.md`). Lands after `n5-flake`; the two edit the same test file, resolved at the merge |
+| `disrupt-coverage` | `TestModelControlPlane_Disruptions` reaches some required regions by luck (14/15, `never reached: disrupt: fault GetStream`, in Astra's gate on `n1`); measure and fix the thin margins, test only | Opus → Fable | building from `main` (`disrupt-coverage-brief.md`, dispatched 01:25 UTC 2026-12-26) |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
@@ -160,6 +161,8 @@ heartbeat (SelfFence 8s)" (seed 16375349014140196050); its one rerun was green. 
 (`ci-n6-red/diagnosis.md` in the run directory): a defect in the test's oracle, in neither
 `n6` nor the agent, and not fixed by `n5-flake`. Chunk `fence-oracle` fixes it. Until that
 lands, a gate or Actions run that fails only with this signature is rerun once and recorded.
+
+Until `disrupt-coverage` lands, a gate that fails only with `TestModelControlPlane_Disruptions` one region short is rerun once and recorded.
 
 Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout` 14/15
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
