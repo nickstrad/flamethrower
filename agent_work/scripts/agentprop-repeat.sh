@@ -18,8 +18,11 @@
 # no test to run): the default whole-property run must print the property's own PASS line
 # and its coverage line `MODEL COVERAGE TestAgentAgainstControlPlane: N/N` with both
 # numbers equal; a run narrowed with --run must print a top-level `--- PASS:` line, and
-# full coverage if it prints a numeric coverage line at all. The summary line says why a
-# run was BAD. `--judge RC LOG` applies that verdict to an existing log and go test exit
+# full coverage if it prints a numeric coverage line at all. A --run that names a subtest
+# (`^Test$/^group$`) must also print the PASS line of a subtest it selects, and no run may
+# print go test's "no tests to run": with a group selector that matches nothing Go still
+# runs the parent test, which passes having run nothing ("not judged (0 of 3 groups ran)";
+# Astra's confirm review of n5-flake, finding 3). The summary line says why a run was BAD. `--judge RC LOG` applies that verdict to an existing log and go test exit
 # status without running anything (gate-selftest.sh feeds it canned logs; combine with
 # --run to judge a narrowed run). --tree runs another checkout (a scratch
 # worktree of the base shows what the code before a change did); --overlay passes a
@@ -43,6 +46,24 @@ while [ $# -gt 0 ]; do
     *) break ;;
   esac
 done
+# passed_selected LOG: did a subtest that $RUN selects print a PASS line? go test matches
+# each /-separated element of -run against the same level of the test's name; so does this
+# (with grep -E, which reads the selectors used here as Go does).
+passed_selected() {
+  local name pat i ok
+  local -a pats names
+  IFS=/ read -r -a pats <<<"$RUN"
+  while read -r name; do
+    IFS=/ read -r -a names <<<"$name"
+    [ "${#names[@]}" -ge "${#pats[@]}" ] || continue
+    ok=1
+    for i in "${!pats[@]}"; do
+      grep -qE -- "${pats[$i]}" <<<"${names[$i]}" || { ok=0; break; }
+    done
+    [ $ok = 1 ] && return 0
+  done < <(sed -n 's/^ *--- PASS: \([^ ]*\) .*/\1/p' "$1")
+  return 1
+}
 # judge RC LOG: is this log, with this go test exit status, a run that passed? Sets WHY
 # when it is not.
 judge() {
@@ -56,6 +77,8 @@ judge() {
     [ -n "$n" ] || { WHY="no numeric coverage verdict for $PROP"; return 1; }
   else
     grep -q -- '^--- PASS: ' "$log" || { WHY="no test passed (did -run $RUN select one?)"; return 1; }
+    if grep -q -- 'no tests to run' "$log"; then WHY="go test says no tests to run (did -run $RUN select one?)"; return 1; fi
+    case $RUN in */*) passed_selected "$log" || { WHY="no subtest selected by -run $RUN passed (did it select one?)"; return 1; } ;; esac
   fi
   if [ -n "$n" ] && [ "${n%/*}" != "${n#*/}" ]; then WHY="coverage $n"; return 1; fi
   return 0
