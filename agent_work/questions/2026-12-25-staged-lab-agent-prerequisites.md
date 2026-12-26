@@ -1,25 +1,30 @@
-# The staged agent on nickstradlab: which access does it really need?
+# The staged agent on nickstradlab: what it waits for
 
-Marked: owner (Nick), with a note for the planner. Filed by Fable 5.2, chunk n1, 2026-12-25 UTC.
+Marked: owner (Nick), with a note for the planner. Filed by Fable 5.2, chunk n1, 2026-12-25 UTC;
+rewritten in the n1 repair round, 2026-12-26 UTC, after Astra's review (finding 1).
 
-PLAN.md D40 says an agent on nickstradlab waits on `sudo usermod -aG kvm nick`, then the
-node install as root. Building `make demo-cluster-lab-agent` showed the two are not the
-same kind of need:
+PLAN.md D40 names an agent on nickstradlab as a staged leg. Building the probe for it
+showed what the leg really waits for:
 
 - `flame-agent` as shipped runs as root under a system unit (the jailer needs root, D36).
-  Root opens `/dev/kvm` whatever groups `nick` is in. The `kvm` group matters only for
-  `flame preflight` or `flame run-local` run as `nick`.
-- What the leg cannot do without is **root for `install-node.sh`** on that host, without a
-  prompt if a harness on vm-1 is to drive it. `nick` has `sudo` with a password only.
+  Root opens `/dev/kvm` whatever groups the login user is in; the `kvm` group matters only
+  for `flame preflight` or `flame run-local` run as that user.
+- So the leg waits for a **node installed on that host by its administrator, as root, from
+  a release directory that root owns** (docs/runbook.md, "Add a node"), or for another
+  bounded method the owner approves. That is the owner's gate. This repository does not
+  open it and does not suggest how to.
 
-`scripts/demo-cluster-lab-agent.sh` checks both and prints the commands for both. The
-sudo it asks for is one sudoers line limited to the installer's path under the release
-directory, with `SETENV` for the two tokens:
+The first version of this note, and of `scripts/demo-cluster-lab-agent.sh`, proposed a
+privilege grant for the unprivileged user over an installer in that user's own home
+directory. That was wrong and is withdrawn: the user who can rewrite the file would choose
+what root runs. It was never applied on the host (the reviewer confirmed no privilege
+change was made, and none was made in the repair).
 
-    nick ALL=(root) NOPASSWD:SETENV: /home/nick/flamethrower/rel/install-node.sh
+State now: `make demo-cluster-lab-agent` is a read-only probe that always prints
+`VERDICT: PENDING`. The half that would have installed a node there and run a job was never
+executed and has been deleted. If the owner installs a node there, the leg still needs to be
+written (a job submitted from vm-1 that must run on that node) and reviewed before it can
+report anything but `PENDING`.
 
-What would settle it: Nick either grants that line (and the group, as D40 says) for the
-length of one run, or runs the node install by hand as root and the harness is changed to
-check an agent that is already there. A node on the lab also puts Firecracker VMs beside
-k3s on a 13 GiB host; whether that is wanted at all is Nick's call. The half of the script
-that runs once access exists has never run.
+Also the owner's call, unchanged: a node on the lab puts Firecracker VMs beside k3s on a
+13 GiB host; whether that is wanted at all.
