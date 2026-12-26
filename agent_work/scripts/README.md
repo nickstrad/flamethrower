@@ -93,15 +93,17 @@ drivers live in `scripts/demo-sN.sh`, not here.
 - `gate-checks.sh` — the gate's verdicts on test logs as shell functions (skip allowlist,
   tests ran, pinned seeds, SeaweedFS restart, model coverage) and `gate_show_failures LOG
   [MAX]`, which prints each failing test's output from a `go test -v` log (also a panic's
-  trace and a build error; output over MAX lines loses its passing subtests' lines first
-  and only then the middle of what the failing subtests said, so one assertion between
-  long passing siblings stays); `gate.sh` sources it, it is
+  trace and a build error; output over MAX lines loses its passing subtests' lines first,
+  their result lines included, and only then the middle of what the failing subtests
+  said, so one assertion among long or many passing siblings stays); `gate.sh` sources it, it is
   not run by itself. `GATE_SEED_TESTS` lists the tests `make test-seeds` must pass: add a
   seed to the Makefile target and its test there. Change a check here and add its negative
   case to `gate-selftest.sh`. Last run: 2026-12-25, through `gate-selftest.sh`. Added by
   Sonnet 5.6, strengthen step 5, 2026-12-23; seeds list and `gate_show_failures` by Fable
   5.2, chunk n5-flake, 2026-12-25; failing subtests kept first by Fable 5.2, n5-flake
-  repair round after Astra's review, 2026-12-25.
+  repair round after Astra's review, 2026-12-25; passing result lines no longer count
+  against the failure's lines, Fable 5.2, second repair after Astra's confirm review,
+  2026-12-26 (last run then, through `gate-selftest.sh`).
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
@@ -113,7 +115,13 @@ drivers live in `scripts/demo-sN.sh`, not here.
   2026-12-25: `VERDICT: PASS` (70 cases) with the legs for Astra's findings 2 and 3: a
   failing subtest's only assertion between long passing siblings is shown, and
   `agentprop-repeat.sh --judge` rejects a run in which the property was skipped; on the
-  scripts before the repair those legs fail. Before that, 2026-12-23: 22 cases.
+  scripts before the repair those legs fail. Second repair, Fable 5.2, 2026-12-26:
+  `VERDICT: PASS` (80 cases) with the legs for the confirm review's findings 2 and 3:
+  one failing subtest before 200 empty passing ones keeps its assertion, and
+  `agentprop-repeat.sh --judge` rejects a group selector that matched no group (the real
+  log: the parent's PASS, "0 of 3 groups ran", "no tests to run") while a real
+  single-group log is accepted; on the scripts at b68bb10 four of the new legs fail.
+  Before that, 2026-12-23: 22 cases.
   Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
 - `check-diagrams.py [--update] [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
   file the arrow numbers `(N)` of the Mermaid block, the text block and the Arrows table
@@ -164,7 +172,12 @@ drivers live in `scripts/demo-sN.sh`, not here.
   `no-crash-draws` (control model); `a2-selffence`, `selffence-wallclock`, `drain-ignored`,
   `drain-deadline-ignored` (the agent waits its own DrainTimeout, not flamed's deadline;
   the edge witness's drain cases catch it: `--run
-  '^TestScenarioGuestOutlastsTheOracle$/^drain$'`), `stage-wallclock`,
+  '^TestScenarioGuestOutlastsTheOracle$/^drain$'`), `fenced-no-kill` (a fenced agent
+  kills nothing and waits for its guests) and `fenced-late-no-kill` (it answers 3.5 s
+  late and neither kills nor waits), which are the two probes of Astra's confirm review
+  of n5-flake and are caught by the edge witness's evict and supersede cases (`--run
+  '^TestScenarioGuestOutlastsTheOracle$/^(evict|supersede)$'`) and by the full property,
+  `stage-wallclock`,
   `collect-wallclock` (agent property, `internal/agentprop`);
   `abandoned-success-wins`, `lost-success-ineligible`, `takeover-skips-loss` (the promoted
   Sol cases in `internal/control/handoff_cancel_int_test.go`), `blob-key-extra-component`,
@@ -193,7 +206,19 @@ drivers live in `scripts/demo-sN.sh`, not here.
   guest likewise `SURVIVED` the new `drain-deadline-ignored` before and was `CAUGHT (3/3
   runs)` after; with `--run '^TestScenarioGuestOutlastsTheOracle$/^fence$' a2-selffence`
   all four fence cases failed, and with `/^drain$' drain-deadline-ignored` all three
-  drain cases. The full-property runs of that round are in its report. Added by Opus 5.5, strengthen, 2026-12-23;
+  drain cases. The full-property runs of that round are in its report. Second repair,
+  Fable 5.2, 2026-12-26, a scratch worktree at 31a2a9d, one hold of the gate lock for the
+  whole chain: under `fenced-no-kill` and under `fenced-late-no-kill` all six evict and
+  supersede cases of the witness failed, each on "the heartbeat that fenced the agent
+  did not kill it", and the full property caught both; the witness's fence cases still
+  caught `a2-selffence` and its drain cases `drain-deadline-ignored`; the full property
+  caught `a2-selffence` and `collect-wallclock`. A mutation may now replace several
+  anchors (`plant FILE OLD NEW [OLD NEW]...`, all or none). The line the script prints
+  as the failure is the log's first `_test.go:` line, which is a log line if the test
+  logs before it fails
+  (`agent_work/pain-points/2026-12-26-mutation-driver-first-line-is-a-log-line.md`).
+  Added by Opus 5.5, strengthen, 2026-12-23; `fenced-no-kill` and `fenced-late-no-kill`
+  by Fable 5.2, n5-flake second repair;
   `drain-deadline-ignored` by Fable 5.2, n5-flake repair round;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
@@ -206,7 +231,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   (N/N)` or `VERDICT: FAIL (k of N runs)`. A run counts only on evidence that the test ran and
   passed, never on go test's exit status alone: the whole-property run needs the
   property's PASS line and its numeric `N/N` coverage line, a run narrowed with `--run`
-  needs a top-level PASS line; the summary says why a run was BAD. `--judge RC LOG`
+  needs a top-level PASS line, no "no tests to run" from go test, and, when `--run`
+  names a subtest (`^Test$/^group$`), the PASS line of a subtest it selects (a group
+  selector that matches nothing still gets the parent's PASS from Go); the summary says
+  why a run was BAD. `--judge RC LOG`
   applies that verdict to a log without running anything (`gate-selftest.sh` uses it).
   `--tree` runs another checkout (a scratch worktree of a base); `--overlay`
   passes a `go test -overlay` file, which plants a forcing change or a new test file
@@ -224,9 +252,16 @@ drivers live in `scripts/demo-sN.sh`, not here.
   b766879 and again at eb49876 after merging chunk n4; seeds 13808450454844790303 and
   5010795166676277544 passed; and with `GOFLAGS=-skip=TestAgentAgainstControlPlane` (the
   review's reproduction of a run in which nothing ran) it now prints `BAD (no PASS line
-  …)` and `VERDICT: FAIL (1 of 1 runs)`.
+  …)` and `VERDICT: FAIL (1 of 1 runs)`. Second repair after Astra's confirm review,
+  Fable 5.2, 2026-12-26, a scratch worktree at 31a2a9d: `--hold 5 10` and the seeds
+  13808450454844790303 (drain group) and 5010795166676277544 (whole property); the
+  verdicts and logs are named in
+  `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-repair2-report.md`.
+  `--judge` on the review's own log of a group selector that matched nothing
+  (`n5-flake-confirm-evidence/no-group/run-1.log`, which the script at b68bb10 judged
+  `ok`) prints `BAD (go test says no tests to run …)`.
   Added by Fable 5.2, chunk n5-flake, 2026-12-25; the verdict and `--judge` in the repair
-  round.
+  round; the group selector's own PASS line in the second repair.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the
