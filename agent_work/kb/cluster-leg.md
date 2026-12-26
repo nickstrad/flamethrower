@@ -46,16 +46,36 @@ store: `kb show --global nickstradlab-user-mode-docker-stacks.md`.
   (they run in the harness's shell), and ssh. The oracle's wording says so; keep it so.
 - **Teardown is one function**, `cluster_teardown` in `scripts/lib-cluster.sh`, run by the
   demo's step 13, by its EXIT trap, and by `scripts/demo-cluster-recover.sh`. It reads only
-  the run's state file (`/var/tmp/flamethrower-demo-cluster/<run>/state`, written before
+  the run's state file (`/var/lib/flamethrower-demo/cluster/<run>/state`, written before
   each step that changes a host) and deletes nothing a retry needs (the release with the
   uninstallers on vm-1, the release directory on the control host, the state file) until
   each uninstaller has exited 0 and each host has been inspected. Test a change to it with
   `agent_work/scripts/demo-cluster-selftest.sh` (vm-1 only, stand-in ssh), not against the
   lab.
+- **The state file is root's input, so it is treated as one** (n1 second repair,
+  2026-12-26; it first lived in `/var/tmp` and was sourced, which let any local user hand
+  root a script). `state_open` in `scripts/lib-cluster.sh` is the only way in: lstat on
+  every path component (no link, root's, not group- or world-writable; the root, its
+  parent and the run directory 0700), then `state_load`, which accepts `KEY=VALUE` lines
+  with a key from `CLUSTER_STATE_KEYS` and a value from `[A-Za-z0-9_@%+=:,./-]`. Adding a
+  key means adding it to that list. A value with a space (a path, say) is refused by
+  `state_put` when the run starts, before anything is changed. Do not reintroduce
+  `source`, `.` or `eval` on it: the selftest greps for them.
+- **`DEMO_STATE_ROOT` moves the state root, but not out of the rule**: its parent must
+  be a 0700 directory of root's. The selftest puts its roots beside the demo's, under
+  `/var/lib/flamethrower-demo/`; a root under `/tmp` is refused.
+- **nft failing is not the table being gone.** `nft_table_gone` returns 0 only when
+  `nft list tables` ran and does not show the table; the teardown keeps the state
+  otherwise.
+- **The remote directory is claimed, and the claim is kept on doubt** (`ctl_dir_claim`):
+  a nonzero ssh return can come after the mkdir ran. Only an answer of "absent" gives the
+  claim up. The teardown never removes a directory without the run's marker, even an
+  empty one; it says so and a person removes it.
 - **A killed shell runs no EXIT trap.** `kill -KILL` of the demo's shell during the cut
   leaves the nftables table with its drop rule. `scripts/demo-cluster-recover.sh` removes it
-  first. `agent_work/scripts/run-demo-cluster.sh` calls it when `make` returns with a state
-  file still there.
+  first. `agent_work/scripts/run-demo-cluster.sh` calls it when `make` returns with the state
+  directory of the run it launched still there (it sets `DEMO_RUN_ID`, so it knows which),
+  and for no other run.
 - **An empty ssh answer is not "clean".** `ctl_inspect` ends with a sentinel line; without
   it the control host was not inspected (ssh or Docker failed) and the demo refuses.
 - **Attempt cgroups** are at `<unit cgroup>/agent-<node name>/attempt-<id>`: the unit runs
