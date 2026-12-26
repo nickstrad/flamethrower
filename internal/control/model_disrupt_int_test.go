@@ -82,6 +82,14 @@ var (
 	submitPts  = []string{"submit.after_intent", "submit.after_spec"}
 )
 
+// completePts: the crash points a Complete can reach. complete.after_charge is listed
+// three times: it is reached only by a Complete of a failure outcome that charges, and
+// no other call reaches it, so drawn evenly it was the thinnest required event of the
+// disruption profile (0 to 7 a run at the default 40 cases, and a run that draws none
+// fails the coverage verdict). The two decide points are reached from many other calls.
+var completePts = []string{"complete.after_charge", "complete.after_charge", "complete.after_charge",
+	"decide.after_intent", "decide.after_result"}
+
 var disruptCalls = []disruptCall{
 	{"submit", submitOps, submitPts},
 	{"resubmit", submitOps, submitPts},
@@ -90,8 +98,8 @@ var disruptCalls = []disruptCall{
 	{"claim-replay", []objstore.Op{objstore.OpHead, objstore.OpPresignGet}, nil},
 	{"claim-busy", []objstore.Op{objstore.OpHead, objstore.OpPresignGet}, nil},
 	{"heartbeat", lossOps, lossPoints},
-	{"complete", lossOps, []string{"complete.after_charge", "decide.after_intent", "decide.after_result"}},
-	{"complete-busy", lossOps, []string{"complete.after_charge", "decide.after_intent", "decide.after_result"}},
+	{"complete", lossOps, completePts},
+	{"complete-busy", lossOps, completePts},
 	{"cancel", decideOps, decidePts},
 	{"release", decideOps, decidePts},
 	{"evict", lossOps, lossPoints},
@@ -147,6 +155,25 @@ func drawDisruption(t *rapid.T, c disruptCall) disruption {
 	return d
 }
 
+// drawOutcome draws the outcome an agent writes before a call that may be disrupted.
+// Some disruptions can only happen on one kind of outcome: a fault on GetStream fires
+// only when the call reads a success's output.tar (verifyOutput), and the
+// complete.after_charge crash point is reached only by a Complete that charges a
+// failure. When the pending disruption is one of those, the outcome is drawn from the
+// kinds that reach it, so the drawn disruption is not decoration. Otherwise kinds as
+// given.
+func (r *mrun) drawOutcome(t *rapid.T, label string, kinds []string) string {
+	if d := r.pending; d != nil {
+		switch {
+		case d.point == "" && d.op == objstore.OpGetStream:
+			return "success"
+		case d.point == "complete.after_charge":
+			kinds = []string{"failure", "timeout"}
+		}
+	}
+	return rapid.SampledFrom(kinds).Draw(t, label)
+}
+
 // disrupted is the disrupt action: draw a call and a disruption, let the call's action
 // make the disrupted call and its retry, then tick the reaper once at the same instant
 // and compare the whole state with the model.
@@ -154,7 +181,7 @@ func (r *mrun) disrupted(t *rapid.T) {
 	fns := map[string]func(*rapid.T){
 		"submit": r.submit, "resubmit": r.resubmit, "register": r.register, "claim": r.claim,
 		"claim-replay": r.replayClaim, "claim-busy": func(*rapid.T) {
-			r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+			r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false, true)
 		}, "heartbeat": r.heartbeat, "complete": r.complete, "complete-busy": r.completeBusy, "cancel": r.cancel,
 		"release": r.release, "evict": r.evict, "evict-busy": r.evictBusy, "deregister": r.deregister, "reaper": r.reaper, "restart": r.restart,
 	}
