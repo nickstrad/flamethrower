@@ -72,11 +72,8 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
     agent that hears of the drain and ignores flamed's deadline is on time whenever the
     guest ends inside the bound (the old need, drain grace + two heartbeats = 9 s, left
     9 s to 15.9 s open). The mutation `drain-deadline-ignored` is that agent;
-  - evict, supersede: `2*fencedLook` (4 s), unchanged. Their oracles see the VM once, at
-    the heartbeat that fences the agent, at most `hbEvery` after the session ended. A
-    longer guest would add nothing: an agent that does not kill but waits is rescued by
-    the self-fence watch 8 s after the last accepted heartbeat, inside the scenario's
-    bound, whatever the guest (a limit of those oracles, not of `need`).
+  - evict, supersede: `fencedNeed` (two heartbeats, 4 s), and the need alone is not what
+    makes these two bite; see the next item.
   The witness is `prepvm_edge_int_test.go` (`TestScenarioGuestOutlastsTheOracle`): one
   guest with a chosen time left on each side of each boundary, then the scenario, then
   what `prepVM` did. The gate runs it on healthy code; with a mutation planted every
@@ -88,6 +85,38 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
   scenario in its first 15 s and for a drain in its first 8.6 s.)
   When you add a scenario that takes a `need`, or change a scenario's bound, derive the
   need from the bound's constant and add its two boundary cases to the witness.
+- *Evict and supersede look at the VM they chose one heartbeat after its session ended*
+  (second repair, Fable 5.2, 2026-12-26, after Astra's confirm review, finding 1, and the
+  arbiter's ruling). **Corrected here: the first repair's entry said these two oracles
+  "see the VM once, at the heartbeat that fences the agent". They did not.** `evict`
+  waited for a new session and `supersede` for `Run` to return, each for up to
+  `hbEvery + 2*maxBackoff + 4 ticks` (15.8 s), and only then asked whether the VM still
+  ran. In 15.8 s a guest with 4 s left has ended by itself, and any guest has been
+  killed by the self-fence watch (8 s after the last accepted heartbeat). So an agent
+  whose fencing path kills nothing and waits for its guests passed both scenarios
+  whatever the guest, and one that answers the fencing 3.5 s late without killing or
+  waiting passed them on the 4 s guest (Astra's probes `observe.diff` and
+  `delayed.diff`, under `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-confirm-evidence/`).
+  The kill's cause cannot tell these apart: the fencing path (`onFenced`, and `Run`'s
+  exit after a fence) and the self-fence watch both kill with `vmm.KilledSelfFence`
+  (`internal/agent/node.go`). Time can. The scenarios now hand the VM `prepVM` chose to
+  the action (`evictVM`, `supersedeVM`), and `fencingWatch` looks at it `fencedLook`
+  (one heartbeat and two steps, 2.5 s) after the session was ended, first waiting in real
+  time without moving the clock. The case fails unless the VM is dead then. At that
+  moment its guest has at least 1.5 s left (`fencedNeed`) and the watch is not due
+  (`watchFencing` fails the case if the last accepted heartbeat is too old for that to
+  hold, or the VM is not running when the session ends), so only the fencing heartbeat
+  can have killed it. The scenario counts `evict: the chosen VM was killed by the
+  fencing heartbeat` (and the same for supersede); it is not on the coverage list,
+  because a case that lacks it has failed. The witness's evict and supersede cases
+  require that count, with guests of 3.75 s, 4 s and 20 s, and on the first repair's
+  code (`b68bb10`) they fail for the lack of it. Both probes are mutations:
+  `model-mutations.sh --run '^TestScenarioGuestOutlastsTheOracle$/^(evict|supersede)$'
+  fenced-no-kill fenced-late-no-kill`; every evict and supersede case must fail under
+  each. Limits: only the scenario's chosen VM is looked at this way; the VMs the random
+  `evict` and `supersede` actions meet get the old check (dead once the agent has a new
+  session, or `Run` returned). And a fencing path that kills late but inside 2.5 s is
+  not told from one that kills at once.
 - *One group can run alone.* `-run '^TestAgentAgainstControlPlane$/^drain$'` passes or
   fails on the property; the coverage verdict prints `not judged (1 of 3 groups ran)`,
   which the gate does not read as coverage. `make test-seeds` replays the pinned seed

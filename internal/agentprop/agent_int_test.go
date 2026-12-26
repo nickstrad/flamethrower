@@ -37,8 +37,11 @@
 // among random actions, then rapid.T.Repeat over the random actions. A scenario returns
 // only when its region was reached and fails the case if it was not: the fence scenario
 // in every case carries a VM whose guest would outlast the stall across SelfFence and
-// sees it killed there, the drain, evict and supersede scenarios act on a VM whose guest
-// would outlast what their oracle observes (prepvm_edge_int_test.go), and a
+// sees it killed there, the drain scenario acts on a VM whose guest would outlast the
+// drain bound, the evict and supersede scenarios look at the VM they chose one heartbeat
+// (and two steps) after its session ended and fail unless it was killed by then, long
+// before its guest's own end and before the self-fence watch was due
+// (prepvm_edge_int_test.go), and a
 // scenario whose job must wait its turn waits as long as the queue before it can take
 // (queueBound), not a fixed time. A coverage verdict
 // (coverage_test.go) fails the test if the cases together missed a required region, and
@@ -125,11 +128,19 @@ const (
 	// only a guest that would run past this bound makes it late.
 	drainBound = drainGrace + 2*hbEvery + maxBackoff + 2*tick
 	// fencedLook: an evicted or superseded agent learns it at its next heartbeat, at
-	// most hbEvery after the session ended. That is the only moment evict and supersede
-	// observe the VM at: a correct agent has killed it by the time it holds a new session
-	// (or Run returns), and the self-fence watch would kill it 8 s after the last accepted
-	// heartbeat whatever the fenced path did, so a longer guest tells them nothing more.
-	fencedLook = hbEvery
+	// most hbEvery after the session ended, and must kill its VMs then (PLAN.md 2.4). The
+	// evict and supersede scenarios look at the VM they chose this long after the session
+	// ended (two steps of slack, as the other oracles allow) and fail unless it is dead
+	// (fencingWatch). Their older checks cannot stand in for that look: they wait for a new
+	// session, or for Run to return, for up to hbEvery + 2*maxBackoff + 4 ticks (15.8 s),
+	// and in that time a guest ends by itself or the self-fence watch kills it (with the
+	// same KilledSelfFence cause as the fencing path), so an agent whose fencing path
+	// kills nothing, or kills late, passed them (Astra's confirm review of n5-flake,
+	// finding 1). Only the time of the kill tells the three apart.
+	fencedLook = hbEvery + 2*tick
+	// fencedNeed: how long the chosen VM's guest must have left when the session ends, so
+	// that its own end is well after the look.
+	fencedNeed = 2 * hbEvery
 )
 
 var (
@@ -1128,7 +1139,11 @@ func (w *world) drain(rt *rapid.T) {
 
 // evict is the operator's override: the session ends, the agent is fenced on its next
 // heartbeat, kills its VMs and registers a new session without exiting.
-func (w *world) evict(rt *rapid.T) {
+func (w *world) evict(rt *rapid.T) { w.evictVM(rt, nil) }
+
+// evictVM is evict; the scenario passes the VM prepVM chose, and the case fails unless
+// the heartbeat that fenced the agent killed it (fencingWatch).
+func (w *world) evictVM(rt *rapid.T, chosen *vmRec) {
 	if !w.budget() {
 		return
 	}
@@ -1142,6 +1157,7 @@ func (w *world) evict(rt *rapid.T) {
 		rt.Fatalf("Evict: %v", err)
 	}
 	w.stats.add("evict")
+	fw := w.watchFencing("evict", in, chosen)
 	// Fenced on the next beat; the re-register waits for the killed attempts to report
 	// (their Complete or stop), which a backoff can delay.
 	bound := hbEvery + 2*maxBackoff + 4*tick
@@ -1153,7 +1169,9 @@ func (w *world) evict(rt *rapid.T) {
 	}
 	for !renewed() && !in.finished() && w.clk.Now().Sub(start) <= bound {
 		w.advance(tick)
+		fw.step()
 	}
+	fw.finish()
 	if !renewed() && !eventually(renewed, 5*time.Second) {
 		rt.Fatalf("evict: the agent had no new session %s of clock time after its session was ended (finished=%v err=%v)",
 			w.clk.Now().Sub(start), in.finished(), in.err)
@@ -1176,7 +1194,11 @@ func (w *world) evict(rt *rapid.T) {
 // supersede: another process takes over this node ID with the agent's own session as
 // supersedes. The agent must kill its VMs and exit with ErrSuperseded; the operator
 // then evicts the impostor, or its session expires, and the agent starts again.
-func (w *world) supersede(rt *rapid.T) {
+func (w *world) supersede(rt *rapid.T) { w.supersedeVM(rt, nil) }
+
+// supersedeVM is supersede; the scenario passes the VM prepVM chose, and the case fails
+// unless the heartbeat that fenced the agent killed it (fencingWatch).
+func (w *world) supersedeVM(rt *rapid.T, chosen *vmRec) {
 	if !w.budget() {
 		return
 	}
@@ -1194,11 +1216,14 @@ func (w *world) supersede(rt *rapid.T) {
 		rt.Fatalf("impostor Register: %v", err)
 	}
 	w.stats.add("supersede")
+	fw := w.watchFencing("supersede", in, chosen)
 	bound := hbEvery + 2*maxBackoff + 4*tick
 	start := w.clk.Now()
 	for !in.finished() && w.clk.Now().Sub(start) <= bound {
 		w.advance(tick)
+		fw.step()
 	}
+	fw.finish()
 	if !in.finished() && !eventually(in.finished, 5*time.Second) {
 		rt.Fatalf("superseded: Run had not returned %s of clock time after the takeover", w.clk.Now().Sub(start))
 	}
@@ -1409,7 +1434,7 @@ func (w *world) describeJobs() string {
 // before, any running VM was accepted, and a short job's VM could end before the scenario
 // reached its region (Fable's confirm review of the strengthening build). need is what
 // the scenario's oracle observes plus a margin (the constants fenceLook, drainBound and
-// fencedLook say what that is for each): a guest that ends by itself before the oracle's
+// fencedNeed say what that is for each): a guest that ends by itself before the oracle's
 // last look is not one the oracle can report.
 func (w *world) prepVM(why string, need time.Duration) *vmRec {
 	w.quiet()
@@ -1435,6 +1460,89 @@ func (w *world) prepVM(why string, need time.Duration) *vmRec {
 	w.stats.add("prepVM: its own hang job")
 	w.await(why+": no VM with "+need.String()+" left to run was started", in, w.queueBound(), carried)
 	return got
+}
+
+// fencingWatch is the evict and supersede scenarios' evidence that the agent's fencing
+// path killed the VM the scenario chose. The session has just been ended; the agent hears
+// of it at its next heartbeat, at most hbEvery later, and must kill its VMs then. Three
+// things end a VM here, and the last two with the same KilledSelfFence cause: its guest's
+// own end, the self-fence watch (SelfFence after the last accepted heartbeat) and the
+// fencing path. So the watch does not read the cause. It looks at the VM fencedLook after
+// the session ended, a moment the VM's guest would outlive (fencedNeed) and at which the
+// self-fence watch is not yet due, and fails the case unless the VM is dead: only the
+// fencing path can have ended it by then. A fencing path that kills nothing and waits for
+// the guests, or answers late, leaves it running at the look.
+type fencingWatch struct {
+	w      *world
+	what   string
+	in     *instance
+	vm     *vmRec
+	ended  time.Time // when the session was ended
+	last   time.Time // the last heartbeat the instance had accepted by then
+	endsBy time.Time // the guest's own end
+	looked bool
+}
+
+// watchFencing starts the watch on vm, at the moment in's session was ended (the clock
+// has not moved since). It fails the case if vm cannot give the evidence: it must be
+// running, with its guest's own end after the look, and the self-fence watch must not be
+// due by the look. nil vm (the random action, which chose no VM): nil, and no look.
+func (w *world) watchFencing(what string, in *instance, vm *vmRec) *fencingWatch {
+	if vm == nil {
+		return nil
+	}
+	w.mu.Lock()
+	f := &fencingWatch{w: w, what: what, in: in, vm: vm, ended: w.clk.Now(), last: in.lastAccepted, endsBy: vm.endsBy}
+	alive, gen := vm.alive, vm.gen
+	w.mu.Unlock()
+	look := f.ended.Add(fencedLook)
+	if !alive || gen != in.gen || !f.endsBy.After(look) || look.Sub(f.last) > selfFence {
+		w.rt.Fatalf("%s scenario: the VM it chose cannot show a fencing kill: running=%v, of instance %d (the fenced one is %d), its guest's own end is %s after the session ended and the last accepted heartbeat %s before (the look is %s after; SelfFence %s)",
+			what, alive, gen, in.gen, f.endsBy.Sub(f.ended), f.ended.Sub(f.last), fencedLook, selfFence)
+	}
+	return f
+}
+
+// step is called after every clock step of the scenario's wait: at fencedLook after the
+// session ended it looks.
+func (f *fencingWatch) step() {
+	if f != nil && !f.looked && f.w.clk.Now().Sub(f.ended) >= fencedLook {
+		f.look()
+	}
+}
+
+// finish is called when the scenario's wait is over. If that was before fencedLook (the
+// agent already holds a new session, or Run returned), the VM must be dead already.
+func (f *fencingWatch) finish() {
+	if f != nil && !f.looked {
+		f.look()
+	}
+}
+
+func (f *fencingWatch) look() {
+	w := f.w
+	f.looked = true
+	dead := func() bool {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return !f.vm.alive
+	}
+	now := w.clk.Now()
+	// In real time first, without moving the clock: a slow host must not fail it.
+	if !dead() && !eventually(dead, 5*time.Second) {
+		w.rt.Fatalf("%s (PLAN.md 2.4): VM %s ran under the session that was ended and still runs %s of clock time later; the heartbeat that fenced the agent (due within %s) did not kill it. Its guest's own end is %s away and the self-fence watch is due %s after the last accepted heartbeat, %s from now: a kill by either is not the fencing path's (the agent instance: finished=%v)",
+			f.what, f.vm.attempt, now.Sub(f.ended), hbEvery, f.endsBy.Sub(now), selfFence, f.last.Add(selfFence).Sub(now), f.in.finished())
+	}
+	w.mu.Lock()
+	end := f.vm.end
+	w.mu.Unlock()
+	if end.Sub(f.ended) > fencedLook || !end.Before(f.endsBy) || end.Sub(f.last) > selfFence {
+		w.rt.Fatalf("%s (PLAN.md 2.4): VM %s ended %s after its session was ended (the look is at %s), %s before its guest's own end and %s after the last accepted heartbeat (SelfFence %s): that is not a kill by the fencing heartbeat",
+			f.what, f.vm.attempt, end.Sub(f.ended), fencedLook, f.endsBy.Sub(end), end.Sub(f.last), selfFence)
+	}
+	w.rt.Logf("%s: the chosen VM %s was killed %s after its session was ended, %s before its guest's own end and %s after the last accepted heartbeat",
+		f.what, f.vm.attempt, end.Sub(f.ended), f.endsBy.Sub(end), end.Sub(f.last))
+	w.stats.add(f.what + ": the chosen VM was killed by the fencing heartbeat")
 }
 
 // fenceScenario: a VM runs, then the control plane hangs every call until well past
@@ -1615,11 +1723,12 @@ func (w *world) transferScenario() {
 func (w *world) scenarios(rt *rapid.T) map[string]func() {
 	return map[string]func(){
 		"fence": w.fenceScenario,
-		// Each acts on a VM whose guest would run past the last moment the action's oracle
-		// observes (drainBound, fencedLook), so only the agent's kill can end it in time.
+		// Drain acts on a VM whose guest would run past the drain bound, so only the agent's
+		// kill can end it in time. Evict and supersede hand the VM they chose to the action,
+		// which fails the case unless the fencing heartbeat killed it (fencingWatch).
 		"drain":                       func() { w.prepVM("before drain", drainBound+2*tick); w.drain(rt) },
-		"evict":                       func() { w.prepVM("before evict", 2*fencedLook); w.evict(rt) },
-		"supersede":                   func() { w.prepVM("before supersede", 2*fencedLook); w.supersede(rt) },
+		"evict":                       func() { w.evictVM(rt, w.prepVM("before evict", fencedNeed)) },
+		"supersede":                   func() { w.supersedeVM(rt, w.prepVM("before supersede", fencedNeed)) },
 		"restart":                     func() { w.prepVM("before restart", tick); w.restart(rt) },
 		"crash:agent.before_upload":   func() { w.crashRunAt("agent.before_upload") },
 		"crash:agent.before_outcome":  func() { w.crashRunAt("agent.before_outcome") },
