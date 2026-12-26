@@ -140,7 +140,7 @@ N4 and N6, with CI and the diagrams first.
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
 | `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). **Held with `n5-flake`** (queued behind `n5-control`; the `n5-flake` ruling holds the queue). At its merge its migration `00003` becomes `00004`, `SchemaVersion` 4, if `n5-control` lands first |
 | `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). **Held with `n5-flake`** (lands after `n2-code`) |
-| `n1` | the two-host leg (D40) | Fable → Astra | built (d5d4e75, stacked on `completeness/n2-install`): `make demo-cluster` PASS twice (control plane on nickstradlab, agents on vm-1); the agent-on-the-lab leg is PENDING, staged for Nick. Astra: FINDINGS (`n1-review.md`: 3 blocking — a sudoers recommendation in the staged target, teardown losing its recovery material, and a gate miss owned by `disrupt-coverage`; 7 should-fix). Repaired (1b3c61f, gate PASS first run, `make demo-cluster` PASS on the final head; `n1-repair-report.md`). Astra's confirm: FINDINGS again (`n1-confirm.md`: the repair's new recovery path sources a state file from `/var/tmp` as root; three teardown boundaries still open; four should-fix). **Arbitrated by Wonder Full**: ADOPT WITH CHANGES (end of `n1-arbitration.log`): one fenced second repair, then one limited Astra confirm; not a PASS then means held for Nick. Second repair built (de8eabd, gate PASS first run, `make demo-cluster` PASS twice; `n1-repair2-report.md`). **Astra's final confirm running** (`n1-confirm2.*`). Lands after `n2-install` |
+| `n1` | the two-host leg (D40) | Fable → Astra | **HELD FOR NICK** at de8eabd (pushed; stacked on `completeness/n2-install`). `make demo-cluster` PASS on real hosts in every counted run (control plane on nickstradlab, agents on vm-1; lab snapshots identical); the agent-on-the-lab leg is PENDING, staged for Nick. Three Astra reviews and one arbitration; Astra's final confirm (`n1-confirm2.md`): 2 blocking in the demo's recovery harness (a retry with a reused run ID can tear down the earlier run it refused to start over; the selftest's cleanup trap can remove a directory it refused), 2 should-fix (a failed nft delete and a failed remote probe can still clear state). By the ruling: no further rounds. See "Open decisions" |
 | `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | **not started: held with `n5-flake`** (needs `n5-control`, `n2-install` and `n6` on `main`); brief ready (`n3-retention-brief.md`) |
 | `n3-gc` | D34: online GC | Fable → Astra | **not started: held** (after `n3-retention`); brief ready (`n3-gc-brief.md`) |
@@ -168,6 +168,19 @@ Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
 
 ## Open decisions and blockers
+
+- **Nick: chunk `n1` is held for you (2026-12-26).** The cluster leg itself works and was
+  shown on the two real hosts; what Astra will not pass is the demo's root-run
+  teardown-and-recovery harness, which has produced a new defect in each of two repair
+  rounds (`n1-review.md`, `n1-confirm.md`, `n1-confirm2.md`; ruling at the end of
+  `n1-arbitration.log`). Your choices: (a) allow a third fenced repair of the four open
+  items with an Astra check; (b) decide the harness is the wrong shape: keep `make
+  demo-cluster` as a documented, attended procedure with a plain uninstall and no
+  automatic recovery, and have that built and reviewed (the orchestrator's
+  recommendation: each hardening round has added privileged surface on vm-1 and reach
+  into your lab); (c) leave the leg on its branch as demonstrated and not landed. Product
+  fixes on the branch that are worth landing either way: the `flame preflight --remote`
+  object-store-address row and `install-control.sh --compose-bin`.
 
 - **Nick: chunk `n5-flake` is held for you (2026-12-26), and seven chunks wait on it**
   (`fence-oracle`, `n5-control`, `n2-code`, `n2-install`, `n1`, `n3-retention`, `n3-gc`).
