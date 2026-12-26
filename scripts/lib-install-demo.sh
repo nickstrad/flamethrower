@@ -40,6 +40,11 @@ else
   ctl_close() { :; }
 fi
 
+# ctl_note TEXT: called with each command that changes the control host, before it runs.
+# Nothing here; scripts/lib-cluster.sh (sourced after this file by the cluster demo)
+# replaces it with one that keeps the list.
+ctl_note() { :; }
+
 # ---- the release ----
 # release_build DIST VERSION UNPACK: scripts/build-release.sh into DIST, then the tarball
 # unpacked into UNPACK. Sets TGZ. Returns 1 when no tarball came out.
@@ -63,7 +68,10 @@ release_check() {
 # ctl_put_release TGZ DIR: the tarball copied to the control host and unpacked into DIR
 # (absolute there). The tarball is removed again; DIR stays.
 ctl_put_release() {
-  ctl "mkdir -p $2" && ctl_copy "$1" "$2.tgz" && ctl "tar -xzf $2.tgz -C $2 --strip-components=1 && rm -f $2.tgz"
+  ctl_note "mkdir -p $2"; ctl "mkdir -p $2" || return 1
+  ctl_note "scp $(basename "$1") to $2.tgz"; ctl_copy "$1" "$2.tgz" || return 1
+  ctl_note "tar -xzf $2.tgz -C $2 --strip-components=1 && rm -f $2.tgz"
+  ctl "tar -xzf $2.tgz -C $2 --strip-components=1 && rm -f $2.tgz"
 }
 
 # ---- the control plane ----
@@ -74,6 +82,7 @@ ctl_put_release() {
 # Returns 1 when the installer failed (the caller stops).
 control_install() {
   local rel=$1 flags=$2 s h
+  ctl_note "$rel/install-control.sh --user $flags"
   if ctl "$rel/install-control.sh --user $flags" > "$W/ctl-install.log" 2>&1; then ok "install-control.sh --user exited 0"; sed 's/^/  | /' "$W/ctl-install.log"
   else no "install-control.sh --user failed"; sed 's/^/  | /' "$W/ctl-install.log"; return 1; fi
   ctl "stat -c '%a %U' $CENV" | grep -q '^600 ' && ok "control.env is mode 0600, owned by $(ctl "stat -c %U $CENV")" || no "control.env mode: $(ctl "stat -c '%a %U' $CENV")"

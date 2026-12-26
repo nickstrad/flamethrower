@@ -601,7 +601,9 @@ so. What a jailed VMM gets: `docs/knowledge/jailer.md`.
    host of a URL `flamed` signs and fails, naming the setting to change, when that host is
    a loopback address behind a `flamed` reached at another address, or a name that does
    not resolve on the node (D40; before it, such a URL showed only as a transport error in
-   the round trip).
+   the round trip). Both hosts are judged by the addresses they resolve to on the node, not
+   by spelling: a name that resolves to loopback there (an alias, `localhost.`) is
+   loopback, and an alias of loopback on both sides is still one host.
    `install-node.sh` runs it and enables the agent's unit only on `PASS` (D35). The
    production Compose file publishes only the S3 port, on the address given as
    `--s3-bind` to `install-control.sh` (D39).
@@ -1056,22 +1058,35 @@ on two machines, installed from a release (D35, D39) and not from a checkout.
   longer than the session TTL.
 - **Harness:** `make demo-cluster` (`scripts/demo-cluster.sh`), run as root on vm-1, given
   the control host's ssh destination and tailnet address. It needs the second host, so it
-  is **not** part of the gate or of CI. `make demo-cluster-lab-agent` is the staged leg,
-  an agent on the control host: `PENDING`, with the commands, until that host's user has
-  KVM and root for the node install.
+  is **not** part of the gate or of CI. A run records what it is about to do in a state
+  file before doing it; `scripts/demo-cluster-recover.sh` finishes the teardown of a run
+  that died, from that file alone. `make demo-cluster-lab-agent` is the staged leg, an
+  agent on the control host: a read-only probe that always prints `PENDING`. It has no
+  runnable half and no part of that leg has ever executed; the node install on that host
+  is its owner's to make, as root, from a release root owns (or a bounded method the
+  owner approves).
 - **Oracle:** the control host's own `flame debug audit --blobs`, run there against its
   Postgres and bucket, passes with the expected state and output digest of every job, and
   there is one `result.json` per job submitted; every signed URL `flamed` hands out names
-  the tailnet address, and every connection the agents and the CLI opened went to that
+  the tailnet address, and every connection observed from the agents' slice (from before
+  the first agent starts, through every restart) and from the CLI's cgroup went to that
   address on `flamed`'s port or the S3 port (recorded on vm-1 by an nftables table the
-  harness adds and removes); no agent holds a listening socket and the control host
-  opened no connection to vm-1; Postgres' port refuses vm-1; the job running when an agent
+  harness adds and removes; the installer's own preflight and downloads are not observed
+  by cgroup); the image crosses the link to a node once (absent from its cache before the
+  first job, the same files and no second transfer at the second); no agent holds a
+  listening socket at the instants sampled and no new IPv4 flow from the control host
+  reached vm-1; Postgres' port refuses vm-1; the job running when an agent
   was killed, and the one running when the link was cut, each ran again and have one
   result, and the one running when `flamed` was killed finished on its first attempt;
-  during the cut `flamed` shows both nodes `LOST` and the agent kills its VM by itself;
-  no VMM, attempt directory or cgroup is left on vm-1; after the uninstall nothing of the
-  run is left on either host and the control host's other services are as they were.
-- **Built:** the harness; the `remote: object store address` preflight row (section 4.2);
+  during the cut `flamed` shows both nodes `LOST` and the agent kills its VM by itself,
+  and afterwards both agents are the processes they were before it (PID, start time,
+  restart count); no VMM, attempt directory or cgroup is left on vm-1; after the
+  uninstall nothing of the run is left on either host except the download cache on vm-1
+  and the pulled images on the control host, and the control host's other services are
+  as they were.
+- **Built:** the harness, its recovery command and their selftest
+  (`agent_work/scripts/demo-cluster-selftest.sh`: the failure paths, on vm-1 alone);
+  the `remote: object store address` preflight row (section 4.2);
   `install-control.sh --compose-bin`, for a control host whose Docker has no Compose
   plugin and whose operator has no root to add one (nickstradlab is one); the two-host
   section of `docs/runbook.md`; the deployment view in `docs/diagram/`.

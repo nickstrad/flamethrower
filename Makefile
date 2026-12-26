@@ -101,9 +101,10 @@ demo-install: build images
 # Flamethrower on two hosts (PLAN.md D40): the control plane installed on CLUSTER_CTL_SSH
 # as an unprivileged user, two agents installed on this host as root, everything across
 # CLUSTER_CTL_ADDR (scripts/demo-cluster.sh; root; boots VMs). It needs the second host, so
-# the gate and CI do not run it. demo-cluster-lab-agent is the staged leg, an agent on the
-# control host: it prints VERDICT: PENDING with the commands until that host gives its user
-# KVM and root for the node install.
+# the gate and CI do not run it. A run that dies before its teardown is finished by
+# scripts/demo-cluster-recover.sh. demo-cluster-lab-agent is the staged leg, an agent on the
+# control host: a read-only probe that always prints VERDICT: PENDING. It has no runnable
+# half (no part of that leg has ever executed); the node install there is the host owner's.
 CLUSTER_CTL_SSH ?= nick@100.70.66.48
 CLUSTER_CTL_ADDR ?= 100.70.66.48
 demo-cluster: build images

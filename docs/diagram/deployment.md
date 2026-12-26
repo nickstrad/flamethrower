@@ -113,10 +113,12 @@ the control host never dials it. There is no TLS on (1) to (4) in v1; the tailne
 
 `flame preflight --remote`, run on a node before its agent is enabled, checks arrows (3)
 and (4) from where the agent will run: the advertised URL resolves and answers, the address
-signed URLs name is one this host can dial (`internal/cli/probe.go:storeAddress`: not a
-loopback address behind a remote `flamed`, not a name that does not resolve), and a signed
+signed URLs name is one this host can dial (`internal/cli/probe.go:storeAddress`: judged
+by the addresses the name resolves to here, so not a loopback address or an alias of one
+behind a remote `flamed`, and not a name that does not resolve), and a signed
 PUT then GET goes through it. `make demo-cluster` then holds the picture as drawn, on two
-real hosts: the listeners on the control host, what the agents and the CLI dialed (an
-nftables table on the node host records it), that Postgres' port refuses the node host,
-that no agent listens and that the control host opened no connection to the node host. Its
-rows are in [docs/knowledge/demo-oracles.md](../knowledge/demo-oracles.md), "Cluster".
+real hosts: the listeners on the control host, what the agents and the CLI dialed as far
+as it was observed (an nftables table on the node host records the agents' slice from
+before the first agent starts, and the CLI's cgroup), that Postgres' port refuses the node
+host, that no agent listens at the instants sampled and that no new IPv4 flow from the
+control host reached the node host. Its rows, with what is and is not observed, are in [docs/knowledge/demo-oracles.md](../knowledge/demo-oracles.md), "Cluster".

@@ -175,7 +175,7 @@ four `remote:` rows are the link's check, run from where the agent will run:
 |---|---|---|
 | `remote: DNS` | the control URL's host resolves here | use the address, or fix the name |
 | `remote: flamed reachable` | `GET /v1/healthz` answers | wrong address or port, `flamed` bound to another address, a firewall or ACL |
-| `remote: object store address` | the host signed URLs name is one this node can dial: not loopback behind a remote `flamed`, not a name that does not resolve here (a Compose service name) | set `--s3-bind` (or `--s3-advertise`) on the control host and rerun its installer |
+| `remote: object store address` | the host signed URLs name is one this node can dial: not loopback behind a remote `flamed`, not a name that resolves to loopback here (an `/etc/hosts` alias, `localhost.`), not a name that does not resolve here (a Compose service name). A name's addresses are shown in the row | set `--s3-bind` (or `--s3-advertise`) on the control host and rerun its installer |
 | `remote: signed round trip` | a signed PUT then GET of fresh bytes goes through that address | the S3 port is not reachable from this node (bind address, firewall) |
 
 To check the link before any node is installed, from the unpacked release on the node:
@@ -209,6 +209,18 @@ vm-1 and nickstradlab, about 49 ms apart; the numbers are in
 **Removing it.** Nodes first (`./install-node.sh --uninstall` on each: the agent drains and
 leaves), then the control plane (`./install-control.sh --user --uninstall [--purge]`). The
 pulled images (`postgres:17`, `chrislusf/seaweedfs:4.48`) stay; `docker rmi` them if wanted.
+Check each uninstall's exit status before deleting the release directory it ran from: the
+release holds the uninstallers. `install-control.sh --uninstall` stops with exit 1 and
+keeps the whole install when the stores cannot be removed (Docker not answering, a
+container that will not stop); fix the cause and run the same command again. On a node,
+`/run/lock/flamethrower-agent-cgroups/` keeps one small lock file per node name the host
+has ever run; they are on a tmpfs, harmless, and gone at the next boot.
+
+**An agent on the control host itself** is the owner's decision and the owner's install:
+an agent runs as root (the jailer needs it), so the host's administrator installs the node
+there as root, from a release directory that root owns, exactly as "Add a node" says.
+Do not arrange for an unprivileged user to run an installer as root from a directory
+that user can write: whoever can change the file chooses what root runs.
 
 ## Upgrade
 
