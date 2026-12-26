@@ -40,13 +40,16 @@ gate_seed_check() {
 # so a failed gate shows the assertion and not only the test's name. Output lines belong
 # to the test named by the last `=== RUN`, `=== CONT` or `=== NAME` line (so parallel
 # tests are kept apart) and are kept under its top-level test; a top-level test's lines
-# are printed when its `--- FAIL` line comes, with its subtests' result lines. At most
-# MAX of them are printed (default 200). What is left out is chosen so that the failure
-# stays: first the lines of subtests that passed (a failing subtest's one assertion must
-# not be displaced by its passing siblings' chatter), and only then the middle of what
-# the failing subtests and the test itself said. Either kind keeps its first 40 lines and
-# the rest of its share from its end, where rapid puts the failure and a property its
-# tally. Result lines are always printed.
+# are printed when its `--- FAIL` line comes, with its subtests' result lines. The test's
+# own result line and its failing subtests' are always printed. Of everything else at
+# most MAX lines are printed (default 200), and what the failing subtests and the test
+# itself said has the first call on them: nothing a passing subtest printed, neither its
+# chatter nor its result line, uses a line the failure needs (one failing subtest among
+# 200 empty passing ones lost its only assertion to their 200 result lines: Astra's
+# confirm review of n5-flake, finding 2). What the failure leaves goes to the passing
+# subtests' result lines, and what those leave to their chatter. Each kind keeps its first
+# 40 lines and the rest of its share from its end, where rapid puts the failure and a
+# property its tally.
 # A panic (a test timeout is one) is printed from its `panic:` line to the package's
 # result line. A package that failed with no failing test shown (a build error, a
 # TestMain that exited) gets the lines since the previous package's result line.
@@ -59,32 +62,36 @@ gate_show_failures() {
       head = (share < 40 ? share : 40)
       return k <= head || k > m - (share - head)
     }
-    function show(t,   i, n, nres, nfail, npass, sfail, spass, kf, kp, keep, out, gap) {
-      n = cnt[t]; nres = 0; nfail = 0; npass = 0
-      # kind: r a result line, f said by the test itself or a subtest that failed, p said
-      # by a subtest that passed (or was skipped).
+    function show(t,   i, n, nfail, npass, nq, sfail, spass, sq, kf, kp, kq, keep, out, gap) {
+      n = cnt[t]; nfail = 0; npass = 0; nq = 0
+      # kind: r the result line of the test or of a subtest that failed, q the result line
+      # of a subtest that passed (or was skipped), f said by the test itself or a subtest
+      # that failed, p said by a subtest that passed.
       for (i = 1; i <= n; i++) {
-        if (own[t, i] == "") { kind[i] = "r"; nres++ }
+        if (own[t, i] == "") { if (res[t, i] == "FAIL:") kind[i] = "r"; else { kind[i] = "q"; nq++ } }
         else if (own[t, i] == t || (own[t, i] in failed)) { kind[i] = "f"; nfail++ }
         else { kind[i] = "p"; npass++ }
       }
-      sfail = max - nres; if (sfail < 0) sfail = 0
-      if (nfail <= sfail) { spass = sfail - nfail; sfail = nfail } else spass = 0
+      # The failure first, then the passing result lines, then the passing chatter.
+      sfail = (nfail < max ? nfail : max)
+      sq = (nq < max - sfail ? nq : max - sfail)
+      spass = max - sfail - sq
       print "---- failing test " t ": its output (" n " lines) ----"
-      kf = 0; kp = 0; out = 0
+      kf = 0; kp = 0; kq = 0; out = 0
       for (i = 1; i <= n; i++) {
         if (kind[i] == "r") keep = 1
         else if (kind[i] == "f") keep = window(nfail, ++kf, sfail)
+        else if (kind[i] == "q") keep = window(nq, ++kq, sq)
         else keep = window(npass, ++kp, spass)
         if (keep) {
           if (out > 0) print "    ... " out " lines left out" (gap ? " (" gap " of them from subtests that passed)" : "") "; the kept log has them ..."
           out = 0; gap = 0
           print buf[t, i]
-        } else { out++; if (kind[i] == "p") gap++ }
+        } else { out++; if (kind[i] == "p" || kind[i] == "q") gap++ }
       }
       shown++
     }
-    function forget(t,   i) { for (i = 1; i <= cnt[t]; i++) { delete buf[t, i]; delete own[t, i] } cnt[t] = 0 }
+    function forget(t,   i) { for (i = 1; i <= cnt[t]; i++) { delete buf[t, i]; delete own[t, i]; delete res[t, i] } cnt[t] = 0 }
     function top(s) { sub(/\/.*/, "", s); return s }
     # The result line of a package ends it.
     /^(ok  |FAIL|\?   )\t/ {
@@ -107,12 +114,12 @@ gate_show_failures() {
     /^--- (PASS|FAIL|SKIP): / {
       # A top-level result; the result lines of its subtests follow, indented.
       if (pending != "") { show(pending); pending = "" }
-      t = $3; buf[t, ++cnt[t]] = $0; own[t, cnt[t]] = ""; done[t] = 1
+      t = $3; buf[t, ++cnt[t]] = $0; own[t, cnt[t]] = ""; res[t, cnt[t]] = "FAIL:"; done[t] = 1
       if ($2 == "FAIL:") pending = t; else forget(t)
       tail = t; next
     }
     tail != "" && /^ +--- (PASS|FAIL|SKIP): / {
-      if (cnt[tail] > 0) { buf[tail, ++cnt[tail]] = $0; own[tail, cnt[tail]] = ""; if ($2 == "FAIL:") failed[$3] = 1 }
+      if (cnt[tail] > 0) { buf[tail, ++cnt[tail]] = $0; own[tail, cnt[tail]] = ""; res[tail, cnt[tail]] = $2; if ($2 == "FAIL:") failed[$3] = 1 }
       next
     }
     { tail = "" }
