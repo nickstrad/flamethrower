@@ -12,3 +12,6 @@ and its source.
 - [2026-12-25-stop-report-lost-when-session-ends-first.md](2026-12-25-stop-report-lost-when-session-ends-first.md)
   (`planner`): a stop report queued for the next heartbeat is dropped when the agent shuts
   down or its session ends first; the attempt is settled the same, only its reason differs.
+- [2026-12-25-claim-loop-starts-grants-while-self-fenced.md](2026-12-25-claim-loop-starts-grants-while-self-fenced.md)
+  (`planner`): a grant that lands while the agent is self-fenced is started and killed at
+  the watch's next tick; should the claim loop refuse it instead?

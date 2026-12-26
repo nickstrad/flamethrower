@@ -50,7 +50,8 @@ drivers live in `scripts/demo-sN.sh`, not here.
   integration budget, a pinned seed or the restart contract has its output printed
   (`gate_show_failures`); a gate that failed without `GATE_LOG_DIR` keeps its full test
   logs under `/tmp/flamethrower-gate-failed/<UTC>-<sha>/` (`GATE_KEEP_DIR` overrides) and
-  prints the path; and `make test-seeds` replays two seeds. Last run: vm-1,
+  prints the path; and `make test-seeds` replays two seeds (three since chunk
+  fence-oracle, two of them on the agent property's drain group). Last run: vm-1,
   2026-12-25, chunk n5-flake, twice in a row; verdicts and logs in
   `/root/runs/flamethrower-completeness-build-2026-12-25/n5-flake-report.md` (before
   that: 2026-12-25, chunk n5-agent at 1b6901c, `GATE: PASS` on the first run, 31/31,
@@ -97,11 +98,13 @@ drivers live in `scripts/demo-sN.sh`, not here.
   and only then the middle of what the failing subtests said, so one assertion between
   long passing siblings stays); `gate.sh` sources it, it is
   not run by itself. `GATE_SEED_TESTS` lists the tests `make test-seeds` must pass: add a
-  seed to the Makefile target and its test there. Change a check here and add its negative
+  seed to the Makefile target and its test there (a test with two seeds is listed
+  twice; `gate_seed_check` wants as many PASS lines as it is listed). Change a check here and add its negative
   case to `gate-selftest.sh`. Last run: 2026-12-25, through `gate-selftest.sh`. Added by
   Sonnet 5.6, strengthen step 5, 2026-12-23; seeds list and `gate_show_failures` by Fable
   5.2, chunk n5-flake, 2026-12-25; failing subtests kept first by Fable 5.2, n5-flake
-  repair round after Astra's review, 2026-12-25.
+  repair round after Astra's review, 2026-12-25; a PASS line per seed by Opus 5.5, chunk
+  fence-oracle, 2026-12-25.
 - `gate-selftest.sh` — negative legs for the gate's checks: feeds each function in
   `gate-checks.sh`, and `check-agent-work.sh` in a throwaway repository, input it must
   reject and input it must accept. No services, no VMs, no gate lock; about a second. Last
@@ -113,7 +116,9 @@ drivers live in `scripts/demo-sN.sh`, not here.
   2026-12-25: `VERDICT: PASS` (70 cases) with the legs for Astra's findings 2 and 3: a
   failing subtest's only assertion between long passing siblings is shown, and
   `agentprop-repeat.sh --judge` rejects a run in which the property was skipped; on the
-  scripts before the repair those legs fail. Before that, 2026-12-23: 22 cases.
+  scripts before the repair those legs fail. Chunk fence-oracle, Opus 5.5, 2026-12-25:
+  `VERDICT: PASS` (71 cases) with a leg for one of the drain group's two seeds failing.
+  Before that, 2026-12-23: 22 cases.
   Added by Sonnet 5.6, strengthen step 5, 2026-12-23.
 - `check-diagrams.py [--update] [REPO_ROOT]` — holds `docs/diagram/` to the code: in each diagram
   file the arrow numbers `(N)` of the Mermaid block, the text block and the Arrows table
@@ -193,7 +198,11 @@ drivers live in `scripts/demo-sN.sh`, not here.
   guest likewise `SURVIVED` the new `drain-deadline-ignored` before and was `CAUGHT (3/3
   runs)` after; with `--run '^TestScenarioGuestOutlastsTheOracle$/^fence$' a2-selffence`
   all four fence cases failed, and with `/^drain$' drain-deadline-ignored` all three
-  drain cases. The full-property runs of that round are in its report. Added by Opus 5.5, strengthen, 2026-12-23;
+  drain cases. The full-property runs of that round are in its report. Chunk fence-oracle
+  (Opus 5.5, 2026-12-25, at 0eb3b1c, in its own worktree under the gate lock): `--repeat
+  4 a2-selffence` CAUGHT 4/4, each at 9 s (the oracle's second clock step);
+  `--run '^TestScenarioGuestOutlastsTheOracle$/^fence$' a2-selffence` CAUGHT, all four
+  fence cases failed (and passed on healthy code). Added by Opus 5.5, strengthen, 2026-12-23;
   `drain-deadline-ignored` by Fable 5.2, n5-flake repair round;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
   mutations by Opus 5.5, 2026-12-23.
@@ -224,7 +233,10 @@ drivers live in `scripts/demo-sN.sh`, not here.
   b766879 and again at eb49876 after merging chunk n4; seeds 13808450454844790303 and
   5010795166676277544 passed; and with `GOFLAGS=-skip=TestAgentAgainstControlPlane` (the
   review's reproduction of a run in which nothing ran) it now prints `BAD (no PASS line
-  …)` and `VERDICT: FAIL (1 of 1 runs)`.
+  …)` and `VERDICT: FAIL (1 of 1 runs)`. Chunk fence-oracle (Opus 5.5, 2026-12-25, at
+  0eb3b1c): `VERDICT: PASS (10/10)`, every run 15/15, `--hold 5`; seeds
+  13808450454844790303 and 16375349014140196050 (drain) and 5010795166676277544 (whole)
+  passed, one run each.
   Added by Fable 5.2, chunk n5-flake, 2026-12-25; the verdict and `--judge` in the repair
   round.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken

@@ -90,8 +90,8 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
   need from the bound's constant and add its two boundary cases to the witness.
 - *One group can run alone.* `-run '^TestAgentAgainstControlPlane$/^drain$'` passes or
   fails on the property; the coverage verdict prints `not judged (1 of 3 groups ran)`,
-  which the gate does not read as coverage. `make test-seeds` replays the pinned seed
-  this way. `agent_work/scripts/agentprop-repeat.sh` runs the property N independent
+  which the gate does not read as coverage. `make test-seeds` replays the pinned seeds
+  this way (two, both drain). `agent_work/scripts/agentprop-repeat.sh` runs the property N independent
   times under the gate lock and counts.
 - *A coverage miss has no seed.* rapid prints a seed only when the property fails; the
   cases of a run that passed and missed a region cannot be replayed
@@ -112,9 +112,20 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
   fence, so a grant that lands while fenced starts a VM that the watch kills at its next
   tick. Waiting in real time does not move the clock, so that tick never comes inside
   `eventually`: `checkSelfFence` reports a VM only if it was past the bound at two
-  consecutive clock steps (`lateBefore`). Before this, the property failed about one run
+  distinct clock steps (`fenceAllowance`). Before this, the property failed about one run
   in three after a restart followed by a stall (gate at 112c7cd). The a2 mutation (the
   watch never kills) is still caught at seed 3794402890476853612.
+  **The allowance is per clock step, not per call** (chunk fence-oracle, Opus 5.5,
+  2026-12-25). The oracle runs after every step of `advance` and again in `w.check()`
+  after every action, at the same clock time. Counting calls, a VM that first became late
+  at an action's last step was failed by the post-action check with no watch tick between
+  (Actions run 51859208543, seed 16375349014140196050, drain: "still running 8.75s after
+  the last accepted heartbeat"; pain point
+  `resolved/2026-12-25-selffence-oracle-same-clock-call.md`). A call at the clock time of
+  the last one now reports nothing and keeps the allowance. Witness:
+  `selffence_oracle_test.go` (no agent, no Postgres; the oracle's calls replayed on a
+  bare world, and the bookkeeping's table). Any new oracle with a "one more step"
+  allowance must key it on `w.clk.Now()`, not on being called.
 - *An in-process crash must free the state-directory flock.* `flock` conflicts between
   two open file descriptions even inside one process, so a new `Node` on the same state
   directory cannot start until the dead one's `Run` has returned. `instance.die` makes the
@@ -140,7 +151,12 @@ not. Evidence: `agent_int_test.go` (`await`, `queueBound`, `prepVM`, `fenceScena
 - *Seeds reproduce draws, not interleavings.* Which goroutine consumes an injected
   fault, or whether a heartbeat lands before a step, depends on real timing. Failing
   seeds have reproduced in practice, but a different failure can come back under the
-  same seed (it did once: an injected `CreateIfAbsent` fault was consumed by `Submit`).
+  same seed (it did once: an injected `CreateIfAbsent` fault was consumed by `Submit`),
+  and a seed that failed on one host can pass on another every time: seed
+  16375349014140196050 failed twice in a row on a hosted Actions runner (the same draws,
+  both attempts of rapid's case) and passed on vm-1 (chunk fence-oracle; it is pinned in
+  `make test-seeds`), because the failure needed a grant to beat the watch inside one step. A pinned seed guards the
+  draws, not the timing; a timing defect needs a deterministic witness of its own.
   The failfile under `internal/agentprop/testdata/rapid/` is written on every failure;
   delete it unless it is meant to be kept as a regression seed.
 - *Drain of a node that is not ACTIVE answers success and does nothing*
