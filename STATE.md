@@ -144,7 +144,7 @@ N4 and N6, with CI and the diagrams first.
 | `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
 | `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
-| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | building, stacked on `completeness/n5-flake` b68bb10; brief `fence-oracle-brief.md` |
+| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | built (27c30a9, stacked on `completeness/n5-flake` b68bb10); review PASS (`fence-oracle-review.md`). Lands after `n5-flake`; the two edit the same test file, resolved at the merge |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
