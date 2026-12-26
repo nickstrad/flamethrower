@@ -212,14 +212,17 @@ drivers live in `scripts/demo-sN.sh`, not here.
   host. Run from the checkout to test; pass
   `CLUSTER_CTL_SSH=user@host CLUSTER_CTL_ADDR=address` for a control host other than
   nickstradlab. Do not edit `scripts/demo-cluster.sh`, `scripts/lib-*.sh` or
-  `deploy/install/` while it runs. When `make` returns with a run's state file still under
-  `/var/tmp/flamethrower-demo-cluster/` (the demo's shell was killed, or its teardown
-  could not finish), it runs `scripts/demo-cluster-recover.sh` for it into the same log
-  before writing the exit file. Last run: vm-1 against
+  `deploy/install/` while it runs. It gives the demo its run ID (`DEMO_RUN_ID`); when
+  `make` returns with that run's state directory still under
+  `/var/lib/flamethrower-demo/cluster/` (the demo's shell was killed, or its teardown
+  could not finish), it runs `scripts/demo-cluster-recover.sh` for that directory, and
+  for no other, into the same log before writing the exit file. Last run: vm-1 against
   nickstradlab, 2026-12-26, n1 repair (Fable 5.2): `VERDICT: PASS`, exit 0, 111 `PASS` lines in
   about 5 minutes after an 18-minute wait for the lock; the acceptance runs on the final
-  commit are in the repair report (`n1-repair-report.md` in the program's run directory).
-  Added by Fable 5.2, chunk n1, 2026-12-25; the recovery step in the n1 repair, 2026-12-26.
+  commit are in the repair reports (`n1-repair-report.md`, `n1-repair2-report.md` in the
+  program's run directory).
+  Added by Fable 5.2, chunk n1, 2026-12-25; the recovery step in the n1 repair, 2026-12-26;
+  scoped to the launched run in the second repair, 2026-12-26.
 - `demo-cluster-selftest.sh` — holds the cluster demo's teardown, recovery command and
   judgments (`scripts/lib-cluster.sh`, `scripts/demo-cluster-recover.sh`) to the cases
   they must get right, on vm-1 alone: `ssh`, `scp` and the control host's `docker` are
@@ -228,12 +231,20 @@ drivers live in `scripts/demo-sN.sh`, not here.
   leftover volume, a Docker that does not answer, a foreign marker; a shell killed with
   SIGKILL while its nftables drop rule is in place, then the recovery command; the
   cgroup-root lock rule; an empty attempt cgroup; the re-register, cache and inspection
-  judgments; the CLI wrapper. As root, about 15 s, boots no VM, takes no gate lock (it
-  makes one nftables table, one slice and cgroups of its own names and removes them).
+  judgments; the CLI wrapper; foreign state fixtures (another owner, symbolic links, a
+  world-writable parent, a command substitution or an unknown key in the file), each
+  refused by the listing and by the recovery; the launcher recovering only the run it
+  launched; an nft that fails; the claim on the control host's directory; three static
+  checks of `scripts/demo-cluster.sh`. As root, about 30 s, boots no VM, takes no gate
+  lock (it makes nftables tables, one slice, cgroups and state roots under
+  `/var/lib/flamethrower-demo/` of its own names and removes them).
+  `SELFTEST_CODE=<another checkout>` holds that checkout's scripts to the same cases,
+  which is how a case is shown failing on the code before a fix.
   Run it after any change to `scripts/lib-cluster.sh` or the recovery command, before a
   run against the lab. Prints `SELFTEST: PASS` or `FAIL`.
-  Last run: vm-1, 2026-12-26, n1 repair: `SELFTEST: PASS`, 47 `PASS` lines.
-  Added by Fable 5.2, n1 repair, 2026-12-26.
+  Last run: vm-1, 2026-12-26, n1 second repair: `SELFTEST: PASS`, 96 `PASS` lines; the
+  same script against `1b3c61f` (`SELFTEST_CODE`): `SELFTEST: FAIL`, 40 `FAIL` lines.
+  Added by Fable 5.2, n1 repair, 2026-12-26; cases I to M in the second repair.
 - `uninstall-control-failclosed-check.sh [INSTALL_DIR]` — `install-control.sh --uninstall`
   must keep the install when the stores cannot be removed. Runs the installer's uninstall
   path as `nobody` against a scratch prefix with a stand-in `flame-stack` that fails, then

@@ -65,7 +65,8 @@
 # connection opened from the control host to this host is counted; the audit with one wrong
 # digest fails; an empty attempt cgroup planted under an agent is found; the re-register
 # judgment fails for a restarted agent and the warm-cache judgment for a second transfer;
-# a file planted in the uninstalled prefix (only once it is verified absent) is found.
+# a file planted in a throwaway prefix under the run's scratch directory is found by the
+# leftover check (before the teardown; the real prefix is never used for it).
 # A leg that did not run prints PENDING and the verdict is then PENDING, never PASS.
 #
 # Parameters (environment):
@@ -85,9 +86,14 @@
 #   DEMO_EVIDENCE_DIR  keep the control host's before and after snapshots and the list of
 #                      commands that changed it (lab-mutations.log) there
 #
+#   DEMO_RUN_ID        the run's ID, HHMMSS_<number> [made here]; the detached launcher
+#                      (agent_work/scripts/run-demo-cluster.sh) sets it, so that it can
+#                      finish this run's teardown and no other's
+#
 # If this shell is killed, or its teardown cannot finish, nothing is lost: the run's state
-# is in /var/tmp/flamethrower-demo-cluster/<run>/ and scripts/demo-cluster-recover.sh
-# finishes the teardown from it (the nftables table with the cut's drop rule first).
+# is in /var/lib/flamethrower-demo/cluster/<run>/ (root's, mode 0700 all the way; see
+# scripts/lib-cluster.sh) and scripts/demo-cluster-recover.sh finishes the teardown from it
+# (the nftables table with the cut's drop rule first).
 set -u
 # shellcheck source=scripts/lib-demo.sh
 . "$(dirname "$0")/lib-demo.sh"
@@ -110,7 +116,8 @@ CACHE=${DEMO_CACHE:-/var/tmp/flamethrower-install-cache}
 CUT=${DEMO_CUT_SECONDS:-16}
 URL=http://$ADDR:$FD_PORT
 W=$(mktemp -d /tmp/flamethrower-demo-cluster.XXXXXX); chmod 0755 "$W"
-RUNID=$(date -u +%H%M%S)_$$
+RUNID=${DEMO_RUN_ID:-$(date -u +%H%M%S)_$$}
+[[ $RUNID =~ ^[0-9]{6}_[0-9]+$ ]] || { echo "demo-cluster: DEMO_RUN_ID=$RUNID is not HHMMSS_<number>"; rmdir "$W"; exit 2; }
 EVID=${DEMO_EVIDENCE_DIR:-}
 VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo devel)
 SINCE=$(date -u '+%Y-%m-%d %H:%M:%S UTC')
@@ -308,7 +315,10 @@ step "before: what must not change, and a clean start on both hosts"
 DEV_BEFORE=$(ids_dev); FC_BEFORE=$(fc_digests)
 UNITS_BEFORE=$(ls /etc/systemd/system /run/systemd/system | sort | md5sum)
 VARLIB_BEFORE=$(ls -A /var/lib/flamethrower 2>/dev/null | sort | tr '\n' ' ')
-old=$(cluster_states | tr '\n' ' ')
+# The state root: trusted all the way down (owner, mode, no link), or not there yet.
+state_root_status; src=$?
+[ $src != 1 ] || { echo "demo-cluster: the state root $CLUSTER_STATE_ROOT is not trusted: $STATE_WHY"; echo "  it is not used and not changed; refusing to start"; exit 2; }
+old=""; [ $src != 0 ] || old=$(state_root_entries | tr '\n' ' ')
 [ -z "$old" ] || { echo "demo-cluster: an earlier run has not finished its teardown: $old"; echo "  scripts/demo-cluster-recover.sh lists them and finishes one; refusing to start beside it"; exit 2; }
 busy=""
 for i in 0 1; do
@@ -335,11 +345,20 @@ echo "  control host before: $(grep -c . <<<"$SNAP_BEFORE") lines ($(sed -n '/^#
 IMAGES_BEFORE=$(ctl "docker images --format '{{.Repository}}:{{.Tag}}' | sort" | tr '\n' ' ')
 
 # From here the run changes things. What it is about to do goes into the state file first.
-mkdir -p "$CLUSTER_STATE_ROOT" && mkdir -m 0700 "$SDIR" || { echo "demo-cluster: cannot create $SDIR"; exit 2; }
+state_root_create || { echo "demo-cluster: cannot use the state root $CLUSTER_STATE_ROOT: $STATE_WHY"; exit 2; }
+mkdir -m 0700 -- "$SDIR" || { echo "demo-cluster: cannot create $SDIR"; rmdir -- "$CLUSTER_STATE_ROOT" 2>/dev/null && rmdir -- "${CLUSTER_STATE_ROOT%/*}" 2>/dev/null; exit 2; }
+recorded=1
 for kv in "RUNID=$RUNID" "DEMO_PID=$$" "DEMO_PID_START=$(proc_start $$)" "W=$W" "REL=$REL" "MUTLOG=$MUTLOG" "CTL_SSH=$CTL_SSH" "CTL_SOCK_DIR=$CTL_SOCK_DIR" "ADDR=$ADDR" \
   "CTL_DIR=$CTL_DIR" "CTL_REL=$CTL_REL" "CPREFIX=$CPREFIX" "CCONF=$CCONF" "PROJECT=$PROJECT" "NFT=$NFT" "CLI_CG=$CLI_CG" "SLICE=$SLICE" \
   "UNIT_0=${A_UNIT[0]}" "PREFIX_0=${A_PREFIX[0]}" "ETC_0=${A_ETC[0]}" "STATE_0=${A_STATE[0]}" \
-  "UNIT_1=${A_UNIT[1]}" "PREFIX_1=${A_PREFIX[1]}" "ETC_1=${A_ETC[1]}" "STATE_1=${A_STATE[1]}"; do state_put "$SFILE" "${kv%%=*}" "${kv#*=}"; done
+  "UNIT_1=${A_UNIT[1]}" "PREFIX_1=${A_PREFIX[1]}" "ETC_1=${A_ETC[1]}" "STATE_1=${A_STATE[1]}"; do state_put "$SFILE" "${kv%%=*}" "${kv#*=}" || recorded=""; done
+# A value the state file cannot hold (a space in a path, say) stops the run here, before
+# it has changed anything: the directory just made is removed again and nothing is left.
+if [ -z "$recorded" ] || ! state_open "$SFILE"; then
+  echo "demo-cluster: cannot record this run's state in $SFILE${STATE_WHY:+: $STATE_WHY}; nothing was changed"
+  rm -rf -- "$SDIR"; rmdir -- "$CLUSTER_STATE_ROOT" 2>/dev/null && rmdir -- "${CLUSTER_STATE_ROOT%/*}" 2>/dev/null
+  exit 2
+fi
 echo "  state of this run: $SFILE (if this shell dies: scripts/demo-cluster-recover.sh $SDIR)"
 
 step "0. this host's observation points, before anything can dial: the agents' slice, the CLI's cgroup, the nftables table"
@@ -362,9 +381,9 @@ ctl 'id -nG' | tr ' ' '\n' | grep -qx docker && ok "it is in the docker group; l
 ctl 'id -nG' | tr ' ' '\n' | grep -qx kvm && echo "  note: the control user is in the kvm group (make demo-cluster-lab-agent may now run)" || echo "  note: the control user is not in the kvm group: no agent runs there (make demo-cluster-lab-agent is the staged leg)"
 t0=$(now)
 # An exclusive mkdir, with this run's ID written inside: the teardown removes the directory
-# only when it finds that marker.
-did ctl_dir; ctl_note "mkdir $CTL_DIR && echo $RUNID > $CTL_DIR/.demo-cluster-run"
-ctl "mkdir $CTL_DIR && echo $RUNID > $CTL_DIR/.demo-cluster-run" || { state_put "$SFILE" DID_ctl_dir ""; no "could not create $CTL_DIR on the control host"; finish; }
+# only when it finds that marker. ctl_dir_claim (scripts/lib-cluster.sh) records the intent
+# first and gives it up only when the control host answers that nothing was made.
+ctl_dir_claim "$SFILE" "$CTL_DIR" "$RUNID" || { no "could not create $CTL_DIR on the control host"; finish; }
 ctl_put_release "$TGZ" "$CTL_REL" || { no "could not copy the release to the control host"; finish; }
 measure "release tarball ($(stat -c %s "$TGZ") bytes) copied and unpacked over ssh in $(since "$t0") s"
 COMPOSE_FLAG=""
@@ -406,9 +425,14 @@ jq -e --arg h "$ADDR:$S3_PORT" '.rows[] | select(.name=="remote: object store ad
   && ok "preflight reports the address signed URLs name: $ADDR:$S3_PORT" || no "preflight's object store address row does not name $ADDR:$S3_PORT"
 mkdir -p "$CACHE"
 node_install() { # INDEX
-  local i=$1 rc cg d=/run/systemd/system/${A_UNIT[$1]}.service.d
+  local i=$1 rc cg want_cg d=/run/systemd/system/${A_UNIT[$1]}.service.d
   # The unit as shipped, placed in the run's slice by a runtime drop-in written first.
   did "dropin_$i"; mkdir -p "$d" && printf '[Service]\nSlice=%s.slice\n' "$SLICE" > "$d/$CLUSTER_DROPIN" || { no "could not write $d/$CLUSTER_DROPIN"; return 1; }
+  # The agent's cgroup root, where its unit will make it, recorded before the installer
+  # enables the unit: the agent takes a lock file named for this path when it starts, and
+  # a teardown after a shell that died right here must know which one.
+  want_cg=/sys/fs/cgroup/$SLICE.slice/${A_UNIT[$i]}.service/agent-${A_NAME[$i]}
+  state_put "$SFILE" "CG_$i" "$want_cg" || { no "could not record the cgroup root of ${A_UNIT[$i]}"; return 1; }
   did "node_$i"
   ( export FLAME_JOIN_TOKEN=$JOIN; "$REL/install-node.sh" --control-url "$URL" --name "${A_UNIT[$i]}" \
       --prefix "${A_PREFIX[$i]}" --etc "${A_ETC[$i]}" --cache "$CACHE" --node-name "${A_NAME[$i]}" \
@@ -425,8 +449,8 @@ node_install() { # INDEX
   cg=$(agent_cg "${A_UNIT[$i]}")
   case "$cg" in "/sys/fs/cgroup/$SLICE.slice/${A_UNIT[$i]}.service") ok "${A_UNIT[$i]} runs in $SLICE.slice, where its connections have been recorded since before it started" ;;
     *) no "${A_UNIT[$i]} runs in '$cg', not in $SLICE.slice: its connections are not recorded" ;; esac
-  state_put "$SFILE" "CG_$i" "$cg/agent-${A_NAME[$i]}"
-  [ -d "$cg/agent-${A_NAME[$i]}" ] || no "no cgroup root $cg/agent-${A_NAME[$i]}: the attempt-cgroup check would look in the wrong place"
+  [ "$cg/agent-${A_NAME[$i]}" = "$want_cg" ] && [ -d "$want_cg" ] && ok "its cgroup root is the one recorded before the unit was enabled ($want_cg)" \
+    || no "the live cgroup root is '$cg/agent-${A_NAME[$i]}', not the recorded $want_cg (or it does not exist): the attempt-cgroup check and the lock sweep would look in the wrong place"
   node_active "${A_NAME[$i]}" "$VERSION"
   A_NODE[i]=$(node_field "${A_NAME[$i]}" node_id)
   node_row "${A_NAME[$i]}" "$VERSION" && [ -n "${A_NODE[$i]}" ] && ok "node ${A_NAME[$i]} (${A_NODE[$i]}) joined ACTIVE across the link, agent $VERSION" || no "node ${A_NAME[$i]} not ACTIVE with version $VERSION"
@@ -574,7 +598,7 @@ ctl 'systemctl --user kill --kill-whom=main -s KILL flamed.service'; t0=$(now)
 echo "  SIGKILL flamed (pid $fp0) through its unit while job $J4 runs"
 sleep 0.3
 down=""; for _ in $(seq 1 240); do
-  if curl -fsS -m 2 -o /dev/null "$URL/v1/healthz" 2>/dev/null; then [ -n "$down" ] && break; else down=1; fi
+  if in_cli curl -fsS -m 2 -o /dev/null "$URL/v1/healthz" 2>/dev/null; then [ -n "$down" ] && break; else down=1; fi
   sleep 0.25
 done
 out=$(since "$t0")
@@ -600,7 +624,7 @@ r0=$(agent_log "${A_UNIT[0]}" | grep -c '"registered"'); r1=$(agent_log "${A_UNI
 id0=$(unit_ident "${A_UNIT[0]}"); id1=$(unit_ident "${A_UNIT[1]}"); tcut=$(date +%s)
 [ -n "$VP" ] && echo "  job $J5 runs on ${A_NAME[$ci]}; its VMM is pid $VP ($(cat "/proc/$VP/comm" 2>/dev/null), uid $(awk '/^Uid:/ {print $2}' "/proc/$VP/status" 2>/dev/null))" || no "no VMM found under $CU before the cut"
 cut_on && t0=$(now) && echo "  link cut: this host drops its packets to $ADDR ports $FD_PORT and $S3_PORT (ssh stays, to look at the other side)"
-curl -fsS -m 3 -o /dev/null "$URL/v1/healthz" 2>/dev/null && no "flamed still answers this host during the cut" || ok "flamed is unreachable from this host"
+in_cli curl -fsS -m 3 -o /dev/null "$URL/v1/healthz" 2>/dev/null && no "flamed still answers this host during the cut" || ok "flamed is unreachable from this host"
 vgone=""; while awk -v a="$t0" -v b="$(now)" -v c="$CUT" 'BEGIN{exit !(b-a < c)}'; do
   if [ -z "$vgone" ] && [ -n "$VP" ] && [ ! -d "/proc/$VP" ]; then vgone=$(since "$t0"); fi
   sleep 0.25
@@ -712,6 +736,16 @@ step "13. uninstall both sides; what is left on either host"
 # The same teardown the recovery command runs (cluster_teardown, scripts/lib-cluster.sh):
 # each uninstaller's exit status is checked and each host inspected before anything a
 # retry would need is deleted.
+# The leftover check's negative leg, before the teardown and away from anything real: a
+# throwaway prefix under the run's scratch directory, made by an exclusive mkdir. Only a
+# directory that mkdir made is planted in and removed.
+CANARY_DIR=$W/leftover-canary; CANARY_UNIT=flame-canary-$$
+if [ -z "$(node_left "$CANARY_UNIT" "$CANARY_DIR/prefix" "$CANARY_DIR/etc" "$CANARY_DIR/state" "$SLICE")" ] && mkdir "$CANARY_DIR" && mkdir "$CANARY_DIR/prefix"; then
+  echo canary > "$CANARY_DIR/prefix/canary"
+  [ "$(node_left "$CANARY_UNIT" "$CANARY_DIR/prefix" "$CANARY_DIR/etc" "$CANARY_DIR/state" "$SLICE")" = "$CANARY_DIR/prefix" ] && neg_ok "a file planted in a throwaway prefix ($CANARY_DIR/prefix, under the run's scratch) is found by the leftover check the teardown uses" || neg_bad "the leftover check missed a planted file"
+  rm -f -- "$CANARY_DIR/prefix/canary"; rmdir -- "$CANARY_DIR/prefix" "$CANARY_DIR"
+  [ -e "$CANARY_DIR" ] && no "the throwaway prefix $CANARY_DIR could not be removed"
+else neg_bad "could not make the throwaway prefix $CANARY_DIR for the leftover check's negative leg"; fi
 cluster_teardown "$SFILE" nodes; td=$?
 stl=$(lab_flame node ls --json | jq -r '[.[] | .state] | sort | join(" ")')
 [ "$stl" = "LEFT LEFT" ] && ok "uninstalling the nodes drained and deregistered both first (LEFT LEFT)" || no "node states after the uninstall: $stl"
@@ -719,17 +753,17 @@ if [ $td = 0 ]; then cluster_teardown "$SFILE" control; td=$?; fi
 if [ $td = 0 ]; then
   TORN_DOWN=1
   ok "teardown verified on both hosts; the run's state file is gone. Kept on purpose: the download cache $CACHE on this host, and the pulled images on the control host (listed below)"
-  # The negative leg plants its file only in a prefix the teardown has just verified absent.
-  if [ -z "$(node_left "${A_UNIT[0]}" "${A_PREFIX[0]}" "${A_ETC[0]}" "${A_STATE[0]}" "$SLICE")" ]; then
-    mkdir "${A_PREFIX[0]}" && echo canary > "${A_PREFIX[0]}/canary"
-    [ -n "$(node_left "${A_UNIT[0]}" "${A_PREFIX[0]}" "${A_ETC[0]}" "${A_STATE[0]}" "$SLICE")" ] && neg_ok "a file planted in the uninstalled prefix is found by the same check" || neg_bad "the leftover check missed a planted file"
-    rm -f -- "${A_PREFIX[0]}/canary"; rmdir -- "${A_PREFIX[0]}"
-    [ -e "${A_PREFIX[0]}" ] && no "the planted canary could not be removed from ${A_PREFIX[0]}"
-  fi
+  # Nothing is created on this host after this point: the state that could undo it is gone.
 else
   FAIL=1; TORN_DOWN=1   # said once, above, with the recovery command; the EXIT trap does not repeat it
 fi
-nft list tables 2>/dev/null | grep -q "flame_cluster_" && no "an nftables table of a cluster demo is on this host: $(nft list tables | grep flame_cluster_ | tr '\n' ' ')" || ok "nft list tables on this host shows no flame_cluster table"
+if nft_tables_like flame_cluster; then
+  [ -z "$NFT_LIKE" ] && ok "nft list tables ran on this host and shows no flame_cluster table" || no "an nftables table of a cluster demo is on this host: $NFT_LIKE"
+else no "nft could not list the tables on this host ($NFT_ERR): whether a flame_cluster table is left is not known"; fi
+if [ $td = 0 ]; then
+  [ ! -e "$CLUSTER_STATE_ROOT" ] && [ ! -L "$CLUSTER_STATE_ROOT" ] && ok "no state of any cluster run is left on this host: $CLUSTER_STATE_ROOT does not exist" \
+    || no "state left on this host under $CLUSTER_STATE_ROOT: $(ls -A "$CLUSTER_STATE_ROOT" 2>&1 | tr '\n' ' ')"
+fi
 SNAP_AFTER=$(lab_snapshot)
 [ -z "$EVID" ] || printf '%s\n' "$SNAP_AFTER" > "$EVID/ctl-after.txt"
 if d=$(diff <(printf '%s\n' "$SNAP_BEFORE") <(printf '%s\n' "$SNAP_AFTER")); then

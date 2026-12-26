@@ -11,23 +11,36 @@
 # The control host's before and after snapshots and the list of commands that changed it
 # (lab-mutations.log) are kept in RUN_DIR/demo-cluster-TAG/.
 # If the demo ends without finishing its teardown (its shell was killed, an uninstall
-# failed), this launcher runs scripts/demo-cluster-recover.sh for every run whose shell is
-# dead, into the same log, before it writes the exit file. If the launcher is killed too,
-# run scripts/demo-cluster-recover.sh by hand: it needs nothing from either.
+# failed), this launcher runs scripts/demo-cluster-recover.sh into the same log before it
+# writes the exit file, for the run it launched and for no other: it gives the demo its
+# run ID (DEMO_RUN_ID), refuses to start when a state directory of that ID is already
+# there, and afterwards looks only at that one directory. Any other run's leftover state
+# is not this launcher's to read: the demo refuses to start beside it, and
+# `scripts/demo-cluster-recover.sh` lists it for a person to decide. If the launcher is
+# killed too, run scripts/demo-cluster-recover.sh by hand: it needs nothing from either.
 set -euo pipefail
 [ $# -ge 2 ] || { sed -n '2,10p' "$0"; exit 2; }
 run=$1 tag=$2; shift 2
 repo=$(git rev-parse --show-toplevel)
 mkdir -p "$run/demo-cluster-$tag"
+run=$(cd "$run" && pwd)   # absolute: the demo records paths under it in its state file
 cd "$repo"
 ( set +e
-  flock /run/lock/flamethrower-gate.lock env DEMO_EVIDENCE_DIR="$run/demo-cluster-$tag" make demo-cluster "$@" > "$run/demo-cluster-$tag.log" 2>&1
+  log=$run/demo-cluster-$tag.log
+  # The same default as scripts/lib-cluster.sh (CLUSTER_STATE_ROOT).
+  id=$(date -u +%H%M%S)_$BASHPID
+  sdir=${DEMO_STATE_ROOT:-/var/lib/flamethrower-demo/cluster}/$id
+  if [ -e "$sdir" ] || [ -L "$sdir" ]; then
+    echo "== run-demo-cluster: $sdir is already there before this run started; not launching, and not touching it" > "$log"
+    echo 2 > "$run/demo-cluster-$tag.exit"; exit 0
+  fi
+  flock /run/lock/flamethrower-gate.lock env DEMO_RUN_ID="$id" DEMO_EVIDENCE_DIR="$run/demo-cluster-$tag" make demo-cluster "$@" > "$log" 2>&1
   rc=$?
-  for f in "${DEMO_STATE_ROOT:-/var/tmp/flamethrower-demo-cluster}"/*/state; do
-    [ -f "$f" ] || continue
-    echo "== run-demo-cluster: $(dirname "$f") has a teardown to finish" >> "$run/demo-cluster-$tag.log"
-    flock /run/lock/flamethrower-gate.lock scripts/demo-cluster-recover.sh "$(dirname "$f")" >> "$run/demo-cluster-$tag.log" 2>&1
-  done
+  if [ -e "$sdir" ] || [ -L "$sdir" ]; then
+    echo "== run-demo-cluster: the run this launcher started ($id) has a teardown to finish: $sdir" >> "$log"
+    flock /run/lock/flamethrower-gate.lock scripts/demo-cluster-recover.sh "$sdir" >> "$log" 2>&1
+    echo "== run-demo-cluster: scripts/demo-cluster-recover.sh exited $?" >> "$log"
+  fi
   echo $rc > "$run/demo-cluster-$tag.exit" ) < /dev/null > /dev/null 2>&1 &
 echo $! > "$run/demo-cluster-$tag.pid"
 disown

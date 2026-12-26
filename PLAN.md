@@ -1063,7 +1063,8 @@ on two machines, installed from a release (D35, D39) and not from a checkout.
 - **Harness:** `make demo-cluster` (`scripts/demo-cluster.sh`), run as root on vm-1, given
   the control host's ssh destination and tailnet address. It needs the second host, so it
   is **not** part of the gate or of CI. A run records what it is about to do in a state
-  file before doing it; `scripts/demo-cluster-recover.sh` finishes the teardown of a run
+  file before doing it (under `/var/lib/flamethrower-demo/`, root's and mode 0700, read as
+  data and never executed); `scripts/demo-cluster-recover.sh` finishes the teardown of a run
   that died, from that file alone. `make demo-cluster-lab-agent` is the staged leg, an
   agent on the control host: a read-only probe that always prints `PENDING`. It has no
   runnable half and no part of that leg has ever executed; the node install on that host
