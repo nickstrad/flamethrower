@@ -1540,8 +1540,6 @@ func (f *fencingWatch) look() {
 		w.rt.Fatalf("%s (PLAN.md 2.4): VM %s ended %s after its session was ended (the look is at %s), %s before its guest's own end and %s after the last accepted heartbeat (SelfFence %s): that is not a kill by the fencing heartbeat",
 			f.what, f.vm.attempt, end.Sub(f.ended), fencedLook, f.endsBy.Sub(end), end.Sub(f.last), selfFence)
 	}
-	w.rt.Logf("%s: the chosen VM %s was killed %s after its session was ended, %s before its guest's own end and %s after the last accepted heartbeat",
-		f.what, f.vm.attempt, end.Sub(f.ended), f.endsBy.Sub(end), end.Sub(f.last))
 	w.stats.add(f.what + ": the chosen VM was killed by the fencing heartbeat")
 }
 
