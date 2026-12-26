@@ -207,10 +207,38 @@ drivers live in `scripts/demo-sN.sh`, not here.
   Last run: see the n2-install work log. Added by Opus 5.5, chunk n2-install, 2026-12-25.
 - `run-demo-cluster.sh RUN_DIR TAG [make variables]` — `make demo-cluster` (the two-host
   demo, PLAN.md D40) detached under the gate lock, with `RUN_DIR/demo-cluster-TAG.log`,
-  `.pid`, `.exit` and the control host's before and after snapshots in
-  `RUN_DIR/demo-cluster-TAG/`. Run from the checkout to test; pass
+  `.pid`, `.exit`, and in `RUN_DIR/demo-cluster-TAG/` the control host's before and after
+  snapshots and `lab-mutations.log`, every command of the run that changed the control
+  host. Run from the checkout to test; pass
   `CLUSTER_CTL_SSH=user@host CLUSTER_CTL_ADDR=address` for a control host other than
   nickstradlab. Do not edit `scripts/demo-cluster.sh`, `scripts/lib-*.sh` or
-  `deploy/install/` while it runs. Last run: vm-1 against nickstradlab, 2026-12-25, chunk
-  n1 (Fable 5.2): `VERDICT: PASS`, exit 0, 142 PASS lines in about 5 minutes once it had
-  the lock. Added by Fable 5.2, chunk n1, 2026-12-25.
+  `deploy/install/` while it runs. When `make` returns with a run's state file still under
+  `/var/tmp/flamethrower-demo-cluster/` (the demo's shell was killed, or its teardown
+  could not finish), it runs `scripts/demo-cluster-recover.sh` for it into the same log
+  before writing the exit file. Last run: vm-1 against
+  nickstradlab, 2026-12-26, n1 repair (Fable 5.2): `VERDICT: PASS`, exit 0, 111 `PASS` lines in
+  about 5 minutes after an 18-minute wait for the lock; the acceptance runs on the final
+  commit are in the repair report (`n1-repair-report.md` in the program's run directory).
+  Added by Fable 5.2, chunk n1, 2026-12-25; the recovery step in the n1 repair, 2026-12-26.
+- `demo-cluster-selftest.sh` — holds the cluster demo's teardown, recovery command and
+  judgments (`scripts/lib-cluster.sh`, `scripts/demo-cluster-recover.sh`) to the cases
+  they must get right, on vm-1 alone: `ssh`, `scp` and the control host's `docker` are
+  stand-ins in a scratch directory, so nothing leaves the host. Cases: a teardown with a
+  failing node uninstall, an unreachable control host, a failing control uninstall, a
+  leftover volume, a Docker that does not answer, a foreign marker; a shell killed with
+  SIGKILL while its nftables drop rule is in place, then the recovery command; the
+  cgroup-root lock rule; an empty attempt cgroup; the re-register, cache and inspection
+  judgments; the CLI wrapper. As root, about 15 s, boots no VM, takes no gate lock (it
+  makes one nftables table, one slice and cgroups of its own names and removes them).
+  Run it after any change to `scripts/lib-cluster.sh` or the recovery command, before a
+  run against the lab. Prints `SELFTEST: PASS` or `FAIL`.
+  Last run: vm-1, 2026-12-26, n1 repair: `SELFTEST: PASS`, 46 `PASS` lines.
+  Added by Fable 5.2, n1 repair, 2026-12-26.
+- `uninstall-control-failclosed-check.sh [INSTALL_DIR]` — `install-control.sh --uninstall`
+  must keep the install when the stores cannot be removed. Runs the installer's uninstall
+  path as `nobody` against a scratch prefix with a stand-in `flame-stack` that fails, then
+  one that succeeds (and a stand-in `systemctl`); touches no Docker object or unit. Give
+  another checkout's `deploy/install` to see the old behaviour. As root, a second or two.
+  Prints `CHECK: PASS` or `FAIL`. Last run: vm-1, 2026-12-26, n1 repair: `FAIL` on d5d4e75
+  (the install was deleted after a failed purge), `PASS` on the fix.
+  Added by Fable 5.2, n1 repair, 2026-12-26.

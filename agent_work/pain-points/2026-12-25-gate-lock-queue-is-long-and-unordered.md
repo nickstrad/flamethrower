@@ -16,3 +16,8 @@ Workaround: launch detached and do something else
 Fix wanted: two locks instead of one: the store lock for anything that runs `compose up`
 or writes the shared bucket, and the slot locks (already there) for VMs; or a queueing
 wrapper that grants in arrival order and prints the position.
+
+2026-12-26, n1 repair (Fable 5.2): the first cluster run of the repair waited 18 minutes
+(01:40 to 01:58 UTC) behind another chunk's gate. What helped: chain everything that needs
+the lock into one detached script and take the lock once for the whole chain (the kill
+test, both acceptance runs and the two demos), instead of once per run.

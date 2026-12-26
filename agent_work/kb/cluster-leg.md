@@ -29,12 +29,45 @@ store: `kb show --global nickstradlab-user-mode-docker-stacks.md`.
 - **ssh ControlPath length.** A control socket under the demo's scratch directory is longer
   than a Unix socket path allows. The library puts it in `mktemp -d /tmp/flame-ctl.XXXXXX`.
 - **Who dialed what** is answered by an nftables table the demo adds on vm-1
-  (`table inet flame_cluster_<pid>`), not by reading logs. `socket cgroupv2 level 2 "<path>"`
-  binds to the cgroup as it exists when the rule is added: after a unit restart (the agent
-  kill leg) the rule must be added again, and the CLI is run inside its own cgroup
-  (`/sys/fs/cgroup/flamethrower/cluster-<pid>-cli`) so its dials are counted apart from the
-  agents'. The same table carries the drop rule for the link cut, so the cut touches no
-  interface and no other project's traffic.
+  (`table inet flame_cluster_<pid>`), not by reading logs. `socket cgroupv2 level N "<path>"`
+  binds to the cgroup as it exists when the rule is added, and a unit's own cgroup is made
+  anew at every start, so a rule on the unit's cgroup can only be added after the unit is
+  running and is lost at each restart. The demo therefore puts both agent units in one
+  slice of its own (`flamecluster<pid>.slice`, no dash: a dash would nest it), started
+  with `systemctl start` before any install, by a runtime drop-in
+  (`/run/systemd/system/<unit>.service.d/50-flamethrower-demo-slice.conf`, `Slice=`). A
+  started slice keeps its cgroup while its units stop, restart and are reinstalled (probed
+  on vm-1, 2026-12-26: same inode across a unit's SIGKILL and restart). The rule is
+  `level 1 "<slice>"`. The CLI runs through a wrapper that joins
+  `/sys/fs/cgroup/flamethrower/cluster-<pid>-cli` and refuses to run when it cannot
+  (`cli_wrapper`). The same table carries the drop rule for the link cut, so the cut
+  touches no interface and no other project's traffic.
+- **What the dial record does not see**: `install-node.sh`'s own preflight and downloads
+  (they run in the harness's shell), and ssh. The oracle's wording says so; keep it so.
+- **Teardown is one function**, `cluster_teardown` in `scripts/lib-cluster.sh`, run by the
+  demo's step 13, by its EXIT trap, and by `scripts/demo-cluster-recover.sh`. It reads only
+  the run's state file (`/var/tmp/flamethrower-demo-cluster/<run>/state`, written before
+  each step that changes a host) and deletes nothing a retry needs (the release with the
+  uninstallers on vm-1, the release directory on the control host, the state file) until
+  each uninstaller has exited 0 and each host has been inspected. Test a change to it with
+  `agent_work/scripts/demo-cluster-selftest.sh` (vm-1 only, stand-in ssh), not against the
+  lab.
+- **A killed shell runs no EXIT trap.** `kill -KILL` of the demo's shell during the cut
+  leaves the nftables table with its drop rule. `scripts/demo-cluster-recover.sh` removes it
+  first. `agent_work/scripts/run-demo-cluster.sh` calls it when `make` returns with a state
+  file still there.
+- **An empty ssh answer is not "clean".** `ctl_inspect` ends with a sentinel line; without
+  it the control host was not inspected (ssh or Docker failed) and the demo refuses.
+- **Attempt cgroups** are at `<unit cgroup>/agent-<node name>/attempt-<id>`: the unit runs
+  `--cgroup-root self` and the agent adds `agent-<name>`. Looking for
+  `<unit cgroup>/attempt-*` finds nothing, ever.
+- **Cgroup-root lock files.** Every agent start leaves
+  `/run/lock/flamethrower-agent-cgroups/<sha256(cgroup root)[:16]>.lock`, holding the root's
+  path; the agent never removes it (unlinking a lock file another process may be opening is
+  unsafe in general). The directory is shared by every checkout and held 639 files on
+  2026-12-26. The demo removes only its own two, by `lock_sweep`'s rule: name derived from
+  this run's cgroup root (the node name carries the run ID), content equal to that path,
+  the cgroup gone, and a non-blocking exclusive flock held while unlinking.
 - **`systemctl show -p A -p B --value`** prints in the unit's property order, not argument
   order. Query one property per call.
 - **`flame node ls` before any node install**: `/opt/flamethrower/bin/flame` does not exist
@@ -42,10 +75,10 @@ store: `kb show --global nickstradlab-user-mode-docker-stacks.md`.
 - **A job's attempt list** reads `STATE(reason)`; compare states and reasons separately.
 - **The VMM's PID** comes from the processes running as the jail uid (64000 + slot), not
   from the agent's children: the jailer re-parents.
-- **PENDING exits 0.** `make demo-cluster-lab-agent` is a staged leg; until the control host
-  grants what an agent needs it prints the commands and `VERDICT: PENDING (...)`. Its second
-  half (prerequisites met) has never run. An agent needs root for `install-node.sh`, not
-  only the `kvm` group: see `agent_work/questions/2026-12-25-staged-lab-agent-prerequisites.md`.
+- **PENDING exits 0.** `make demo-cluster-lab-agent` is a staged leg and a read-only probe:
+  it always prints `VERDICT: PENDING (...)`, has no runnable half, and prints no privilege
+  command. An agent runs as root, so a node on the control host is its owner's install, as
+  root, from a release root owns: `agent_work/questions/2026-12-25-staged-lab-agent-prerequisites.md`.
 - **Never `mv` a file onto `/dev/null` as root** to discard it
   (`agent_work/pain-points/2026-12-25-mv-onto-dev-null-as-root.md`).
 
