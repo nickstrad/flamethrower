@@ -135,16 +135,16 @@ N4 and N6, with CI and the diagrams first.
 |---|---|---|---|
 | `ci` | GitHub Actions workflow running the gate | Opus → Fable | **landed** (merge 82296c3, fix c9c4755); review PASS |
 | `c4` | `docs/diagram/` C4 seed and the standing rule in AGENTS.md | Opus → Fable | **landed** (merge 9a5ec0a); review PASS |
-| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | built (cd6f20b); Astra: FINDINGS (1 blocking, 2 should-fix); repaired and pushed (b68bb10; `n5-flake-repair-report.md`); Astra's confirm: FINDINGS again (`n5-flake-confirm.md`: finding 1 open for evict and supersede; two should-fix in the gate scripts). **Arbitrated by Wonder Full**: ADOPT WITH CHANGES (end of `n5-flake-arbitration.log`): one fenced second repair, test code and scripts only, then one limited Astra confirm; not a PASS then means held for Nick, with `n5-control` and what queues behind it. Second repair built (bf6e52d, gate PASS first run; `n5-flake-repair2-report.md`). **Astra's final confirm running** (`n5-flake-confirm2.*`) |
-| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | repaired (514113e); Astra's confirm: FINDINGS (one regression from the repair; a harness seed owned by `n5-flake`). **Arbitrated by Wonder Full** (Astra being a party): ADOPT WITH CHANGES, `n5-control-arbitration.log`. Waits for `n5-flake` to land; then one fenced repair (brief ready: `n5-control-repair2-brief.md`) (the empty-reason counter, two notes, merge of `main`), seed 5010795166676277544 and the gate on the combined head, one limited Astra confirm. Not a PASS then: held for Nick, no further rounds |
+| `n5-flake` | the `TestAgentAgainstControlPlane` coverage flake | Fable → Astra | **HELD FOR NICK** at bf6e52d (pushed). Three Astra reviews and one arbitration: review FINDINGS; confirm FINDINGS; Wonder Full allowed one fenced second repair; Astra's final confirm (`n5-flake-confirm2.md`): findings 1 and 2 settled, its gate PASS first run, five of five at 15/15, and **one should-fix regression**: `agentprop-repeat.sh` (a hand-run driver, not used by the gate) reports FAIL for a passing run selected with a case-insensitive `--run` regex. By the ruling that is not a PASS: no further rounds. See "Open decisions" |
+| `n5-control` | D27–D31, bounded lists (control, pgstore, httpapi) | Fable → Astra | **held with `n5-flake`** (Wonder Full's ruling: no fenced repair and no landing until `n5-flake` lands on its own Astra PASS; no cherry-pick workaround). At 514113e; the fenced second-repair brief is ready (`n5-control-repair2-brief.md`) |
 | `n5-agent` | D32, disk gate, session file, cobra (agent, guestio, init) | Opus → Fable | **landed** (merge 34e5b80); review PASS |
-| `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). Lands after `n5-control`: its migration `00003` becomes `00004`, `SchemaVersion` 4, at the merge |
-| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). Lands after `n2-code` |
+| `n2-code` | D36–D38 (jailer default, tokens, versions) | Opus → Fable | built (835f6cd); review PASS (`n2-code-review.md`). **Held with `n5-flake`** (queued behind `n5-control`; the `n5-flake` ruling holds the queue). At its merge its migration `00003` becomes `00004`, `SchemaVersion` 4, if `n5-control` lands first |
+| `n2-install` | D35, D39: units, bootstrap, production Compose, runbook | Opus → Fable | built (5ca19af, stacked on `completeness/n2-code`); review PASS (`n2-install-review.md`). **Held with `n5-flake`** (lands after `n2-code`) |
 | `n1` | the two-host leg (D40) | Fable → Astra | built (d5d4e75, stacked on `completeness/n2-install`): `make demo-cluster` PASS twice (control plane on nickstradlab, agents on vm-1); the agent-on-the-lab leg is PENDING, staged for Nick. Astra: FINDINGS (`n1-review.md`: 3 blocking — a sudoers recommendation in the staged target, teardown losing its recovery material, and a gate miss owned by `disrupt-coverage`; 7 should-fix). Repaired (1b3c61f, gate PASS first run, `make demo-cluster` PASS on the final head; `n1-repair-report.md`). Astra's confirm: FINDINGS again (`n1-confirm.md`: the repair's new recovery path sources a state file from `/var/tmp` as root; three teardown boundaries still open; four should-fix). **Arbitrated by Wonder Full**: ADOPT WITH CHANGES (end of `n1-arbitration.log`): one fenced second repair, then one limited Astra confirm; not a PASS then means held for Nick. **Second repair building** (`n1-repair2-brief.md`, dispatched 03:52 UTC 2026-12-26). Lands after `n2-install` |
 | `n6` | CLI for scripts, D41 | Opus → Fable | **landed** (merge 2ecd55f); review PASS (`n6-review.md`). A failed job exits 5 (PLAN.md 13.4 amended at the merge). Its node lookups read one page of `/v1/nodes`: made to page in `n5-control`'s merge of `main` |
-| `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | queued, after `n6` (D41) |
-| `n3-gc` | D34: online GC | Fable → Astra | queued, after `n3-retention` |
-| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | built (27c30a9, stacked on `completeness/n5-flake` b68bb10); review PASS (`fence-oracle-review.md`). Lands after `n5-flake`; the two edit the same test file, resolved at the merge |
+| `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | **not started: held with `n5-flake`** (needs `n5-control`, `n2-install` and `n6` on `main`); brief ready (`n3-retention-brief.md`) |
+| `n3-gc` | D34: online GC | Fable → Astra | **not started: held** (after `n3-retention`); brief ready (`n3-gc-brief.md`) |
+| `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | built (27c30a9, stacked on `completeness/n5-flake` b68bb10); review PASS (`fence-oracle-review.md`). **Held with `n5-flake`** (its branch contains that chunk's commits) |
 | `disrupt-coverage` | `TestModelControlPlane_Disruptions` reaches some required regions by luck (14/15, `never reached: disrupt: fault GetStream`, in Astra's gate on `n1`); measure and fix the thin margins, test only | Opus → Fable | building from `main` (`disrupt-coverage-brief.md`, dispatched 01:25 UTC 2026-12-26) |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
@@ -168,6 +168,19 @@ Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
 
 ## Open decisions and blockers
+
+- **Nick: chunk `n5-flake` is held for you (2026-12-26), and seven chunks wait on it**
+  (`fence-oracle`, `n5-control`, `n2-code`, `n2-install`, `n1`, `n3-retention`, `n3-gc`).
+  What is left is one should-fix in a hand-run script: `agent_work/scripts/agentprop-repeat.sh`
+  judges which subtest ran with `grep -E`, so a passing run selected with a Go-only regex
+  (`(?i)^DRAIN$`) is reported as FAIL. It can report a false failure, never a false pass,
+  and the gate does not use it. Everything else Astra asked for across three reviews is
+  settled, and the gate passed on its first run for the builder and for Astra on bf6e52d.
+  Your choices: (a) land `n5-flake` as it is and fix the driver in a follow-up (the
+  orchestrator's recommendation); (b) allow one more micro-repair of that script with an
+  Astra check; (c) keep it held. Evidence: `n5-flake-confirm2.md` and
+  `n5-flake-arbitration.log` in the run directory. On (a) or a PASS under (b) the queue
+  resumes from the chunk table.
 
 - Nick: nickstradlab cannot run an agent until its user can open `/dev/kvm`
   (`sudo usermod -aG kvm nick`, then the node install as root). Nothing waits on it: the
