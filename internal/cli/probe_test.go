@@ -10,7 +10,9 @@
 // httptest server that plays the object store and counts requests.
 // The address row (`remote: object store address`) names the host flamed signs URLs for
 // and fails when a node on another host could not dial it: a loopback address behind a
-// flamed that is not on loopback, or a name that does not resolve (a Compose service name).
+// flamed that is not on loopback, a name that resolves to loopback here (an alias,
+// "localhost."), or a name that does not resolve (a Compose service name). Hosts are judged
+// by the addresses they resolve to: an alias of loopback on both sides is still one host.
 // What they do not prove: real S3 signatures (demo-s0 runs `flame preflight` against the
 // development SeaweedFS) or a second host (`make demo-cluster` runs it across the tailnet).
 package cli
@@ -159,19 +161,26 @@ func TestSignedRoundTripFailsOnOtherBytes(t *testing.T) {
 // address that is and fails, naming the setting to change, when no node elsewhere could
 // dial it; the round trip alone would only say "transport error".
 func TestStoreAddressRow(t *testing.T) {
-	resolves := func(names ...string) func(context.Context, string) error {
-		return func(_ context.Context, h string) error {
+	// resolves("name=addr,addr", ...): the names this host can look up and their addresses;
+	// a bare name resolves to a public address.
+	resolves := func(names ...string) func(context.Context, string) ([]string, error) {
+		return func(_ context.Context, h string) ([]string, error) {
 			for _, n := range names {
-				if n == h {
-					return nil
+				name, addrs, given := strings.Cut(n, "=")
+				if name != h {
+					continue
 				}
+				if !given {
+					return []string{"203.0.113.7"}, nil
+				}
+				return strings.Split(addrs, ","), nil
 			}
-			return &net.DNSError{Err: "no such host", Name: h, IsNotFound: true}
+			return nil, &net.DNSError{Err: "no such host", Name: h, IsNotFound: true}
 		}
 	}
 	for _, c := range []struct {
 		name, flamed, signed string
-		lookup               func(context.Context, string) error
+		lookup               func(context.Context, string) ([]string, error)
 		wantErr              string // empty: the row passes
 		wantEv               string
 	}{
@@ -182,11 +191,27 @@ func TestStoreAddressRow(t *testing.T) {
 		{name: "loopback on both: one host", flamed: "http://127.0.0.1:7700", signed: "http://127.0.0.1:38333/b/k",
 			lookup: resolves(), wantEv: "127.0.0.1:38333"},
 		{name: "localhost on both: one host", flamed: "http://localhost:7700", signed: "http://localhost:38333/b/k",
-			lookup: resolves("localhost"), wantEv: "localhost:38333"},
+			lookup: resolves("localhost=::1,127.0.0.1"), wantEv: "localhost:38333"},
+		{name: "an alias of loopback on both: one host", flamed: "http://ctl.internal:7700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves("ctl.internal=127.0.0.1"), wantEv: "127.0.0.1:38333"},
+		{name: "aliases of loopback on both: one host", flamed: "http://ctl.internal:7700", signed: "http://store.internal:38333/b/k",
+			lookup: resolves("ctl.internal=127.0.0.1", "store.internal=127.0.1.1"), wantEv: "store.internal:38333 (resolves to 127.0.1.1) (loopback"},
+		{name: "remote names on both", flamed: "http://ctl.example:7700", signed: "http://store.example:8333/b/k",
+			lookup: resolves("ctl.example=100.70.66.48", "store.example=100.70.66.48"), wantEv: "store.example:8333 (resolves to 100.70.66.48)"},
 		{name: "flamed remote, store loopback", flamed: "http://100.70.66.48:36700", signed: "http://127.0.0.1:38333/b/k",
 			lookup: resolves(), wantErr: "FLAME_S3_ADVERTISED_ENDPOINT"},
 		{name: "flamed remote, store localhost", flamed: "http://100.70.66.48:36700", signed: "http://localhost:38333/b/k",
-			lookup: resolves("localhost"), wantErr: "loopback"},
+			lookup: resolves("localhost=::1,127.0.0.1"), wantErr: "loopback"},
+		{name: "flamed remote, store a name that resolves to loopback", flamed: "http://100.70.66.48:36700", signed: "http://localhost.:37333/b/k",
+			lookup: resolves("localhost.=::1,127.0.0.1"), wantErr: "localhost.:37333 (resolves to ::1, 127.0.0.1), a loopback address"},
+		{name: "flamed a remote name, store an alias of loopback", flamed: "http://ctl.example:7700", signed: "http://store.internal:8333/b/k",
+			lookup: resolves("ctl.example=100.70.66.48", "store.internal=127.0.0.1"), wantErr: "loopback"},
+		{name: "flamed remote, store a name with one loopback address among others", flamed: "http://100.70.66.48:36700", signed: "http://mixed.example:8333/b/k",
+			lookup: resolves("mixed.example=100.70.66.48,127.0.0.1"), wantErr: "loopback"},
+		{name: "flamed remote, store the unspecified address", flamed: "http://100.70.66.48:36700", signed: "http://0.0.0.0:8333/b/k",
+			lookup: resolves(), wantErr: "FLAME_S3_ADVERTISED_ENDPOINT"},
+		{name: "flamed a name that does not resolve, store loopback", flamed: "http://gone.example:7700", signed: "http://127.0.0.1:8333/b/k",
+			lookup: resolves(), wantErr: "loopback"},
 		{name: "flamed remote, store ::1", flamed: "http://ctl.example:7700", signed: "http://[::1]:38333/b/k",
 			lookup: resolves("ctl.example"), wantErr: "loopback"},
 		{name: "a Compose service name", flamed: "http://100.70.66.48:36700", signed: "http://seaweedfs:8333/b/k",
