@@ -232,7 +232,7 @@ drivers live in `scripts/demo-sN.sh`, not here.
   makes one nftables table, one slice and cgroups of its own names and removes them).
   Run it after any change to `scripts/lib-cluster.sh` or the recovery command, before a
   run against the lab. Prints `SELFTEST: PASS` or `FAIL`.
-  Last run: vm-1, 2026-12-26, n1 repair: `SELFTEST: PASS`, 46 `PASS` lines.
+  Last run: vm-1, 2026-12-26, n1 repair: `SELFTEST: PASS`, 47 `PASS` lines.
   Added by Fable 5.2, n1 repair, 2026-12-26.
 - `uninstall-control-failclosed-check.sh [INSTALL_DIR]` — `install-control.sh --uninstall`
   must keep the install when the stores cannot be removed. Runs the installer's uninstall

@@ -172,7 +172,7 @@ run_td
 
 step "B. a shell killed with SIGKILL while its drop rule is in place (finding 2)"
 make_state B
-state_put "$SFILE" NFT "${NFT}_b"; state_put "$SFILE" CLI_CG "$CG-b-cli"; state_put "$SFILE" DID_ctl_dir ""
+state_put "$SFILE" NFT "${NFT}_b"; state_put "$SFILE" CLI_CG "$CG-b-cli"; state_put "$SFILE" DID_ctl_dir ""; state_put "$SFILE" MUTLOG "$T/b-mutations.log"
 cat > "$T/victim.sh" <<EOF
 #!/usr/bin/env bash
 # the part of a demo run that matters here: state first, then the table with a drop rule
@@ -202,6 +202,7 @@ nft list tables | grep -q "${NFT}_b" && [ -d "$CG-b-cli" ] && [ -f "$SFILE" ] &&
 "$REPO/scripts/demo-cluster-recover.sh" | sed 's/^/  | /'
 out=$("$REPO/scripts/demo-cluster-recover.sh" "$SDIR" 2>&1); rc=$?
 sed 's/^/  | /' <<<"$out"
+grep -q "demo-cluster-recover.sh $SDIR" "$T/b-mutations.log" 2>/dev/null && ok "the recovery command adds its own entry to the run's list of control-host commands" || no "the recovery command wrote nothing to the run's list of control-host commands"
 [ $rc = 0 ] && ! nft list tables | grep -q "${NFT}_b" && [ ! -e "$CG-b-cli" ] && [ ! -e "$SDIR" ] && ok "scripts/demo-cluster-recover.sh, run with no help from the dead shell: exit 0; the table, the cgroup and the state are gone" || no "recovery after SIGKILL: exit $rc"
 rm -rf "$RW"
 

@@ -22,6 +22,10 @@ and note 11; finding 10 belongs to chunk `disrupt-coverage`.
   (findings 3, 4, 5, 7, 8). The run prints every command that changed the control host
   (finding 9).
 - `flame preflight --remote` judges the store address by what its name resolves to (finding 6).
+- The kill test (the demo's shell SIGKILLed during the link cut, then the recovery command)
+  showed the recovery command did not add its own uninstall to the run's list of
+  control-host commands (it sourced the libraries in the wrong order); fixed, with a line in
+  the selftest.
 - Verified by `agent_work/scripts/demo-cluster-selftest.sh` on vm-1 alone (failure paths
   with stand-ins), by before/after witnesses kept in `n1-repair-evidence/`, and by runs
   against nickstradlab; results are in the report.
@@ -49,6 +53,9 @@ and note 11; finding 10 belongs to chunk `disrupt-coverage`.
 - `docs/knowledge/demo-oracles.md` ("Cluster" rows rewritten to what is observed; the
   "Install" table now cites steps and functions, not line numbers).
 - `docs/runbook.md` ("Removing it", an agent on the control host, the address row).
+- Machine store (`kb show --global nftables-cgroup-rule-needs-existing-cgroup.md`): an nftables
+  cgroup rule needs the cgroup to exist; a pre-started slice watches a unit from its first
+  process.
 
 ## Questions
 

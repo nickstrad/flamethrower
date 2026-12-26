@@ -48,6 +48,10 @@ step() { echo "-- $*"; }
 [ -n "$CTL_SSH" ] || { echo "demo-cluster-recover: $SFILE names no control host"; exit 2; }
 # shellcheck source=scripts/lib-install-demo.sh
 . "$(dirname "$0")/lib-install-demo.sh"
+# Again, after lib-install-demo.sh, as the demo sources them: lib-cluster.sh's ctl_note is
+# the one that writes the list of commands that changed the control host.
+# shellcheck source=scripts/lib-cluster.sh
+. "$(dirname "$0")/lib-cluster.sh"
 trap 'ctl_close' EXIT
 echo "== demo-cluster-recover: $(dirname "$SFILE") (control host $CTL_SSH)"
 ctl_note "# demo-cluster-recover.sh $(dirname "$SFILE")"
