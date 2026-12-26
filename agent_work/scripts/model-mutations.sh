@@ -42,16 +42,19 @@ restore() {
 }
 trap 'restore; rm -rf "$SCR"' EXIT
 
-# plant FILE OLD NEW: replace the one occurrence of OLD (python literal strings).
+# plant FILE OLD NEW [OLD NEW]...: replace the one occurrence of each OLD (python literal
+# strings). All of them or none: the file is written only if every anchor was found once.
 plant() {
   FILE=$1; cp "$FILE" "$SCR/orig"
-  python3 - "$FILE" "$2" "$3" <<'PY' || return 1
+  python3 - "$@" <<'PY' || return 1
 import sys
-p, old, new = sys.argv[1], sys.argv[2], sys.argv[3]
+p, pairs = sys.argv[1], sys.argv[2:]
 s = open(p).read()
-if s.count(old) != 1:
-    sys.exit(f"mutation anchor found {s.count(old)} times in {p}")
-open(p, "w").write(s.replace(old, new))
+for old, new in zip(pairs[0::2], pairs[1::2]):
+    if s.count(old) != 1:
+        sys.exit(f"mutation anchor found {s.count(old)} times in {p}: {old!r}")
+    s = s.replace(old, new)
+open(p, "w").write(s)
 PY
 }
 
@@ -86,6 +89,16 @@ for name in "$@"; do
     agent; plant internal/agent/node.go $'\tif resp.Draining && !n.draining {' $'\tif false && resp.Draining && !n.draining {' ;;
   drain-deadline-ignored)  # the agent hears of the drain but waits its own DrainTimeout, not flamed's deadline (run it with --run '^TestScenarioGuestOutlastsTheOracle$/^drain$')
     agent; plant internal/agent/node.go $'\t\tdrainFor = min(drainFor, left)\n' $'\t\t_ = left\n' ;;
+  fenced-no-kill)  # a fenced agent (evicted, expired or superseded) kills nothing and waits for its guests: Astra's confirm-review probe observe.diff (run it with --run '^TestScenarioGuestOutlastsTheOracle$/^(evict|supersede)$')
+    agent; plant internal/agent/node.go \
+      $'\t} else {\n\t\tn.killAll(vmm.KilledSelfFence)\n\t\tn.wg.Wait()\n\t}\n' $'\t} else {\n\t\tn.wg.Wait()\n\t}\n' \
+      $'\tn.log.Warn("fenced", "reason", reason)\n\tn.killAll(vmm.KilledSelfFence)\n' $'\tn.log.Warn("fenced", "reason", reason)\n' ;;
+  fenced-late-no-kill)  # a fenced agent answers 3.5 s late and neither kills its VMs nor waits for them: Astra's confirm-review probe delayed.diff (same --run)
+    agent; plant internal/agent/node.go \
+      $'\t} else {\n\t\tn.killAll(vmm.KilledSelfFence)\n\t\tn.wg.Wait()\n\t}\n' $'\t} else {\n\t}\n' \
+      $'\tn.log.Warn("fenced", "reason", reason)\n\tn.killAll(vmm.KilledSelfFence)\n' \
+      $'\tn.log.Warn("fenced", "reason", reason)\n\tpause, stopPause := n.clk.NewTimer(3500 * time.Millisecond)\n\tdefer stopPause()\n\t<-pause\n' \
+      $'\t// expired / unknown_session: nothing is live to collide with; register anew.\n\tn.wg.Wait()\n' $'\t// expired / unknown_session: register anew without waiting (mutation).\n' ;;
   stage-wallclock)  # the stage budget runs on the wall clock (strengthening review finding 2 reverted)
     agent; plant internal/agent/node.go 'budgetContext(ctx, n.clk, g.StageBudget)' 'context.WithTimeout(ctx, g.StageBudget)' ;;
   collect-wallclock)  # the collect budget runs on the wall clock (strengthening review finding 2 reverted)
