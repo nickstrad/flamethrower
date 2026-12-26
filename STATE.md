@@ -5,7 +5,7 @@ joining and leaving, object storage as the durable record and Postgres for live 
 data. Spec and plan: [PLAN.md](PLAN.md). Standards: [CODING-APPROACH.md](CODING-APPROACH.md).
 Agent rules: [AGENTS.md](AGENTS.md).
 
-**Status (2026-12-25, completeness program running; see "In progress").** Slices 0–8, Fable's strengthening plan
+**Status (2026-12-26): the completeness program is stopped on two decisions that are Nick's (see "Open decisions": `n5-flake` and `n1`); six of its chunks are on `main`, the rest are built or briefed and held.** Slices 0–8, Fable's strengthening plan
 (steps 2–6), the follow-up batch and the ARM removal are on `main`: `opus/build`,
 `opus/strengthen`, `opus/followups` and `opus/arm-removal` were merged after passing
 reviews (`git log --merges -4 main`). The platform is x86_64 only (PLAN.md D26); the full
@@ -145,10 +145,17 @@ N4 and N6, with CI and the diagrams first.
 | `n3-retention` | D33: job expiry, node-row pruning | Fable → Astra | **not started: held with `n5-flake`** (needs `n5-control`, `n2-install` and `n6` on `main`); brief ready (`n3-retention-brief.md`) |
 | `n3-gc` | D34: online GC | Fable → Astra | **not started: held** (after `n3-retention`); brief ready (`n3-gc-brief.md`) |
 | `fence-oracle` | the self-fence oracle counts its allowance per call, not per clock step (test only; added after the red run below) | Opus → Fable | built (27c30a9, stacked on `completeness/n5-flake` b68bb10); review PASS (`fence-oracle-review.md`). **Held with `n5-flake`** (its branch contains that chunk's commits) |
-| `disrupt-coverage` | `TestModelControlPlane_Disruptions` reaches some required regions by luck (14/15, `never reached: disrupt: fault GetStream`, in Astra's gate on `n1`); measure and fix the thin margins, test only | Opus → Fable | building from `main` (`disrupt-coverage-brief.md`, dispatched 01:25 UTC 2026-12-26) |
+| `disrupt-coverage` | `TestModelControlPlane_Disruptions` reached some required regions by luck (14/15 in Astra's gate on `n1`); the model now reaches them by construction, test only | Opus → Fable | **landed** (merge 6110e1f); review PASS (`disrupt-coverage-review.md`). Every gate log now prints `MODEL MARGINS`; measure again after `n5-control` merges (`agent_work/scripts/model-margins.sh`) |
 | `n4` | `flame image build`, `flame image ls` | Opus → Fable | **landed** (merge 1735ffb); review PASS |
 
 ## Next, in order
+
+0. **Nothing is running.** Nick decides on `n5-flake` and on `n1` ("Open decisions"). When
+   `n5-flake` lands, the order is: `fence-oracle` (merge, keeping both sides of
+   `internal/agentprop/agent_int_test.go`), `n5-control`'s fenced second repair
+   (`n5-control-repair2-brief.md`; add to it `r.makeBusy(req, true, true)` from
+   `disrupt-coverage-review.md`) and its one limited Astra confirm, `n2-code` (migration
+   renumbered), `n2-install`, `n1` as Nick decides, `n3-retention`, `n3-gc`.
 
 1. The chunk table above, top to bottom; two builders at most at once (vm-1 is small and
    shared), on disjoint file sets.
@@ -161,8 +168,6 @@ heartbeat (SelfFence 8s)" (seed 16375349014140196050); its one rerun was green. 
 (`ci-n6-red/diagnosis.md` in the run directory): a defect in the test's oracle, in neither
 `n6` nor the agent, and not fixed by `n5-flake`. Chunk `fence-oracle` fixes it. Until that
 lands, a gate or Actions run that fails only with this signature is rerun once and recorded.
-
-Until `disrupt-coverage` lands, a gate that fails only with `TestModelControlPlane_Disruptions` one region short is rerun once and recorded.
 
 Until `n5-flake` lands, a gate that fails only with the `stopped:collect_timeout` 14/15
 signature is rerun once (`agent_work/pain-points/2026-12-23-agent-property-gate-flake.md`).
