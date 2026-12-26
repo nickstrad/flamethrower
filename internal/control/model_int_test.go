@@ -524,7 +524,11 @@ func eligibleNode(j *mJob, n nodeSpec) bool {
 
 // claimOrder is the jobs a new claim grants, in order (PLAN.md section 2.4, Claim; D23).
 func (m *model) claimOrder(n *mNode, free control.Capacity, maxGrants int) []*mJob {
-	avail := n.spec.capy.Sub(m.reservations(n.spec.id)).Min(free)
+	return m.orderWith(n, n.spec.capy.Sub(m.reservations(n.spec.id)).Min(free), maxGrants)
+}
+
+// orderWith is claimOrder with avail as the node's room.
+func (m *model) orderWith(n *mNode, avail control.Capacity, maxGrants int) []*mJob {
 	var cands []*mJob
 	for _, j := range m.jobs {
 		if j.state == domain.JobPending && eligibleNode(j, n.spec) {
@@ -1566,7 +1570,7 @@ func (r *mrun) complete(t *rapid.T) {
 	}
 	id, known := r.drawAttempt(t, "attempt", (*mAttempt).completable)
 	if known && r.m.atts[id].outcome == "" && (r.pending != nil || rapid.IntRange(0, 3).Draw(t, "write-first") > 0) {
-		r.writeOutcome(r.m.atts[id], rapid.SampledFrom([]string{"success", "success", "failure", "timeout"}).Draw(t, "outcome"))
+		r.writeOutcome(r.m.atts[id], r.drawOutcome(t, "outcome", []string{"success", "success", "failure", "timeout"}))
 	}
 	f := drawFault(t)
 	if r.pending != nil {
@@ -1809,7 +1813,7 @@ func (r *mrun) evictBusy(t *rapid.T) {
 	}
 	if len(busy) == 0 {
 		// Make one busy: an eligible job claimed by an ACTIVE node.
-		if a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, true); a != nil {
+		if a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, true, true); a != nil {
 			busy = append(busy, r.m.nodes[a.node].spec)
 		}
 	}
@@ -1820,7 +1824,7 @@ func (r *mrun) evictBusy(t *rapid.T) {
 	s := rapid.SampledFrom(busy).Draw(t, "busy-node")
 	for _, id := range r.m.attIDs {
 		if a := r.m.atts[id]; a.node == s.id && a.live() && a.outcome == "" && rapid.IntRange(0, 3).Draw(t, "busy-outcome") > 0 {
-			r.writeOutcome(a, rapid.SampledFrom([]string{"success", "success", "success", "failure", "timeout"}).Draw(t, "outcome"))
+			r.writeOutcome(a, r.drawOutcome(t, "outcome", []string{"success", "success", "success", "failure", "timeout"}))
 		}
 	}
 	r.doEvict(s)
@@ -1829,7 +1833,20 @@ func (r *mrun) evictBusy(t *rapid.T) {
 // makeBusy submits req and claims it on an ACTIVE node with the capability; it returns
 // the new attempt, or nil if the claim granted it nothing (older jobs come first, D23).
 // With hold, a pending disruption waits for the caller's own call.
-func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
+//
+// With anyGrant the caller needs a fresh live attempt, not this job's: makeBusy then
+// returns the first attempt its claim granted, whichever job. And when the model says
+// the claim would not give the caller what it needs (the node is full, or the head of
+// its line is too big for the room left) but would on an empty node, makeBusy first
+// takes the node over with a new session (register with supersedes), which ends the old
+// session's attempts through the loss path and frees the node. Without that, about five
+// scenario claims in six granted the scenario nothing (199 of 241 in the base profile,
+// 253 of 305 in the disruption profile on main at 1217810): leases pile up on the one
+// capable node, and every scenario job that was not granted stays PENDING ahead of the
+// next one (D23). Then complete-busy and evict-busy, the calls that reach a success's
+// output.tar (GetStream) and a charged failure (complete.after_charge), rarely made a
+// call at all, and the late-success and dispatch-limit scenarios rarely ran.
+func (r *mrun) makeBusy(req jobReq, hold, anyGrant bool) *mAttempt {
 	r.rt.Helper()
 	p := r.pending
 	if hold {
@@ -1861,14 +1878,36 @@ func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
 		r.begin("submit(scenario)")
 		r.doSubmit(id, req)
 		r.pending = pend
+		free := control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192}
+		serves := func(order []*mJob) bool {
+			return (anyGrant && len(order) > 0) || slices.ContainsFunc(order, func(j *mJob) bool { return j.id == id })
+		}
+		if !serves(r.m.claimOrder(n, free, r.e.cfg.MaxGrants)) && serves(r.m.orderWith(n, sp.capy.Min(free), r.e.cfg.MaxGrants)) {
+			cur := *n.session
+			pend := r.pending
+			r.pending = nil
+			r.begin("register(scenario: make room)")
+			r.doRegister(sp, domain.NewSessionID(), &cur)
+			r.pending = pend
+			r.stats["scenario: made room by a takeover"]++
+		}
+		cid := domain.NewClaimID()
 		r.begin("claim(scenario)")
-		r.doClaim(*n.session, domain.NewClaimID(), control.Capacity{VCPUs: 4, MemMiB: 4096, DiskMiB: 8192})
+		r.doClaim(*n.session, cid, free)
 		for _, a := range r.m.atts {
 			if a.job == id && a.live() {
 				return a
 			}
 		}
 		r.stats["scenario: claim did not grant the new job"]++
+		if c := r.m.claims[cid]; anyGrant && c != nil {
+			for _, aid := range c.attempts {
+				if a := r.m.atts[aid]; a.live() && a.outcome == "" {
+					r.stats["scenario: took an older job's grant"]++
+					return a
+				}
+			}
+		}
 		return nil
 	}
 	r.stats["scenario: no ACTIVE node with the capability"]++
@@ -1879,7 +1918,7 @@ func (r *mrun) makeBusy(req jobReq, hold bool) *mAttempt {
 // no outcome, the reaper charges it and the job is claimed again (B), then A's success
 // arrives and Complete(A) races B (D11: the earlier attempt's success may still win).
 func (r *mrun) lateSuccess(t *rapid.T) {
-	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false, false)
 	if a == nil {
 		return
 	}
@@ -1923,7 +1962,7 @@ func (r *mrun) lateSuccess(t *rapid.T) {
 // cancelRunning cancels a job while its attempt runs, then the agent reports the stop:
 // the attempt ends CANCELLED, not LOST (PLAN.md section 2.4, stop_requested).
 func (r *mrun) cancelRunning(t *rapid.T) {
-	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false)
+	a := r.makeBusy(jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 2, timeoutS: 30}, false, false)
 	if a == nil {
 		return
 	}
@@ -1947,11 +1986,11 @@ func (r *mrun) cancelRunning(t *rapid.T) {
 // often on a job with max_attempts 1 so a failure spends the budget and Decide runs.
 func (r *mrun) completeBusy(t *rapid.T) {
 	req := jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: rapid.IntRange(1, 2).Draw(t, "busy-max-attempts"), timeoutS: 30}
-	a := r.makeBusy(req, true)
+	a := r.makeBusy(req, true, true)
 	if a == nil {
 		return
 	}
-	r.writeOutcome(a, rapid.SampledFrom([]string{"success", "failure", "timeout"}).Draw(t, "busy-outcome"))
+	r.writeOutcome(a, r.drawOutcome(t, "busy-outcome", []string{"success", "failure", "timeout"}))
 	r.begin("complete(busy)")
 	r.doComplete(a.id)
 }
@@ -1960,7 +1999,7 @@ func (r *mrun) completeBusy(t *rapid.T) {
 // the second hands it back at the limit and Decide fails it (dispatch_limit, D10).
 func (r *mrun) dispatchLimit(*rapid.T) {
 	req := jobReq{tag: "stable", arch: domain.ArchAny, vcpus: 1, maxAttempts: 1, timeoutS: 30}
-	a := r.makeBusy(req, false)
+	a := r.makeBusy(req, false, false)
 	for range 2 {
 		if a == nil {
 			return

@@ -65,6 +65,37 @@ Evidence: `internal/control/model_disrupt_int_test.go`, `model_coverage_int_test
   at 60 cases. The `late-success` and `dispatch-limit` scenario actions drive the real
   calls there. Coverage is probabilistic: keep each required event comfortably above
   zero at the default 30 cases, or the gate turns flaky.
+- *How thin a margin is, and how to measure it* (chunk disrupt-coverage, Opus 5.5,
+  2026-12-26). Every model run prints `MODEL MARGINS <test>: <n> <event>; ...`, each
+  required event's count, thinnest first (`marginLine`, `model_coverage_int_test.go`).
+  `agent_work/scripts/model-margins.sh 40 DIR` runs both properties 40 times with their
+  own seeds under the gate lock (`MARGINS_PAR=4` runs four per hold, about 4 minutes);
+  `model-margins.py` tabulates reach, min, median, mean and a miss estimate, the larger
+  of a Poisson and a negative-binomial zero (counts are overdispersed, so the Poisson
+  alone is optimistic). Read the minimum and the estimate together: a mean of 5 with a
+  minimum of 1 in 40 runs is a gate that goes red about once in 170 runs.
+- *Numbers, 40 runs each.* On main at 1217810 the disruption profile had two thin
+  events: `crash complete.after_charge` (mean 4.6, min 1, about 1 in 55) and `fault
+  GetStream` (mean 5.1, min 1, about 1 in 170; Astra's gate on `n1` missed it). The base
+  profile had none (thinnest: the late success, mean 13.7, min 4). After af40254: no thin
+  event; GetStream mean 18 (min 8), after_charge mean 31 (min 19), the thinnest is
+  `crash loss.before_charge` (mean 8.2, min 3, about 1 in 3,600, unchanged by the fix;
+  298 of its 380 hits come from evict-busy), and the base profile's late success has mean
+  18.4. Tables: `/root/runs/flamethrower-completeness-build-2026-12-25/disrupt-coverage-evidence/`.
+- *Why they were thin: `makeBusy` rarely got its own job granted.* Its scenario claim
+  granted the new job 42 times in 241 (base, run 1 of the measurement on main) and 52 in
+  305 (disruptions, Astra's red gate on `n1`): leases pile up on the one capable node (the disruption profile's clock hardly
+  moves), the head of the D23 line is often too big for the room left, and every
+  ungranted scenario job stays PENDING ahead of the next. complete-busy, the call that
+  reads a success's output.tar and charges a failure, made its call 6 times in that
+  run (83 in the first run after the fix).
+  Now `makeBusy` takes the node over first when the model says only an empty node would
+  serve the caller, and the disruption callers (`claim-busy`, `complete-busy`,
+  `evict-busy`) take any fresh grant. `drawOutcome` writes a success before a call whose
+  pending fault is on GetStream (verifyOutput reads output.tar only for a success) and a
+  failure before a `complete.after_charge` crash (only a charged failure reaches it). If
+  `loss.before_charge` ever needs headroom, the same lever applies: a success that wins
+  returns before that point.
 - `TestModelDriftGuard` parses the source (go/parser): states, `x.crash("...")` literals,
   `objstore.Op` constants and `control.Store` methods. A new one must be added to the
   model's lists (and is then required by the coverage verdict). It found six Store

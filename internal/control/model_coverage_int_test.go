@@ -23,6 +23,7 @@ package control_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,6 +87,20 @@ func missing(stats modelStats, required []string) []string {
 	return out
 }
 
+// marginLine is how often this run reached each required event, thinnest first:
+// "MODEL MARGINS <test>: <n> <event>; ...". A required event a run reaches only a few
+// times is one a later run will miss; agent_work/scripts/model-margins.sh collects these
+// lines over many seeds and estimates how often that happens.
+func marginLine(name string, stats modelStats, required []string) string {
+	req := slices.Clone(required)
+	slices.SortStableFunc(req, func(a, b string) int { return stats[a] - stats[b] })
+	parts := make([]string, len(req))
+	for i, k := range req {
+		parts[i] = fmt.Sprintf("%d %s", stats[k], k)
+	}
+	return fmt.Sprintf("MODEL MARGINS %s: %s", name, strings.Join(parts, "; "))
+}
+
 // coverageVerdict prints the coverage line and fails the test if a required event was
 // never reached.
 func coverageVerdict(t *testing.T, stats modelStats, required []string) {
@@ -97,6 +112,7 @@ func coverageVerdict(t *testing.T, stats modelStats, required []string) {
 		return
 	}
 	miss := missing(stats, required)
+	fmt.Println(marginLine(t.Name(), stats, required))
 	fmt.Printf("MODEL COVERAGE %s: %d/%d\n", t.Name(), len(required)-len(miss), len(required))
 	if len(miss) > 0 {
 		fmt.Printf("MODEL COVERAGE %s: never reached: %s\n", t.Name(), strings.Join(miss, "; "))
