@@ -208,6 +208,18 @@ func TestStoreAddressRow(t *testing.T) {
 			lookup: resolves("ctl.example=100.70.66.48", "store.internal=127.0.0.1"), wantErr: "loopback"},
 		{name: "flamed remote, store a name with one loopback address among others", flamed: "http://100.70.66.48:36700", signed: "http://mixed.example:8333/b/k",
 			lookup: resolves("mixed.example=100.70.66.48,127.0.0.1"), wantErr: "loopback"},
+		// The local-store exception needs flamed shown to be on this host: every address
+		// of its name local. One local answer among others does not show it.
+		{name: "flamed a name with one loopback address among others, store loopback", flamed: "http://control.example:7700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves("control.example=192.0.2.1,127.0.0.1"), wantErr: "control.example:7700 (resolves to 192.0.2.1, 127.0.0.1, not only to this host)"},
+		{name: "flamed a name with one loopback address among others, store an alias of loopback", flamed: "http://control.example:7700", signed: "http://store.internal:38333/b/k",
+			lookup: resolves("control.example=127.0.0.1,192.0.2.1", "store.internal=127.0.0.1"), wantErr: "loopback"},
+		{name: "flamed localhost with an address elsewhere, store loopback", flamed: "http://localhost:7700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves("localhost=127.0.0.1,192.0.2.1"), wantErr: "not only to this host"},
+		{name: "flamed a name with two loopback addresses, store loopback: one host", flamed: "http://ctl.internal:7700", signed: "http://127.0.0.1:38333/b/k",
+			lookup: resolves("ctl.internal=::1,127.0.0.1"), wantEv: "127.0.0.1:38333 (loopback"},
+		{name: "flamed a name with one loopback address among others, store remote", flamed: "http://control.example:7700", signed: "http://100.70.66.48:36333/b/k",
+			lookup: resolves("control.example=192.0.2.1,127.0.0.1"), wantEv: "100.70.66.48:36333"},
 		{name: "flamed remote, store the unspecified address", flamed: "http://100.70.66.48:36700", signed: "http://0.0.0.0:8333/b/k",
 			lookup: resolves(), wantErr: "FLAME_S3_ADVERTISED_ENDPOINT"},
 		{name: "flamed a name that does not resolve, store loopback", flamed: "http://gone.example:7700", signed: "http://127.0.0.1:8333/b/k",

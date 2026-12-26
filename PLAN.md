@@ -603,7 +603,11 @@ so. What a jailed VMM gets: `docs/knowledge/jailer.md`.
    not resolve on the node (D40; before it, such a URL showed only as a transport error in
    the round trip). Both hosts are judged by the addresses they resolve to on the node, not
    by spelling: a name that resolves to loopback there (an alias, `localhost.`) is
-   loopback, and an alias of loopback on both sides is still one host.
+   loopback, and an alias of loopback on both sides is still one host. The two sides are
+   held to different rules: the store's name is loopback when any of its addresses is (a
+   dialer may pick that one), while `flamed` counts as on the node only when every address
+   of its name is loopback, so one loopback answer among others does not excuse a loopback
+   store address.
    `install-node.sh` runs it and enables the agent's unit only on `PASS` (D35). The
    production Compose file publishes only the S3 port, on the address given as
    `--s3-bind` to `install-control.sh` (D39).

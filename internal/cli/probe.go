@@ -107,18 +107,22 @@ func signedStoreAddress(ctx context.Context, cl *httpapi.Client, flamed *url.URL
 // item 2: "a Compose service name or a loopback address is not an advertised endpoint").
 // Both hosts are judged by the addresses they resolve to on this host, not by how they
 // are spelled: a name (an /etc/hosts alias, "localhost.") that resolves to a loopback or
-// unspecified address is this host itself. The row fails when the signed URL's host is
-// this host itself while flamed was reached at an address that is not, and when it is a
-// name that does not resolve here. Both on this host is one host talking to itself, which
-// is a supported layout. The evidence of a pass names the host and, for a name, what it
-// resolves to, so the report shows both addresses a node dials.
+// unspecified address is this host itself. The two hosts are held to different rules. The
+// signed URL's host counts as this host when any of its addresses is local, because a
+// dialer may pick that one. flamed counts as on this host only when every one of its
+// addresses is local: a name that also has an address elsewhere does not show that the
+// control plane was reached here. The row fails when the signed URL's host is this host
+// while flamed is not shown to be, and when it is a name that does not resolve here. Both
+// on this host is one host talking to itself, which is a supported layout. The evidence
+// of a pass names the host and, for a name, what it resolves to, so the report shows both
+// addresses a node dials.
 func storeAddress(ctx context.Context, flamed *url.URL, signed string, lookup func(context.Context, string) ([]string, error)) (string, error) {
 	u, err := url.Parse(signed)
 	if err != nil || u.Host == "" {
 		return "", fmt.Errorf("flamed's signed URL is not a URL with a host")
 	}
 	host := u.Hostname()
-	local, addrs, err := resolvesLocal(ctx, host, lookup)
+	local, _, addrs, err := resolvesLocal(ctx, host, lookup)
 	if err != nil {
 		return "", fmt.Errorf("signed URLs name %s, which does not resolve on this host (a Compose service name is not an advertised endpoint): "+
 			"set FLAME_S3_ADVERTISED_ENDPOINT on the control host (install-control.sh --s3-advertise): %v", u.Host, err)
@@ -131,37 +135,47 @@ func storeAddress(ctx context.Context, flamed *url.URL, signed string, lookup fu
 		return fmt.Sprintf("signed URLs name %s%s", u.Host, via), nil
 	}
 	// A flamed host that does not resolve counts as not local: the DNS row has already
-	// failed for it, and a pass here would hide the loopback store address.
-	if flamedLocal, _, err := resolvesLocal(ctx, flamed.Hostname(), lookup); err != nil || !flamedLocal {
-		return "", fmt.Errorf("flamed at %s signs URLs for %s%s, a loopback address no other host can dial: "+
+	// failed for it, and a pass here would hide the loopback store address. So does one
+	// with a local address among others.
+	_, flamedOnlyLocal, flamedAddrs, err := resolvesLocal(ctx, flamed.Hostname(), lookup)
+	if err != nil || !flamedOnlyLocal {
+		flamedVia := ""
+		if len(flamedAddrs) > 0 {
+			flamedVia = fmt.Sprintf(" (resolves to %s, not only to this host)", strings.Join(flamedAddrs, ", "))
+		}
+		return "", fmt.Errorf("flamed at %s%s signs URLs for %s%s, a loopback address no other host can dial: "+
 			"set FLAME_S3_ADVERTISED_ENDPOINT on the control host to the address nodes reach (install-control.sh --s3-bind, --s3-advertise)",
-			flamed.Host, u.Host, via)
+			flamed.Host, flamedVia, u.Host, via)
 	}
 	return fmt.Sprintf("signed URLs name %s%s (loopback, as flamed's own URL: one host)", u.Host, via), nil
 }
 
-// resolvesLocal reports whether host is this host itself: a loopback or unspecified
-// address, "localhost", or a name of which any resolved address is one of those (a dialer
-// may pick any of them). It returns the addresses a name resolved to. An address literal
-// is never looked up.
-func resolvesLocal(ctx context.Context, host string, lookup func(context.Context, string) ([]string, error)) (bool, []string, error) {
+// resolvesLocal reports how far host is this host itself. A local address is a loopback
+// or unspecified one. anyLocal: host is such an address, is spelled "localhost", or is a
+// name of which at least one resolved address is local (a dialer may pick any of them).
+// onlyLocal: host is such an address, or a name whose every resolved address is local.
+// It returns the addresses a name resolved to. An address literal is never looked up.
+func resolvesLocal(ctx context.Context, host string, lookup func(context.Context, string) ([]string, error)) (anyLocal, onlyLocal bool, addrs []string, err error) {
 	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsLoopback() || ip.IsUnspecified(), nil, nil
+		l := ip.IsLoopback() || ip.IsUnspecified()
+		return l, l, nil, nil
 	}
-	addrs, err := lookup(ctx, host)
+	addrs, err = lookup(ctx, host)
 	if err != nil {
-		return false, nil, err
+		return false, false, nil, err
 	}
 	if len(addrs) == 0 {
-		return false, nil, fmt.Errorf("%s resolves to no address", host)
+		return false, false, nil, fmt.Errorf("%s resolves to no address", host)
 	}
-	local := isLoopbackHost(host)
+	anyLocal, onlyLocal = isLoopbackHost(host), true
 	for _, a := range addrs {
 		if ip := net.ParseIP(a); ip != nil && (ip.IsLoopback() || ip.IsUnspecified()) {
-			local = true
+			anyLocal = true
+		} else {
+			onlyLocal = false
 		}
 	}
-	return local, addrs, nil
+	return anyLocal, onlyLocal, addrs, nil
 }
 
 func isLoopbackHost(h string) bool {
