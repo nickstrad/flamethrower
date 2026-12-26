@@ -159,7 +159,24 @@ drivers live in `scripts/demo-sN.sh`, not here.
   2026-12-23, in its own worktree: the six mutations it added each `CAUGHT (1/1 runs)` with
   the intended failure line. Added by Opus 5.5, strengthen, 2026-12-23;
   `outcome-read-fault` and `publish-conflict` by Fable 5.2, review; the six promote-Sol
-  mutations by Opus 5.5, 2026-12-23.
+  mutations by Opus 5.5, 2026-12-23. Last run: vm-1, 2026-12-26, chunk disrupt-coverage,
+  scratch worktree at af40254, each under the gate lock: the seven control-model mutations
+  `CAUGHT (5/5 runs)`; `finding1` also 5/5 on main at 1217810.
+- `model-margins.sh RUNS OUTDIR [RUN-REGEX]` and `model-margins.py LOG...` — how thin a
+  model property's coverage is: compiles `internal/control`'s test binary once, runs
+  `TestModelControlPlane` and `TestModelControlPlane_Disruptions` (or RUN-REGEX) RUNS times,
+  each run under the gate lock with its own rapid seed and one log in OUTDIR, then
+  tabulates the `MODEL MARGINS` line `coverageVerdict` prints: for every required event,
+  how many runs reached it, the min, median and mean per-run count and an estimated chance
+  that one run misses it (the larger of a Poisson and a negative-binomial zero); `THIN`
+  when a run missed it or that chance is above 1 in 1000. Table in OUTDIR/margins.txt.
+  About 2.3 minutes a run for both properties when the lock is free; run it detached.
+  `MARGINS_NO_LOCK=1` skips the lock; `MARGINS_PAR=K` runs K side by side per hold (the
+  model runs on an injected clock, so this changes only their speed; 4 took about 4
+  minutes a batch); rerunning with the same OUTDIR resumes. Last run: vm-1, 2026-12-26,
+  chunk disrupt-coverage, 40 runs on main at 1217810 (two thin events) and 40 at af40254
+  (none thin); tables in the chunk's work log and kb entry.
+  Added by Opus 5.5, chunk disrupt-coverage, 2026-12-26.
 - `sol-left-down.sh [RUNS]` — runs Sol's original `s4-left-down` fixture (SOL-1), taken
   unmodified from `origin/sol/adversarial`, against the current tree on this repository's
   compose services: a real agent is SIGKILLed with its VMM running and left down, and the

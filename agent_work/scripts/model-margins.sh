@@ -10,6 +10,12 @@
 # RUN-REGEX defaults to both model properties. Needs the compose Postgres and SeaweedFS
 # (make deps-up). Long: about 2 minutes a run for both properties; run it detached.
 # Env: MARGINS_NO_LOCK=1 skips the lock (only when nothing else on the host runs tests).
+#      MARGINS_PAR=K runs K runs side by side inside one hold of the lock (default 1): the
+#      model properties run on an injected clock, so sharing the CPU slows them but cannot
+#      change what they reach, and the lock is held for fewer minutes in all.
+#      MARGINS_BIN=FILE runs that test binary instead of building one (to resume a
+#      measurement of an earlier commit). Runs whose logs already end in a verdict line
+#      are kept, so rerunning with the same OUTDIR resumes; a partial log is redone.
 set -u
 runs=${1:?usage: model-margins.sh RUNS OUTDIR [RUN-REGEX]}
 out=${2:?usage: model-margins.sh RUNS OUTDIR [RUN-REGEX]}
@@ -18,24 +24,40 @@ root=$(git -C "$(dirname "$0")" rev-parse --show-toplevel) || exit 2
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
 bin="$out/control.test"
-(cd "$root" && go test -c -o "$bin" ./internal/control/) || { echo "model-margins: build failed"; exit 2; }
+if [ -n "${MARGINS_BIN:-}" ]; then
+  [ "$MARGINS_BIN" -ef "$bin" ] || cp "$MARGINS_BIN" "$bin"
+elif [ ! -x "$bin" ]; then
+  (cd "$root" && go test -c -o "$bin" ./internal/control/) || { echo "model-margins: build failed"; exit 2; }
+else
+  echo "model-margins: reusing $bin (delete it to rebuild)"
+fi
+par=${MARGINS_PAR:-1}
 export FLAME_TEST_INT=1 \
   FLAME_TEST_PG_URL='postgres://flame:flame-dev@127.0.0.1:25432/flame?sslmode=disable' \
   FLAME_TEST_S3_ENDPOINT=http://127.0.0.1:28333 FLAME_TEST_S3_ACCESS_KEY=flamed \
   FLAME_TEST_S3_SECRET_KEY=flamed-dev-secret FLAME_TEST_S3_BUCKET=flamethrower-test
-fails=0
-for i in $(seq -f %03g 1 "$runs"); do
-  log="$out/run-$i.log"
+# one RUN: run-NNN.log, finished when it holds go test's final PASS or FAIL line.
+done_run() { grep -qE '^(PASS|FAIL)$' "$1" 2>/dev/null; }
+one() {
+  (cd "$root/internal/control" && "$bin" -test.count=1 -test.v -test.timeout 30m -test.run "$re") > "$out/run-$1.log" 2>&1
+}
+export -f one; export root bin re out
+todo=()
+for i in $(seq -f %03g 1 "$runs"); do done_run "$out/run-$i.log" || todo+=("$i"); done
+while [ ${#todo[@]} -gt 0 ]; do
+  batch=("${todo[@]:0:$par}"); todo=("${todo[@]:$par}")
+  cmd='for i in "$@"; do one "$i" & done; wait'
   if [ -n "${MARGINS_NO_LOCK:-}" ]; then
-    (cd "$root/internal/control" && "$bin" -test.count=1 -test.v -test.timeout 30m -test.run "$re") > "$log" 2>&1
+    bash -c "$cmd" _ "${batch[@]}"
   else
-    (cd "$root/internal/control" && flock /run/lock/flamethrower-gate.lock \
-      "$bin" -test.count=1 -test.v -test.timeout 30m -test.run "$re") > "$log" 2>&1
+    flock /run/lock/flamethrower-gate.lock bash -c "$cmd" _ "${batch[@]}"
   fi
-  rc=$?
-  [ $rc -eq 0 ] || fails=$((fails + 1))
-  echo "run $i exit $rc $(grep -h '^MODEL COVERAGE .*: [0-9]*/[0-9]*$' "$log" | tr '\n' ' ')"
+  for i in "${batch[@]}"; do
+    echo "run $i $(tail -1 "$out/run-$i.log") $(grep -h '^MODEL COVERAGE .*: [0-9]*/[0-9]*$' "$out/run-$i.log" | tr '\n' ' ')"
+  done
 done
+fails=0
+for i in $(seq -f %03g 1 "$runs"); do [ "$(tail -1 "$out/run-$i.log")" = PASS ] || fails=$((fails + 1)); done
 python3 "$(dirname "$0")/model-margins.py" "$out"/run-*.log | tee "$out/margins.txt"
 echo "model-margins: $runs runs, $fails failed"
 [ $fails -eq 0 ]
