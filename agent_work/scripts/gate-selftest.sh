@@ -90,7 +90,27 @@ gate_show_failures "$T/subs.log" > "$T/subs.txt"
 has "a failing subtest's only assertion between long passing siblings" 'missing stop report for attempt 17' "$T/subs.txt"
 has "that subtest's result line" '    --- FAIL: TestIntegration/verify' "$T/subs.txt"
 has "a note that passing subtests' lines were left out" 'of them from subtests that passed' "$T/subs.txt"
-[ "$(wc -l < "$T/subs.txt")" -le 204 ] && echo "  PASS keeps a long failure with subtests within the limit" || { echo "  FAIL prints $(wc -l < "$T/subs.txt") lines for a limit of 200"; FAIL=1; }
+# The limit is on everything but the header, the notes and the result lines of the test
+# and its failing subtests, which are always printed.
+limited() { grep -vc -e '^---- failing test ' -e ' lines left out' -e '^ *--- FAIL: ' "$1"; }
+[ "$(limited "$T/subs.txt")" -le 200 ] && echo "  PASS keeps a long failure with subtests within the limit" || { echo "  FAIL prints $(limited "$T/subs.txt") lines for a limit of 200"; FAIL=1; }
+# Astra's confirm review of n5-flake, finding 2: one failing subtest that says one line,
+# then 200 passing subtests that say nothing. Their 200 result lines used up the limit and
+# the assertion was left out. The same shape as `go test -v` printed it for the review's
+# many_test.go (n5-flake-confirm-evidence/many-full.log).
+{
+  printf '=== RUN   TestMany\n=== RUN   TestMany/verify\n    many_test.go:4: missing stop report for attempt 17\n'
+  for i in $(seq 0 199); do echo "=== RUN   TestMany/$i"; done
+  printf -- '--- FAIL: TestMany (0.00s)\n    --- FAIL: TestMany/verify (0.00s)\n'
+  for i in $(seq 0 199); do echo "    --- PASS: TestMany/$i (0.00s)"; done
+  printf 'FAIL\nexit status 1\nFAIL\tpkg/many\t0.019s\n'
+} > "$T/many.log"
+gate_show_failures "$T/many.log" > "$T/many.txt"
+has "a failing subtest's only assertion before 200 passing subtests' result lines" 'missing stop report for attempt 17' "$T/many.txt"
+has "that subtest's result line" '    --- FAIL: TestMany/verify' "$T/many.txt"
+has "the first and last passing result lines" 'PASS: TestMany/0 \|PASS: TestMany/199 ' "$T/many.txt"
+has "a note that passing subtests' lines were left out" 'of them from subtests that passed' "$T/many.txt"
+[ "$(limited "$T/many.txt")" -le 200 ] && echo "  PASS keeps 200 passing result lines within the limit" || { echo "  FAIL prints $(limited "$T/many.txt") lines for a limit of 200"; FAIL=1; }
 # The failing subtest is itself long, among passing siblings: its own start and end stay,
 # the siblings go first.
 {
@@ -142,6 +162,37 @@ rejects "a run go test failed, whatever it printed" 'go test exited 1' $REPEAT -
 accepts "a selected group that passed" $REPEAT --run '^TestAgentAgainstControlPlane$/^drain$' --judge 0 "$T/rp-group.log"
 accepts "a selected test that passed" $REPEAT --run '^TestOther$' --judge 0 "$T/rp-other.log"
 rejects "a selection that matched no test" 'no test passed' $REPEAT --run '^TestNoSuch$' --judge 0 "$T/rp-none.log"
+# Astra's confirm review of n5-flake, finding 3: a group selector that matches no group.
+# Go runs the parent, which passes having run nothing, and the driver printed PASS (1/1).
+# The log is the one that run wrote (n5-flake-confirm-evidence/no-group/run-1.log).
+cat > "$T/rp-nogroup.log" <<'EOF'
+started 2026-12-25T23:11:29Z load 4.54 4.53 5.72
+=== RUN   TestAgentAgainstControlPlane
+MODEL COVERAGE TestAgentAgainstControlPlane: not judged (0 of 3 groups ran)
+    agent_int_test.go:1661: what the cases reached:
+--- PASS: TestAgentAgainstControlPlane (0.01s)
+testing: warning: no tests to run
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agentprop	0.043s [no tests to run]
+EOF
+rejects "a group selector that matched no group (the parent's PASS, 0 of 3 groups ran)" 'no tests to run' $REPEAT --run '^TestAgentAgainstControlPlane$/^no-such-group$' --judge 0 "$T/rp-nogroup.log"
+# The same without go test's warning: the parent's PASS line alone is not the group's.
+grep -v 'no tests to run' "$T/rp-nogroup.log" > "$T/rp-nogroup-quiet.log"
+rejects "a group selector with only the parent's PASS line" 'no subtest selected by' $REPEAT --run '^TestAgentAgainstControlPlane$/^no-such-group$' --judge 0 "$T/rp-nogroup-quiet.log"
+rejects "a group selector when another group passed" 'no subtest selected by' $REPEAT --run '^TestAgentAgainstControlPlane$/^evict$' --judge 0 "$T/rp-group.log"
+# A real single-group run (the result lines of n5-flake-confirm-evidence/drain/run-1.log).
+cat > "$T/rp-drain.log" <<'EOF'
+started 2026-12-25T23:11:10Z load 5.22 4.64 5.78
+=== RUN   TestAgentAgainstControlPlane
+=== RUN   TestAgentAgainstControlPlane/drain
+MODEL COVERAGE TestAgentAgainstControlPlane: not judged (1 of 3 groups ran)
+--- PASS: TestAgentAgainstControlPlane (17.12s)
+    --- PASS: TestAgentAgainstControlPlane/drain (17.11s)
+PASS
+ok  	github.com/nickstrad/flamethrower/internal/agentprop	17.136s
+EOF
+accepts "a real single-group run that passed" $REPEAT --run '^TestAgentAgainstControlPlane$/^drain$' --judge 0 "$T/rp-drain.log"
+accepts "a selector with an alternation, one of whose groups passed" $REPEAT --run '^TestAgentAgainstControlPlane$/^(drain|evict)$' --judge 0 "$T/rp-drain.log"
 
 echo "== gate-selftest: check-agent-work.sh, in a throwaway repository"
 R=$T/repo
